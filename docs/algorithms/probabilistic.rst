@@ -51,12 +51,22 @@ Distributions
    * - beta
      - :math:`\log\alpha, \log\beta`
      - rates and proportions
+   * - zero_inflated_poisson
+     - :math:`\mathrm{logit}\,\pi, \log\lambda`
+     - counts with excess zeros (claim frequency, defects, visits)
+   * - logistic
+     - :math:`\mu, \log s`
+     - real-valued, heavier tails than normal
+   * - loglogistic
+     - :math:`\mu, \log s` of :math:`\log y`
+     - survival with non-monotone hazard, incomes
 
 Fisher information is analytic for all of them except the dispersion of the
-negative binomial (empirical Fisher). Tests check every gradient against finite
+negative binomial (empirical Fisher). For the zero-inflated Poisson it is the exact
+expectation: the zero term plus closed-form sums over :math:`y > 0`. Tests check every gradient against finite
 differences and Fisher matrices against Monte-Carlo estimates of
 :math:`E[\nabla \nabla^\top]`.
 
-Planned: zero-inflated counts, Tweedie (compound Poisson–gamma), censored
+Planned: zero-inflated negative binomial, Tweedie (compound Poisson–gamma), censored
 targets for survival, mixtures, quantiles / CDF and CRPS (see
 :doc:`../design/roadmap`).

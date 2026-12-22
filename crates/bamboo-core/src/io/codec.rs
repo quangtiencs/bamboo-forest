@@ -425,6 +425,9 @@ fn encode_dist(w: &mut Writer, d: &Distribution) {
         Distribution::Gamma => (7, 0.0),
         Distribution::Weibull => (8, 0.0),
         Distribution::Beta => (9, 0.0),
+        Distribution::ZeroInflatedPoisson => (10, 0.0),
+        Distribution::Logistic => (11, 0.0),
+        Distribution::LogLogistic => (12, 0.0),
     };
     w.u8(tag);
     w.f64(p);
@@ -444,6 +447,9 @@ fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
         7 => Distribution::Gamma,
         8 => Distribution::Weibull,
         9 => Distribution::Beta,
+        10 => Distribution::ZeroInflatedPoisson,
+        11 => Distribution::Logistic,
+        12 => Distribution::LogLogistic,
         _ => return Err(bad("distribution")),
     })
 }

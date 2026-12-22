@@ -18,9 +18,10 @@ from bamboo._docs import document
     Notes
     -----
     The model predicts a full conditional distribution ``y | x ~ D(θ(x))``. Choose
-    the distribution from the data: ``poisson`` / ``negative_binomial`` for claim
-    counts, ``gamma`` / ``lognormal`` for severities and prices, ``weibull`` for
-    durations, ``beta`` for rates, ``student_t`` / ``laplace`` for heavy tails.
+    the distribution from the data: ``poisson`` / ``negative_binomial`` /
+    ``zero_inflated_poisson`` for claim counts, ``gamma`` / ``lognormal`` for
+    severities and prices, ``weibull`` / ``loglogistic`` for durations, ``beta`` for
+    rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
     Each iteration fits one multi-output tree to the natural gradients of all
     parameters, followed by a line search.
     """,

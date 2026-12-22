@@ -38,6 +38,32 @@ pub enum Distribution {
     Weibull,
     /// `θ = (log α, log β)`. Rates and proportions in `(0, 1)`.
     Beta,
+    /// `θ = (logit π, log λ)`: 0 with probability `π`, else Poisson(λ). Counts with
+    /// excess zeros (claim frequency, defects, doctor visits).
+    ZeroInflatedPoisson,
+    /// `θ = (μ, log s)`. Real-valued, heavier tails than the normal.
+    Logistic,
+    /// `θ = (μ, log s)` of `log y` (logistic). Positive; survival times with a
+    /// non-monotone hazard, incomes (Fisk distribution).
+    LogLogistic,
+}
+
+/// `log(1 + e^x)` without overflow.
+fn softplus(x: f64) -> f64 {
+    if x > 0.0 {
+        x + (-x).exp().ln_1p()
+    } else {
+        x.exp().ln_1p()
+    }
+}
+
+fn sigmoid(x: f64) -> f64 {
+    if x >= 0.0 {
+        1.0 / (1.0 + (-x).exp())
+    } else {
+        let e = x.exp();
+        e / (1.0 + e)
+    }
 }
 
 impl Distribution {
@@ -56,6 +82,9 @@ impl Distribution {
             "gamma" => Self::Gamma,
             "weibull" => Self::Weibull,
             "beta" => Self::Beta,
+            "zero_inflated_poisson" => Self::ZeroInflatedPoisson,
+            "logistic" => Self::Logistic,
+            "loglogistic" => Self::LogLogistic,
             _ => {
                 return Err(BambooError::InvalidParameter(format!(
                     "unknown distribution '{name}'"
@@ -84,6 +113,9 @@ impl Distribution {
             Self::Gamma => &["shape", "rate"],
             Self::Weibull => &["shape", "scale"],
             Self::Beta => &["alpha", "beta"],
+            Self::ZeroInflatedPoisson => &["zero_prob", "rate"],
+            Self::Logistic => &["loc", "scale"],
+            Self::LogLogistic => &["mu", "s"],
         }
     }
 
@@ -94,10 +126,14 @@ impl Distribution {
             "target contains NaN or infinite values"
         );
         match self {
-            Self::LogNormal | Self::Gamma | Self::Weibull | Self::Exponential => {
+            Self::LogNormal
+            | Self::Gamma
+            | Self::Weibull
+            | Self::Exponential
+            | Self::LogLogistic => {
                 ensure_data!(y.iter().all(|&v| v > 0.0), "{self:?} target must be > 0")
             }
-            Self::Poisson | Self::NegativeBinomial => ensure_data!(
+            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => ensure_data!(
                 y.iter().all(|&v| v >= 0.0 && v.fract() == 0.0),
                 "{self:?} target must be non-negative integers"
             ),
@@ -152,6 +188,25 @@ impl Distribution {
                 let m = mean.clamp(1e-6, 1.0 - 1e-6);
                 let common = (m * (1.0 - m) / var - 1.0).max(1e-3);
                 vec![(m * common).ln(), ((1.0 - m) * common).ln()]
+            }
+            Self::ZeroInflatedPoisson => {
+                // λ from the positive part's mean (ignoring zeros of the Poisson
+                // part), then π matching the overall mean.
+                let pos: Vec<f64> = y.iter().copied().filter(|&v| v > 0.0).collect();
+                let lam = if pos.is_empty() {
+                    1e-3
+                } else {
+                    (pos.iter().sum::<f64>() / pos.len() as f64 - 1.0).max(0.05)
+                };
+                let pi = (1.0 - mean / lam).clamp(0.01, 0.99);
+                vec![(pi / (1.0 - pi)).ln(), lam.ln()]
+            }
+            Self::Logistic => vec![mean, (var.sqrt() * 3f64.sqrt() / std::f64::consts::PI).ln()],
+            Self::LogLogistic => {
+                let l: Vec<f64> = y.iter().map(|v| v.ln()).collect();
+                let m = l.iter().sum::<f64>() / n;
+                let v = (l.iter().map(|x| (x - m).powi(2)).sum::<f64>() / n).max(1e-12);
+                vec![m, (v.sqrt() * 3f64.sqrt() / std::f64::consts::PI).ln()]
             }
         }
     }
@@ -218,6 +273,27 @@ impl Distribution {
                     - (a - 1.0) * y.ln()
                     - (b - 1.0) * (1.0 - y).ln()
             }
+            Self::ZeroInflatedPoisson => {
+                let a = t[0].clamp(-CLAMP, CLAMP);
+                let ll = t[1].clamp(-CLAMP, CLAMP);
+                let lam = ll.exp();
+                // log(1 - π) = -softplus(a), log π = -softplus(-a)
+                if y == 0.0 {
+                    // -log(π + (1-π) e^{-λ}) = softplus(a) - log(e^a + e^{-λ})
+                    let (u, v) = (a, -lam);
+                    let m = u.max(v);
+                    softplus(a) - (m + ((u - m).exp() + (v - m).exp()).ln())
+                } else {
+                    softplus(a) + lam - y * ll + lgamma(y + 1.0)
+                }
+            }
+            Self::Logistic | Self::LogLogistic => {
+                let log_y = matches!(self, Self::LogLogistic);
+                let x = if log_y { y.ln() } else { y };
+                let ls = t[1].clamp(-CLAMP, CLAMP);
+                let z = (x - t[0]) * (-ls).exp();
+                z + ls + 2.0 * softplus(-z) + if log_y { x } else { 0.0 }
+            }
         }
     }
 
@@ -260,6 +336,31 @@ impl Distribution {
                 g[1] = r * dr;
             }
             Self::Exponential => g[0] = 1.0 - y * (-t[0].clamp(-CLAMP, CLAMP)).exp(),
+            Self::ZeroInflatedPoisson => {
+                let pi = sigmoid(t[0].clamp(-CLAMP, CLAMP));
+                let lam = t[1].clamp(-CLAMP, CLAMP).exp();
+                if y == 0.0 {
+                    let el = (-lam).exp();
+                    let p0 = pi + (1.0 - pi) * el;
+                    g[0] = -(1.0 - el) * pi * (1.0 - pi) / p0;
+                    g[1] = (1.0 - pi) * lam * el / p0;
+                } else {
+                    g[0] = pi;
+                    g[1] = lam - y;
+                }
+            }
+            Self::Logistic | Self::LogLogistic => {
+                let x = if matches!(self, Self::LogLogistic) {
+                    y.ln()
+                } else {
+                    y
+                };
+                let s = t[1].clamp(-CLAMP, CLAMP).exp();
+                let z = (x - t[0]) / s;
+                let th = (0.5 * z).tanh();
+                g[0] = -th / s;
+                g[1] = 1.0 - z * th;
+            }
             Self::Gamma => {
                 let (la, lb) = (t[0].clamp(-CLAMP, CLAMP), t[1].clamp(-CLAMP, CLAMP));
                 let a = la.exp();
@@ -338,6 +439,25 @@ impl Distribution {
                 f[2] = f[1];
                 f[3] = b * b * (trigamma(b) - tab);
             }
+            Self::ZeroInflatedPoisson => {
+                // Exact expectation: the zero term plus closed-form sums over y > 0.
+                let pi = sigmoid(t[0].clamp(-CLAMP, CLAMP));
+                let lam = t[1].clamp(-CLAMP, CLAMP).exp();
+                let el = (-lam).exp();
+                let p0 = pi + (1.0 - pi) * el;
+                let g0a = -(1.0 - el) * pi * (1.0 - pi) / p0;
+                let g0b = (1.0 - pi) * lam * el / p0;
+                let q = (1.0 - pi) * (1.0 - el);
+                f[0] = p0 * g0a * g0a + q * pi * pi;
+                f[1] = p0 * g0a * g0b - pi * (1.0 - pi) * lam * el;
+                f[2] = f[1];
+                f[3] = p0 * g0b * g0b + (1.0 - pi) * (lam - lam * lam * el);
+            }
+            Self::Logistic | Self::LogLogistic => {
+                let s2 = (2.0 * t[1].clamp(-CLAMP, CLAMP)).exp();
+                f[0] = 1.0 / (3.0 * s2);
+                f[3] = (3.0 + std::f64::consts::PI.powi(2)) / 9.0;
+            }
         }
     }
 
@@ -374,6 +494,8 @@ impl Distribution {
             Self::NegativeBinomial | Self::Gamma | Self::Weibull | Self::Beta => {
                 vec![e(t[0]), e(t[1])]
             }
+            Self::ZeroInflatedPoisson => vec![sigmoid(t[0]), e(t[1])],
+            Self::Logistic | Self::LogLogistic => vec![t[0], e(t[1])],
         }
     }
 
@@ -396,6 +518,17 @@ impl Distribution {
             Self::Beta => {
                 let (a, b) = (e(t[0]), e(t[1]));
                 a / (a + b)
+            }
+            Self::ZeroInflatedPoisson => (1.0 - sigmoid(t[0])) * e(t[1]),
+            Self::Logistic => t[0],
+            Self::LogLogistic => {
+                // E[y] = e^μ · b / sin(b), b = π s, finite for s < 1.
+                let b = std::f64::consts::PI * e(t[1]);
+                if b < std::f64::consts::PI {
+                    t[0].exp() * b / b.sin()
+                } else {
+                    f64::NAN
+                }
             }
         }
     }
@@ -433,6 +566,20 @@ impl Distribution {
                 let (a, b) = (e(t[0]), e(t[1]));
                 a * b / ((a + b).powi(2) * (a + b + 1.0))
             }
+            Self::ZeroInflatedPoisson => {
+                let (pi, lam) = (sigmoid(t[0]), e(t[1]));
+                (1.0 - pi) * lam * (1.0 + pi * lam)
+            }
+            Self::Logistic => e(2.0 * t[1]) * std::f64::consts::PI.powi(2) / 3.0,
+            Self::LogLogistic => {
+                // e^{2μ} (2b / sin 2b - b² / sin² b), finite for s < 1/2.
+                let b = std::f64::consts::PI * e(t[1]);
+                if 2.0 * b < std::f64::consts::PI {
+                    (2.0 * t[0]).exp() * (2.0 * b / (2.0 * b).sin() - (b / b.sin()).powi(2))
+                } else {
+                    f64::NAN
+                }
+            }
         }
     }
 }
@@ -467,6 +614,21 @@ mod tests {
             (Distribution::Gamma, vec![0.8, 0.2], vec![0.2, 1.0, 4.0]),
             (Distribution::Weibull, vec![0.5, 0.3], vec![0.2, 1.0, 4.0]),
             (Distribution::Beta, vec![0.5, 0.9], vec![0.1, 0.4, 0.8]),
+            (
+                Distribution::ZeroInflatedPoisson,
+                vec![-0.4, 0.6],
+                vec![0.0, 1.0, 4.0],
+            ),
+            (
+                Distribution::Logistic,
+                vec![0.3, -0.2],
+                vec![-2.0, 0.5, 3.0],
+            ),
+            (
+                Distribution::LogLogistic,
+                vec![0.3, -0.7],
+                vec![0.2, 1.0, 5.0],
+            ),
         ]
     }
 
@@ -511,6 +673,32 @@ mod tests {
                 Box::new(|r: &mut Rng| {
                     let k = 0.5f64.exp();
                     (-(1.0 - r.next_f64()).ln()).powf(1.0 / k)
+                }),
+            ),
+            (
+                Distribution::ZeroInflatedPoisson,
+                vec![-0.4, 0.6],
+                Box::new(|r: &mut Rng| {
+                    let pi = 1.0 / (1.0 + 0.4f64.exp());
+                    if r.next_f64() < pi {
+                        return 0.0;
+                    }
+                    // Knuth's Poisson sampler.
+                    let limit = (-(0.6f64.exp())).exp();
+                    let (mut k, mut p) = (0.0, r.next_f64());
+                    while p > limit {
+                        k += 1.0;
+                        p *= r.next_f64();
+                    }
+                    k
+                }),
+            ),
+            (
+                Distribution::LogLogistic,
+                vec![0.3, -0.7],
+                Box::new(|r: &mut Rng| {
+                    let u = r.next_f64().clamp(1e-300, 1.0 - 1e-16);
+                    (0.3 + (-0.7f64).exp() * (u / (1.0 - u)).ln()).exp()
                 }),
             ),
             (
