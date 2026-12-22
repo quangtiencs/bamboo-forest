@@ -99,3 +99,14 @@ ADR-15 — Standalone encoders are model kinds
    JavaScript and Python encode identically. Its ``ordered`` view recomputes the
    leakage-free training encoding from the stored seed instead of storing it, so
    models stay small.
+
+ADR-16 — Exact ONNX graphs may include preprocessing and post-processing
+   ADR-4 and ADR-12 still hold: a model is exported only when ONNX reproduces its
+   predictions, checked against onnxruntime in the tests. Besides the
+   ``TreeEnsemble``, the graph may use standard operators whose ``double``
+   arithmetic matches the core's. Booster target statistics become ``Gather``
+   lookups on tables computed by the core from its own encoders. Isolation scores
+   use ``Mul``, ``Pow`` and ``Neg`` on the summed path lengths. Models needing
+   arbitrary code (hyperplane trees, density mixtures, distributions) stay
+   ``Unsupported``. ``FrequencyEncoder`` is model kind 8, an additive format
+   change like ADR-15.
