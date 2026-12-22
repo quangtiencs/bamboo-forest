@@ -14,10 +14,29 @@ from bamboo._base import (
 from bamboo._data import to_core_columns
 from bamboo._docs import document
 
+#: ``validation_fraction='auto'`` holds out 10% of the rows from this many rows on.
+AUTO_VALIDATION_MIN_ROWS = 500
+
 
 @document(
     "Probabilistic regression by natural gradient boosting (NGBoost, Duan et al. 2020).",
-    overrides={"max_depth": ("int or None", "Depth of the base trees.")},
+    overrides={
+        "max_depth": ("int or None", "Depth of the base trees."),
+        "n_estimators": ("int", "Maximum number of boosting iterations."),
+        "early_stopping_rounds": (
+            "int or None",
+            "Stop when the validation negative log-likelihood has not improved for this "
+            "many iterations. Used whenever validation data is available.",
+        ),
+        "validation_fraction": (
+            "'auto', float or None",
+            "Fraction of the training rows held out for early stopping when no "
+            "``eval_set`` is given. ``'auto'``: 0.1 with at least "
+            f"{AUTO_VALIDATION_MIN_ROWS} rows, else no hold-out. The scale parameters "
+            "of a distribution overfit quickly, so early stopping matters more than "
+            "for point regression.",
+        ),
+    },
     extra="""
     Notes
     -----
@@ -43,7 +62,7 @@ class ProbabilisticRegressor(BambooEstimator):
         self,
         distribution: str = "normal",
         *,
-        n_estimators: int = 500,
+        n_estimators: int = 1000,
         learning_rate: float = 0.05,
         growth: str = "depthwise",
         max_depth: int | None = 3,
@@ -54,8 +73,8 @@ class ProbabilisticRegressor(BambooEstimator):
         subsample: float = 1.0,
         max_bins: int = 255,
         binning: str = "quantile",
-        early_stopping_rounds: int | None = None,
-        validation_fraction: float | None = None,
+        early_stopping_rounds: int | None = 50,
+        validation_fraction: float | str | None = "auto",
         df: float = 3.0,
         categorical_features: Any = "auto",
         text_features: Any = None,
@@ -106,9 +125,16 @@ class ProbabilisticRegressor(BambooEstimator):
         y = np.asarray(y, dtype=np.float64)
         sample_weight = check_sample_weight(sample_weight, len(y))
         eval_data = None
-        if eval_set is None and self.validation_fraction is not None:
+        fraction = self.validation_fraction
+        if fraction == "auto":
+            fraction = 0.1 if len(y) >= AUTO_VALIDATION_MIN_ROWS else None
+        elif isinstance(fraction, str):
+            raise ValueError(
+                f"validation_fraction must be 'auto', a float or None, got {fraction!r}"
+            )
+        if eval_set is None and fraction is not None:
             Xt, yt, Xv, yv, tr, _ = self._split_validation(
-                X, y, self.validation_fraction, _seed(self.random_state)
+                X, y, float(fraction), _seed(self.random_state)
             )
             columns, y = to_core_columns(Xt, self._schema), yt
             if sample_weight is not None:
@@ -117,9 +143,9 @@ class ProbabilisticRegressor(BambooEstimator):
         elif eval_set is not None:
             Xv, yv = eval_set[0], eval_set[1]
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
-        if self.early_stopping_rounds is not None and eval_data is None:
-            raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
-        self._fit_core(columns, y, sample_weight, None, eval_data)
+        # Early stopping applies whenever validation data exists.
+        extra = None if eval_data is not None else {"early_stopping_rounds": None}
+        self._fit_core(columns, y, sample_weight, extra, eval_data)
         return self
 
     @property

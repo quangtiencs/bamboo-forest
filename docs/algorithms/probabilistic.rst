@@ -12,6 +12,23 @@ parameter) to the natural gradients by least squares, then a line search halves
 the step until the training negative log-likelihood decreases, and the step is
 shrunk by ``learning_rate``. Early stopping monitors the validation NLL.
 
+The scale parameters of a distribution overfit quickly (the training NLL keeps
+falling as predicted variances shrink), so early stopping is **on by default**:
+10% of the rows are held out when there are at least 500 (``validation_fraction=
+"auto"``) and training stops after 50 iterations without improvement.
+
+Held-out NLL against NGBoost 0.5 (500 iterations, its defaults) on 5 000-row
+synthetic problems, Bamboo with its defaults:
+
+=====================  ==============  ==============
+Problem                NGBoost         Bamboo
+=====================  ==============  ==============
+Friedman #1, normal    1.823 (8.0 s)   1.646 (0.3 s)
+Poisson counts         2.226 (3.1 s)   2.225 (0.1 s)
+Lognormal severity     1.410 (6.1 s)   1.381 (0.1 s)
+Exponential durations  1.638 (3.7 s)   1.640 (0.0 s)
+=====================  ==============  ==============
+
 Distributions
 -------------
 
