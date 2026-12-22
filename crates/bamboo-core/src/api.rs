@@ -133,7 +133,8 @@ pub fn kind(model: &Model) -> &'static str {
 
 /// Compute a prediction view; returns `(values, n_columns)` (row-major).
 ///
-/// Views: forest — `predict`, `leaves`, `shap`; boost — `predict`, `raw`, `leaves`, `shap`;
+/// Views: forest — `predict`, `leaves`, `shap`, `quantile` (one level per row in
+/// `y`; needs `store_leaf_targets`); boost — `predict`, `raw`, `leaves`, `shap`;
 /// isolation —
 /// `score_samples`, `decision_function`; target encoder — `transform`, `ordered`
 /// (leakage-free training encoding, needs `y`); embedding — `leaves` (global one-hot
@@ -169,6 +170,12 @@ pub fn predict(
             (m.specs.len() + 1) * m.distribution.n_params(),
         ),
         (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Forest(m), "quantile") => {
+            let levels = y.ok_or_else(|| {
+                BambooError::InvalidData("the 'quantile' view requires one level per row".into())
+            })?;
+            (m.quantile(data, levels, n_jobs)?, 1)
+        }
         (Model::Boost(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::ProbReg(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::Boost(m), "predict") => (m.predict(data, None, n_jobs)?, m.n_outputs()),

@@ -9,6 +9,7 @@ import numpy as np
 from bamboo._base import (
     BambooEstimator,
     LeavesMixin,
+    QuantileMixin,
     ShapMixin,
     check_classification_target,
     check_sample_weight,
@@ -211,7 +212,7 @@ class RandomForestClassifier(_BaseForest):
 @document(
     "A random forest regressor (Breiman 2001) on histogram trees; supports multi-output targets."
 )
-class RandomForestRegressor(_BaseForest):
+class RandomForestRegressor(QuantileMixin, _BaseForest):
     _estimator_type: ClassVar[str | None] = "regressor"
     _requires_y: ClassVar[bool] = True
 
@@ -227,6 +228,7 @@ class RandomForestRegressor(_BaseForest):
         min_impurity_decrease: float = 0.0,
         bootstrap: bool = True,
         oob_score: bool = False,
+        store_leaf_targets: bool = False,
         max_samples: int | float | None = None,
         splitter: str = "best",
         growth: str = "depthwise",
@@ -250,6 +252,7 @@ class RandomForestRegressor(_BaseForest):
         self.min_impurity_decrease = min_impurity_decrease
         self.bootstrap = bootstrap
         self.oob_score = oob_score
+        self.store_leaf_targets = store_leaf_targets
         self.max_samples = max_samples
         self.splitter = splitter
         self.growth = growth

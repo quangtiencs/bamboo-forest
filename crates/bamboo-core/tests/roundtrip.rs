@@ -178,3 +178,30 @@ fn target_encoder_roundtrips() {
     assert_eq!(b.ordered(&ds, &y).unwrap(), m.ordered(&ds, &y).unwrap());
     roundtrip(back);
 }
+
+#[test]
+fn quantile_forest_roundtrips_and_version_4_forests_load() {
+    let x: Vec<f64> = (0..400).map(|i| ((i * 37) % 101) as f64 / 7.0).collect();
+    let y: Vec<f64> = (0..400).map(|i| x[i] + ((i * 13) % 7) as f64).collect();
+    let ds = Dataset::from_row_major_f64(&x, 400, 1).unwrap();
+    let mut cfg = ForestConfig::default_for(ForestTask::Regression { n_targets: 1 });
+    cfg.n_trees = 5;
+    cfg.store_leaf_targets = true;
+    let qrf =
+        RandomForest::fit(&ds, &y, None, ForestTask::Regression { n_targets: 1 }, &cfg).unwrap();
+    assert_eq!(qrf.leaf_targets.len(), 5);
+    roundtrip(Model::Forest(qrf));
+
+    // A version-4 file (no leaf-target section) still loads.
+    cfg.store_leaf_targets = false;
+    let plain =
+        RandomForest::fit(&ds, &y, None, ForestTask::Regression { n_targets: 1 }, &cfg).unwrap();
+    let v5 = Model::Forest(plain.clone()).to_bytes();
+    let n = v5.len();
+    // ... | leaf-target count u64 (0) | metadata length u64 (empty) | checksum u64
+    let mut v4 = [&v5[..n - 24], &v5[n - 16..n - 8]].concat();
+    v4[8..12].copy_from_slice(&4u32.to_le_bytes());
+    let sum = fnv1a(&v4);
+    v4.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v4).unwrap(), Model::Forest(plain));
+}

@@ -562,6 +562,60 @@ class ShapMixin:
         return values[:, :, 0] if k == 1 else values
 
 
+class QuantileMixin:
+    """Conditional quantiles and prediction intervals (``quantile`` core view)."""
+
+    def predict_quantiles(self, X: Any, q: Any) -> np.ndarray:
+        """Conditional quantiles of the target.
+
+        Probabilistic regression inverts the predicted distribution (for count
+        distributions: the smallest integer ``k`` with ``P(Y <= k) >= q``);
+        quantile regression forests take weighted quantiles of the training
+        targets sharing a leaf with the sample.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        q : float or array-like of float in [0, 1]
+            Quantile level(s).
+
+        Returns
+        -------
+        ndarray of shape (n_samples,) or (n_samples, len(q))
+            One column per level (a 1-D array for a scalar ``q``).
+        """
+        est: Any = self
+        levels = np.asarray(q, dtype=np.float64)
+        if np.any((levels < 0) | (levels > 1)) or np.any(np.isnan(levels)):
+            raise ValueError("quantile levels must be in [0, 1]")
+        n = len(est._columns(X)[0][2])
+        cols = [
+            est._predict_view(X, "quantile", np.full(n, level))[:, 0] for level in levels.ravel()
+        ]
+        return cols[0] if levels.ndim == 0 else np.column_stack(cols)
+
+    def predict_interval(self, X: Any, coverage: float = 0.9) -> np.ndarray:
+        """Central prediction interval.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        coverage : float, default=0.9
+            Probability mass inside the interval, in (0, 1).
+
+        Returns
+        -------
+        ndarray of shape (n_samples, 2)
+            Lower and upper bounds (quantiles ``(1 - coverage) / 2`` and
+            ``(1 + coverage) / 2``).
+        """
+        if not 0.0 < coverage < 1.0:
+            raise ValueError("coverage must be in (0, 1)")
+        return self.predict_quantiles(X, [(1 - coverage) / 2, (1 + coverage) / 2])
+
+
 class LeavesMixin:
     """Leaf indices of tree ensembles (``apply``)."""
 

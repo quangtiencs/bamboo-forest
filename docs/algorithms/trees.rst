@@ -103,6 +103,36 @@ features fixed. The guarantee is structural (XGBoost's method):
 Sums of monotone trees are monotone, so boosters and forests are too; tests
 check the predictions on grids for every growth policy.
 
+Quantile regression forests
+---------------------------
+
+``store_leaf_targets=True`` keeps, for every tree, the training targets of each
+leaf. Then
+:math:`\hat F(y \mid x) = \sum_i w_i(x) \, 1\{y_i \le y\}` with
+:math:`w_i(x) = \frac1T \sum_t w_i \, 1\{i \in L_t(x)\} / W_t(x)`, where
+:math:`L_t(x)` is the leaf of :math:`x` in tree :math:`t` and :math:`W_t(x)` its
+total sample weight. ``predict_quantiles`` inverts :math:`\hat F`
+(Meinshausen, *Quantile Regression Forests*, JMLR 2006).
+
+Leaves are populated with each tree's **out-of-bag** rows when bootstrapping,
+and with every row otherwise. In-bag targets are the rows the splits were
+chosen on, so their spread within a leaf is too small. On a skewed,
+heteroscedastic problem (6 000 rows, 100 trees), nominal 50 / 80 / 90%
+intervals covered:
+
+=====================  =====================  =====================
+``min_samples_leaf``   in-bag targets         out-of-bag targets
+=====================  =====================  =====================
+1                      35 / 60 / 70%          39 / 64 / 75%
+10                     44 / 76 / 86%          47 / 77 / 89%
+30                     47 / 78 / 89%          49 / 79 / 90%
+=====================  =====================  =====================
+
+The mean pinball loss is also lower with out-of-bag targets. Leaves of a few
+samples cannot describe a distribution, so use ``min_samples_leaf`` of 10 or
+more for intervals. The stored targets add one value per (out-of-bag row, tree)
+to the model (format version 5).
+
 Interaction constraints
 -----------------------
 

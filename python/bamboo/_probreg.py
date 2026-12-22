@@ -9,6 +9,7 @@ import numpy as np
 from bamboo._base import (
     BambooEstimator,
     LeavesMixin,
+    QuantileMixin,
     ShapMixin,
     _seed,
     check_sample_weight,
@@ -51,7 +52,7 @@ AUTO_VALIDATION_MIN_ROWS = 500
     parameters, followed by a line search.
     """,
 )
-class ProbabilisticRegressor(LeavesMixin, ShapMixin, BambooEstimator):
+class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstimator):
     _estimator_type: ClassVar[str | None] = "regressor"
     _requires_y: ClassVar[bool] = True
     #: ``score`` is the mean log-likelihood, not R².
@@ -248,53 +249,6 @@ class ProbabilisticRegressor(LeavesMixin, ShapMixin, BambooEstimator):
         n = len(self._columns(X)[0][2])
         y = np.ascontiguousarray(np.broadcast_to(np.asarray(y, dtype=np.float64), (n,)))
         return self._predict_view(X, "cdf", y)[:, 0]
-
-    def predict_quantiles(self, X: Any, q: Any) -> np.ndarray:
-        """Quantiles of the predicted distributions.
-
-        For count distributions the quantile is the smallest integer ``k`` with
-        ``P(Y <= k) >= q``.
-
-        Parameters
-        ----------
-        X : array-like or DataFrame
-            Input samples.
-        q : float or array-like of float in [0, 1]
-            Quantile level(s).
-
-        Returns
-        -------
-        ndarray of shape (n_samples,) or (n_samples, len(q))
-            One column per level (a 1-D array for a scalar ``q``).
-        """
-        levels = np.asarray(q, dtype=np.float64)
-        if np.any((levels < 0) | (levels > 1)) or np.any(np.isnan(levels)):
-            raise ValueError("quantile levels must be in [0, 1]")
-        n = len(self._columns(X)[0][2])
-        cols = [
-            self._predict_view(X, "quantile", np.full(n, level))[:, 0] for level in levels.ravel()
-        ]
-        return cols[0] if levels.ndim == 0 else np.column_stack(cols)
-
-    def predict_interval(self, X: Any, coverage: float = 0.9) -> np.ndarray:
-        """Central prediction interval of the predicted distributions.
-
-        Parameters
-        ----------
-        X : array-like or DataFrame
-            Input samples.
-        coverage : float, default=0.9
-            Probability mass inside the interval, in (0, 1).
-
-        Returns
-        -------
-        ndarray of shape (n_samples, 2)
-            Lower and upper bounds (quantiles ``(1 - coverage) / 2`` and
-            ``(1 + coverage) / 2``).
-        """
-        if not 0.0 < coverage < 1.0:
-            raise ValueError("coverage must be in (0, 1)")
-        return self.predict_quantiles(X, [(1 - coverage) / 2, (1 + coverage) / 2])
 
     def log_likelihood(self, X: Any, y: Any) -> np.ndarray:
         """Log-likelihood of each observation under the predicted distribution.

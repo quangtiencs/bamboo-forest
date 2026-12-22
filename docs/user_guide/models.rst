@@ -36,6 +36,21 @@ honest forests (``honest=True``) and other growth policies.
    >>> et.feature_importances_.shape
    (20,)
 
+With ``store_leaf_targets=True`` a regression forest becomes a *quantile
+regression forest*: ``predict_quantiles`` and ``predict_interval`` give
+conditional quantiles without any distributional assumption (see
+:doc:`../algorithms/trees`):
+
+.. doctest::
+
+   >>> xq = np.random.default_rng(4).uniform(size=(2000, 1))
+   >>> yq = xq[:, 0] + xq[:, 0] * np.random.default_rng(5).exponential(size=2000)
+   >>> qrf = bamboo.RandomForestRegressor(n_estimators=50, min_samples_leaf=10,
+   ...                                    store_leaf_targets=True).fit(xq, yq)
+   >>> lo, hi = qrf.predict_interval(np.array([[0.1], [0.9]]), coverage=0.8).T
+   >>> bool(hi[1] - lo[1] > hi[0] - lo[0])  # wider where the noise is larger
+   True
+
 Boosting
 --------
 

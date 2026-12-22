@@ -9,7 +9,7 @@ use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::TargetEncoderModel;
-use crate::models::forest::{ForestTask, RandomForest};
+use crate::models::forest::{ForestTask, LeafTargets, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::objective::Loss;
@@ -482,9 +482,16 @@ pub(super) fn encode_forest(w: &mut Writer, m: &RandomForest) {
     encode_trees(w, &m.trees);
     w.f64s(&m.feature_importances);
     w.opt_f64(m.oob_score);
+    // Since format version 5: per-leaf training targets (quantile forests).
+    w.len(m.leaf_targets.len());
+    for lt in &m.leaf_targets {
+        w.u32s(&lt.offsets);
+        w.f64s(&lt.values);
+        w.f64s(&lt.weights);
+    }
 }
 
-pub(super) fn decode_forest(r: &mut Reader<'_>) -> Result<RandomForest> {
+pub(super) fn decode_forest(r: &mut Reader<'_>, version: u32) -> Result<RandomForest> {
     let tag = r.u8()?;
     let k = r.u64()? as usize;
     let task = match tag {
@@ -495,12 +502,41 @@ pub(super) fn decode_forest(r: &mut Reader<'_>) -> Result<RandomForest> {
     let specs = decode_specs(r)?;
     let trees = decode_trees(r, specs.len())?;
     check_outputs(&trees, k)?;
+    let feature_importances = r.f64s()?;
+    let oob_score = r.opt_f64()?;
+    let mut leaf_targets = Vec::new();
+    if version >= 5 {
+        let n = r.len(24)?;
+        if n != 0 && n != trees.len() {
+            return Err(bad("leaf targets"));
+        }
+        for tree in &trees {
+            if leaf_targets.len() == n {
+                break;
+            }
+            let lt = LeafTargets {
+                offsets: r.u32s()?,
+                values: r.f64s()?,
+                weights: r.f64s()?,
+            };
+            let ok = lt.offsets.len() == tree.n_leaves() + 1
+                && lt.offsets.first() == Some(&0)
+                && lt.offsets.windows(2).all(|w| w[0] <= w[1])
+                && lt.offsets.last().map(|&e| e as usize) == Some(lt.values.len())
+                && lt.weights.len() == lt.values.len();
+            if !ok {
+                return Err(bad("leaf targets"));
+            }
+            leaf_targets.push(lt);
+        }
+    }
     Ok(RandomForest {
         task,
         specs,
         trees,
-        feature_importances: r.f64s()?,
-        oob_score: r.opt_f64()?,
+        feature_importances,
+        oob_score,
+        leaf_targets,
     })
 }
 

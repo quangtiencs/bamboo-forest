@@ -44,6 +44,9 @@ pub struct ForestConfig {
     pub max_samples: f64,
     /// Compute the out-of-bag score (requires `bootstrap`).
     pub oob_score: bool,
+    /// Keep training targets per leaf (out-of-bag rows with bootstrap, else all
+    /// rows; single-output regression) for quantile regression forests.
+    pub store_leaf_targets: bool,
     pub binning: BinningConfig,
     pub seed: u64,
     pub n_jobs: i32,
@@ -65,6 +68,7 @@ impl ForestConfig {
             bootstrap: true,
             max_samples: 1.0,
             oob_score: false,
+            store_leaf_targets: false,
             binning: BinningConfig::default(),
             seed: 0,
             n_jobs: -1,
@@ -81,6 +85,60 @@ pub struct RandomForest {
     pub feature_importances: Vec<f64>,
     /// Accuracy (classification) or R² (regression) on out-of-bag rows.
     pub oob_score: Option<f64>,
+    /// Training targets per leaf, one entry per tree (when stored).
+    pub leaf_targets: Vec<LeafTargets>,
+}
+
+/// Training targets of each leaf of one tree (CSR layout): leaf `l` holds
+/// `values[offsets[l]..offsets[l + 1]]`, sorted, with matching `weights`
+/// (sample weights).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LeafTargets {
+    pub offsets: Vec<u32>,
+    pub values: Vec<f64>,
+    pub weights: Vec<f64>,
+}
+
+impl LeafTargets {
+    /// Group `(leaf, value, weight)` triples of one tree with `n_leaves` leaves.
+    fn build(n_leaves: usize, mut items: Vec<(u32, f64, f64)>) -> Self {
+        items.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut offsets = vec![0u32; n_leaves + 1];
+        for &(leaf, _, _) in &items {
+            offsets[leaf as usize + 1] += 1;
+        }
+        for l in 0..n_leaves {
+            offsets[l + 1] += offsets[l];
+        }
+        Self {
+            offsets,
+            values: items.iter().map(|t| t.1).collect(),
+            weights: items.iter().map(|t| t.2).collect(),
+        }
+    }
+
+    fn leaf(&self, l: usize) -> (&[f64], &[f64]) {
+        let (a, b) = (self.offsets[l] as usize, self.offsets[l + 1] as usize);
+        (&self.values[a..b], &self.weights[a..b])
+    }
+}
+
+/// Smallest value whose cumulative weight reaches `q` of the total (NaN if empty).
+fn weighted_quantile(pool: &mut [(f64, f64)], q: f64) -> f64 {
+    if pool.is_empty() {
+        return f64::NAN;
+    }
+    pool.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = pool.iter().map(|p| p.1).sum();
+    let target = q * total;
+    let mut cum = 0.0;
+    for &(v, w) in pool.iter() {
+        cum += w;
+        if cum >= target - 1e-12 * total {
+            return v;
+        }
+    }
+    pool[pool.len() - 1].0
 }
 
 fn tree_rows(n: usize, cfg: &ForestConfig, rng: &mut Rng) -> Vec<u32> {
@@ -246,6 +304,42 @@ impl RandomForest {
             None
         };
 
+        let leaf_targets = if cfg.store_leaf_targets {
+            ensure_param!(
+                matches!(task, ForestTask::Regression { n_targets: 1 }),
+                "store_leaf_targets needs single-output regression"
+            );
+            parallel::map_indexed(trees.len(), threads, |t| {
+                // Out-of-bag rows: the tree did not choose its splits on them, so
+                // its leaves hold an honest sample of the conditional distribution
+                // (in-bag targets are too concentrated: intervals under-cover).
+                // Without bootstrap every row is used (Meinshausen 2006).
+                let tree = &trees[t];
+                let rows: Vec<u32> = if cfg.bootstrap {
+                    let mut rng = Rng::new(seeds[t]);
+                    let mut in_bag = vec![false; n];
+                    for r in tree_rows(n, cfg, &mut rng) {
+                        in_bag[r as usize] = true;
+                    }
+                    (0..n as u32).filter(|&r| !in_bag[r as usize]).collect()
+                } else {
+                    (0..n as u32).collect()
+                };
+                let items = rows
+                    .iter()
+                    .map(|&r| {
+                        let r = r as usize;
+                        let leaf = tree.leaf_index_binned(&bins, r) as u32;
+                        (leaf, y[r], sample_weight.map_or(1.0, |w| w[r]))
+                    })
+                    .filter(|it| it.2 > 0.0)
+                    .collect();
+                LeafTargets::build(tree.n_leaves(), items)
+            })
+        } else {
+            Vec::new()
+        };
+
         let feature_importances = super::gain_importances(&trees, ds.n_features());
         Ok(Self {
             task,
@@ -253,7 +347,38 @@ impl RandomForest {
             trees,
             feature_importances,
             oob_score,
+            leaf_targets,
         })
+    }
+
+    /// Conditional quantiles (quantile regression forest): row `i` gets the
+    /// `levels[i]`-quantile of the training targets weighted by
+    /// `w_j(x) = mean over trees of w_j / W(leaf of x)` for the rows `j` sharing
+    /// the leaf of `x`.
+    pub fn quantile(&self, ds: &Dataset<'_>, levels: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        ensure_param!(
+            !self.leaf_targets.is_empty(),
+            "quantiles need a forest fitted with store_leaf_targets"
+        );
+        let n = ds.n_rows();
+        ensure_data!(levels.len() == n, "one quantile level per row expected");
+        let threads = parallel::resolve_threads(n_jobs);
+        Ok(parallel::map_indexed(n, threads, |i| {
+            let q = levels[i];
+            if !(0.0..=1.0).contains(&q) {
+                return f64::NAN;
+            }
+            let mut pool: Vec<(f64, f64)> = Vec::new();
+            for (tree, lt) in self.trees.iter().zip(&self.leaf_targets) {
+                let (vals, ws) = lt.leaf(tree.leaf_index(ds, i));
+                let total: f64 = ws.iter().sum();
+                if total > 0.0 {
+                    pool.extend(vals.iter().zip(ws).map(|(&v, &w)| (v, w / total)));
+                }
+            }
+            weighted_quantile(&mut pool, q)
+        }))
     }
 
     /// Number of outputs per row.
@@ -310,6 +435,51 @@ mod tests {
             y.push(if (a > 0.5) ^ (b > 0.5) { 1.0 } else { 0.0 });
         }
         (x, y)
+    }
+
+    #[test]
+    fn quantile_forest_intervals_cover_heteroscedastic_noise() {
+        // y = x + (0.1 + x) * u, u ~ U(-1, 1): conditional quantiles are known.
+        let mut rng = Rng::new(2);
+        let sample = |rng: &mut Rng, n: usize| -> (Vec<f64>, Vec<f64>) {
+            let x: Vec<f64> = (0..n).map(|_| rng.next_f64()).collect();
+            let y = x
+                .iter()
+                .map(|&a| a + (0.1 + a) * (2.0 * rng.next_f64() - 1.0))
+                .collect();
+            (x, y)
+        };
+        let (x, y) = sample(&mut rng, 4000);
+        let ds = Dataset::from_row_major_f64(&x, x.len(), 1).unwrap();
+        let task = ForestTask::Regression { n_targets: 1 };
+        let mut cfg = ForestConfig::default_for(task);
+        cfg.n_trees = 50;
+        cfg.tree.min_samples_leaf = 10;
+        cfg.store_leaf_targets = true;
+        let m = RandomForest::fit(&ds, &y, None, task, &cfg).unwrap();
+        let (xt, yt) = sample(&mut rng, 2000);
+        let dt = Dataset::from_row_major_f64(&xt, xt.len(), 1).unwrap();
+        let lo = m.quantile(&dt, &vec![0.05; xt.len()], 1).unwrap();
+        let hi = m.quantile(&dt, &vec![0.95; xt.len()], 4).unwrap();
+        let inside = (0..xt.len())
+            .filter(|&i| lo[i] <= yt[i] && yt[i] <= hi[i])
+            .count();
+        let coverage = inside as f64 / xt.len() as f64;
+        assert!((0.85..0.95).contains(&coverage), "{coverage}");
+        // The interval widens with x, as the noise does.
+        let probe = Dataset::from_row_major_f64(&[0.1, 0.9], 2, 1).unwrap();
+        let lo = m.quantile(&probe, &[0.05, 0.05], 1).unwrap();
+        let hi = m.quantile(&probe, &[0.95, 0.95], 1).unwrap();
+        assert!(hi[1] - lo[1] > 2.5 * (hi[0] - lo[0]), "{lo:?} {hi:?}");
+        // Errors: no stored targets, classification.
+        cfg.store_leaf_targets = false;
+        let plain = RandomForest::fit(&ds, &y, None, task, &cfg).unwrap();
+        assert!(plain.quantile(&probe, &[0.5, 0.5], 1).is_err());
+        let ctask = ForestTask::Classification { n_classes: 2 };
+        let mut ccfg = ForestConfig::default_for(ctask);
+        ccfg.store_leaf_targets = true;
+        let labels: Vec<f64> = y.iter().map(|&v| f64::from(v > 0.5)).collect();
+        assert!(RandomForest::fit(&ds, &labels, None, ctask, &ccfg).is_err());
     }
 
     #[test]

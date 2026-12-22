@@ -19,7 +19,8 @@ Implemented
   (standard and extended);
   random trees embedding; density estimation trees and forests.
 * Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
-  regression; monotone and interaction constraints for every growth policy; right-censored
+  regression; monotone and interaction constraints for every growth policy; quantile
+  regression forests; right-censored
   targets (survival) in probabilistic regression; density forests with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.

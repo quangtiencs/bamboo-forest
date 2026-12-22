@@ -297,6 +297,7 @@ pub fn forest_config(p: &mut Params, task: ForestTask) -> Result<ForestConfig> {
         bootstrap: p.bool("bootstrap", d.bootstrap)?,
         max_samples: p.f64("max_samples", d.max_samples)?,
         oob_score: p.bool("oob_score", d.oob_score)?,
+        store_leaf_targets: p.bool("store_leaf_targets", d.store_leaf_targets)?,
         binning: binning_config(p, &d.binning)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,

@@ -107,6 +107,13 @@ PARAMS: dict[str, tuple[str, str]] = {
         "Numerical features only; single-output models only (regression, binary "
         "boosting, one-parameter distributions).",
     ),
+    "store_leaf_targets": (
+        "bool",
+        "Keep the training targets of every leaf to predict conditional quantiles "
+        "and intervals (quantile regression forest, Meinshausen 2006): "
+        "``predict_quantiles`` / ``predict_interval``. The model grows by one value "
+        "per in-bag sample and tree.",
+    ),
     "interaction_constraints": (
         "sequence of sequences, default=None",
         "Groups of features (names or indices) allowed to interact: every "
