@@ -87,6 +87,52 @@ where
     });
 }
 
+/// One unit of work of [`for_each_chunk_pair_mut`]: chunk index and both chunks.
+type ChunkPair<'a, A, B> = (usize, (&'a mut [A], &'a mut [B]));
+
+/// Like [`for_each_chunk_mut`] over two slices chunked in lockstep: chunk `i` is
+/// `a[i * chunk_a..]` together with `b[i * chunk_b..]`.
+pub fn for_each_chunk_pair_mut<A, B, F>(
+    a: &mut [A],
+    b: &mut [B],
+    chunk_a: usize,
+    chunk_b: usize,
+    threads: usize,
+    f: F,
+) where
+    A: Send,
+    B: Send,
+    F: Fn(usize, &mut [A], &mut [B]) + Sync,
+{
+    let pairs: Vec<ChunkPair<'_, A, B>> = a
+        .chunks_mut(chunk_a.max(1))
+        .zip(b.chunks_mut(chunk_b.max(1)))
+        .enumerate()
+        .collect();
+    if threads <= 1 || pairs.len() <= 1 || cfg!(target_arch = "wasm32") {
+        for (i, (ca, cb)) in pairs {
+            f(i, ca, cb);
+        }
+        return;
+    }
+    let per = pairs.len().div_ceil(threads);
+    let mut groups: Vec<Vec<ChunkPair<'_, A, B>>> = Vec::new();
+    let mut it = pairs.into_iter().peekable();
+    while it.peek().is_some() {
+        groups.push(it.by_ref().take(per).collect());
+    }
+    std::thread::scope(|scope| {
+        for group in groups {
+            let f = &f;
+            scope.spawn(move || {
+                for (i, (ca, cb)) in group {
+                    f(i, ca, cb);
+                }
+            });
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +152,21 @@ mod tests {
             }
         });
         assert!(v.iter().enumerate().all(|(i, &x)| i == x));
+    }
+
+    #[test]
+    fn chunk_pairs_stay_aligned() {
+        let mut a = vec![0usize; 1000];
+        let mut b = vec![0usize; 3000];
+        for_each_chunk_pair_mut(&mut a, &mut b, 64, 192, 4, |ci, ca, cb| {
+            for (j, x) in ca.iter_mut().enumerate() {
+                *x = ci * 64 + j;
+            }
+            for (j, x) in cb.iter_mut().enumerate() {
+                *x = (ci * 192 + j) / 3;
+            }
+        });
+        assert!(a.iter().enumerate().all(|(i, &x)| i == x));
+        assert!(b.iter().enumerate().all(|(i, &x)| i / 3 == x));
     }
 }

@@ -34,7 +34,9 @@ Discretisation
 Trees / boosting
    Monotone and interaction constraints; CatBoost ordered boosting, several
    permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
-   leaf refitting for L1 / quantile losses; SHAP values; faster oblivious levels
+   leaf refitting for L1 / quantile losses; a size-dependent default learning rate
+   (CatBoost's log-linear rule was tried: no consistent gain without ordered
+   boosting, so the default stays 0.08); SHAP values; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
    Zero-inflated NB, hurdle models, Tweedie, censored survival likelihoods, mixtures,

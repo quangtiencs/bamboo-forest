@@ -106,6 +106,59 @@ fn partition(rows: &mut [u32], c: &Candidate, bins: &BinnedMatrix) -> usize {
     nl
 }
 
+/// [`partition`] in parallel over row chunks. The partition is stable, so the
+/// result is identical to the sequential one for any number of threads.
+fn partition_parallel(
+    rows: &mut [u32],
+    c: &Candidate,
+    bins: &BinnedMatrix,
+    threads: usize,
+) -> usize {
+    const MIN_CHUNK: usize = 1 << 14;
+    if threads <= 1 || rows.len() < 2 * MIN_CHUNK {
+        return partition(rows, c, bins);
+    }
+    let col = &bins.columns[c.feature];
+    let missing = bins.n_bins[c.feature] - 1;
+    let chunk = rows.len().div_ceil(threads * 2).max(MIN_CHUNK);
+    let src: &[u32] = rows;
+    let parts = crate::parallel::map_indexed(rows.len().div_ceil(chunk), threads, |i| {
+        let part = &src[i * chunk..((i + 1) * chunk).min(src.len())];
+        let (mut left, mut right) = (Vec::with_capacity(part.len()), Vec::new());
+        for &r in part {
+            if c.bin_goes_left(col.get(r as usize), missing) {
+                left.push(r);
+            } else {
+                right.push(r);
+            }
+        }
+        (left, right)
+    });
+    let nl: usize = parts.iter().map(|(l, _)| l.len()).sum();
+    let (mut a, mut b) = (0, nl);
+    for (l, r) in &parts {
+        rows[a..a + l.len()].copy_from_slice(l);
+        rows[b..b + r.len()].copy_from_slice(r);
+        a += l.len();
+        b += r.len();
+    }
+    nl
+}
+
+/// Gradient / hessian / count totals of a node, read from its histogram of
+/// `feature` (every row falls in exactly one bin, the missing bin included).
+fn totals_from_histogram(h: &Histogram, feature: usize, k: usize) -> Vec<f64> {
+    let s = 2 * k + 1;
+    let hf = h.feature(feature).expect("full histograms");
+    let mut t = vec![0.0; s];
+    for b in hf.chunks_exact(s) {
+        for i in 0..s {
+            t[i] += b[i];
+        }
+    }
+    t
+}
+
 fn candidate_features(n: usize, cfg: &TreeConfig, rng: &mut Rng) -> Vec<usize> {
     let m = cfg.max_features.resolve(n);
     if m >= n {
@@ -640,14 +693,11 @@ fn grow_oblivious(
         // Split every segment; new leaf id = old id + 2^level * went_right.
         let n_old = segs.len();
         let mut new_segs = vec![(0, 0); n_old * 2];
-        let mut new_totals = vec![Vec::new(); n_old * 2];
         for (i, &(st, en)) in segs.iter().enumerate() {
-            let nl = partition(&mut rows[st..en], &cand, bins);
+            let nl = partition_parallel(&mut rows[st..en], &cand, bins, ctx.threads);
             let mid = st + nl;
             new_segs[i] = (st, mid);
             new_segs[i + n_old] = (mid, en);
-            new_totals[i] = totals(&rows[st..mid], g);
-            new_totals[i + n_old] = totals(&rows[mid..en], g);
         }
         // Build the smaller child of every segment in one parallel pass, derive the
         // larger ones by subtraction.
@@ -685,7 +735,10 @@ fn grow_oblivious(
             .into_iter()
             .map(|h| h.expect("every segment has a histogram"))
             .collect();
-        seg_totals = new_totals;
+        seg_totals = hists
+            .iter()
+            .map(|h| totals_from_histogram(h, 0, k))
+            .collect();
         gains.push(cand.gain);
         splits.push(to_split(&cand, &ctx.feature_bins[cand.feature]));
     }

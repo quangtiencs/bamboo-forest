@@ -209,8 +209,25 @@ impl Booster {
         let mut best_iteration = None;
 
         for it in 0..cfg.n_iter {
-            cfg.loss
-                .gradients(y, &raw, sample_weight, &mut grad, &mut hess);
+            // Element-wise, so chunking cannot change the result.
+            const CHUNK: usize = 8192;
+            parallel::for_each_chunk_pair_mut(
+                &mut grad,
+                &mut hess,
+                CHUNK * k,
+                CHUNK * k,
+                if n >= 4 * CHUNK { threads } else { 1 },
+                |ci, gc, hc| {
+                    let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
+                    cfg.loss.gradients(
+                        &y[st..en],
+                        &raw[st * k..en * k],
+                        sample_weight.map(|w| &w[st..en]),
+                        gc,
+                        hc,
+                    );
+                },
+            );
             let g = Gradients {
                 k,
                 grad: &grad,
