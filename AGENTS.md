@@ -22,6 +22,7 @@ becomes wrong, fix the rule in the same change.
 | Bamboo Probabilistic Regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Bamboo Isolation Forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Bamboo Random Embeddings | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
+| Categorical encoding | `OrderedTargetEncoder` | `encoding` + `models::encoder` | CatBoost target statistics |
 
 ## Repository layout
 
@@ -31,11 +32,13 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/data/                Column views (zero-copy, strided), Dataset, feature types
   src/binning/             Discretizers: quantile (sklearn HGB-like, default), greedy log-sum (CatBoost-like)
   src/encoding/            Standalone categorical encoders (ordered target statistics, ...)
-  src/tree/                Tree config, histograms, split search, growth policies, tree structures
+  src/tree/                Tree config (incl. monotone constraints), histograms, split search,
+                           growth policies, tree structures, TreeSHAP (tree::shap)
   src/objective/           Losses for boosting (grad/hess, init score, link)
-  src/distribution/        Parametric distributions for probabilistic regression (natural gradients)
+  src/distribution/        Parametric distributions for probabilistic regression (natural gradients,
+                           CDF / quantiles; special functions in distribution::special)
   src/metrics/             Evaluation metrics + early stopping
-  src/models/              The six products, built from the pieces above
+  src/models/              The six products (+ the standalone target encoder), built from the pieces above
   src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
