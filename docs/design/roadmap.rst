@@ -21,7 +21,8 @@ Implemented
   and probabilistic regression; leaf indices (``apply``); monotone and
   interaction constraints for every growth policy; quantile regression forests;
   right-censored targets (survival) in probabilistic regression; density forests
-  with a random splitter and a background tail.
+  with a random splitter and a background tail; cross-validated pruning of
+  density trees.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,

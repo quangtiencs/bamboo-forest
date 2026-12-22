@@ -147,3 +147,14 @@ def test_extended_isolation_forest_detects_off_axis_outliers() -> None:
         IsolationForest(method="extended", extension_level=2).fit(X)
     with pytest.raises(ValueError, match="extension_level requires"):
         IsolationForest(extension_level=1).fit(X)
+
+
+def test_density_tree_cross_validated_pruning() -> None:
+    rng = np.random.default_rng(0)
+    train, test = rng.uniform(size=(3000, 3)), rng.uniform(size=(3000, 3))
+    plain = DensityTree().fit(train).score_samples(test).mean()
+    cv = DensityTree(cv_folds=5).fit(train).score_samples(test).mean()
+    assert cv > plain + 0.05
+    assert abs(cv) < 0.1  # the true log-density is 0
+    with pytest.raises(ValueError, match="cv_folds"):
+        DensityTree(cv_folds=1).fit(train)

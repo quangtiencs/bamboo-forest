@@ -37,6 +37,9 @@ pub struct DensityConfig {
     pub sample_fraction: f64,
     /// Cost-complexity pruning strength (0 = no pruning), relative to the root risk.
     pub prune_alpha: f64,
+    /// When >= 2, choose `prune_alpha` from [`PRUNE_GRID`] by `cv_folds`-fold
+    /// cross-validated log-likelihood (Ram & Gray's DET), then refit on all rows.
+    pub cv_folds: usize,
     /// Greedy ISE thresholds (`Best`) or one random threshold per dimension.
     pub splitter: Splitter,
     /// Weight of the background Gaussian in the mixture (0 = none).
@@ -55,12 +58,71 @@ impl Default for DensityConfig {
             max_features: MaxFeatures::All,
             sample_fraction: 1.0,
             prune_alpha: 0.0,
+            cv_folds: 0,
             splitter: Splitter::Best,
             tail_weight: 1e-3,
             seed: 0,
             n_jobs: -1,
         }
     }
+}
+
+/// Pruning strengths tried by cross-validation (relative to the root risk).
+pub const PRUNE_GRID: [f64; 9] = [0.0, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2];
+
+/// `prune_alpha` with the best mean held-out log-density over `cv_folds` folds
+/// (ties go to the stronger pruning, i.e. the simpler model).
+fn select_alpha(ds: &Dataset<'_>, cfg: &DensityConfig) -> Result<f64> {
+    let (n, p) = (ds.n_rows(), ds.n_features());
+    let k = cfg.cv_folds;
+    ensure_data!(n >= 2 * k, "cv_folds needs at least two rows per fold");
+    let mut x = Vec::with_capacity(n * p);
+    for i in 0..n {
+        for c in ds.columns() {
+            match c {
+                ColumnData::Numerical(v) => x.push(v.get(i)),
+                ColumnData::Categorical(_) => {
+                    return Err(BambooError::Unsupported(
+                        "categorical features in density estimation".into(),
+                    ));
+                }
+            }
+        }
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    Rng::new(cfg.seed ^ 0xC0FF_EE00).shuffle(&mut order);
+    let mut scores = vec![0.0f64; PRUNE_GRID.len()];
+    for fold in 0..k {
+        let (mut train, mut test) = (Vec::new(), Vec::new());
+        for (pos, &i) in order.iter().enumerate() {
+            let dst = if pos % k == fold {
+                &mut test
+            } else {
+                &mut train
+            };
+            dst.extend_from_slice(&x[i * p..(i + 1) * p]);
+        }
+        let (n_train, n_test) = (train.len() / p, test.len() / p);
+        let dtr = Dataset::from_row_major_f64(&train, n_train, p)?;
+        let dte = Dataset::from_row_major_f64(&test, n_test, p)?;
+        for (a, score) in PRUNE_GRID.iter().zip(scores.iter_mut()) {
+            let fold_cfg = DensityConfig {
+                prune_alpha: *a,
+                cv_folds: 0,
+                ..cfg.clone()
+            };
+            let m = DensityModel::fit(&dtr, &fold_cfg)?;
+            let ll = m.log_density(&dte, cfg.n_jobs)?;
+            *score += ll.iter().sum::<f64>() / n as f64;
+        }
+    }
+    let mut best = 0;
+    for (i, s) in scores.iter().enumerate() {
+        if *s >= scores[best] - 1e-12 * scores[best].abs() {
+            best = i;
+        }
+    }
+    Ok(PRUNE_GRID[best])
 }
 
 /// A fitted density tree or forest. Leaf values hold log-densities.
@@ -285,6 +347,16 @@ fn finalize(tree: &Tree, infos: &[NodeInfo], n_total: f64) -> Tree {
 impl DensityModel {
     /// Fit a density tree (`n_trees = 1`) or forest.
     pub fn fit(ds: &Dataset<'_>, cfg: &DensityConfig) -> Result<Self> {
+        ensure_param!(cfg.cv_folds != 1, "cv_folds must be 0 (off) or >= 2");
+        if cfg.cv_folds >= 2 {
+            let alpha = select_alpha(ds, cfg)?;
+            let refit = DensityConfig {
+                prune_alpha: alpha,
+                cv_folds: 0,
+                ..cfg.clone()
+            };
+            return Self::fit(ds, &refit);
+        }
         ensure_param!(cfg.n_trees >= 1, "n_trees must be >= 1");
         ensure_param!(cfg.min_leaf_size >= 1, "min_leaf_size must be >= 1");
         ensure_param!(
@@ -479,6 +551,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(bare.density(&dp, 1).unwrap()[2], 0.0);
+    }
+
+    #[test]
+    fn cross_validated_pruning_beats_the_unpruned_tree_on_a_flat_density() {
+        let mut rng = Rng::new(3);
+        let n = 3000;
+        let train: Vec<f64> = (0..3 * n).map(|_| rng.next_f64()).collect();
+        let test: Vec<f64> = (0..3 * n).map(|_| rng.next_f64()).collect();
+        let (dtr, dte) = (
+            Dataset::from_row_major_f64(&train, n, 3).unwrap(),
+            Dataset::from_row_major_f64(&test, n, 3).unwrap(),
+        );
+        let held_out = |cv_folds| {
+            let cfg = DensityConfig {
+                cv_folds,
+                ..Default::default()
+            };
+            let m = DensityModel::fit(&dtr, &cfg).unwrap();
+            m.log_density(&dte, 1).unwrap().iter().sum::<f64>() / n as f64
+        };
+        let (plain, cv) = (held_out(0), held_out(5));
+        assert!(cv > plain + 0.05, "{cv} vs {plain}");
+        assert!(cv.abs() < 0.1, "true log-density is 0, got {cv}");
+        let bad = DensityConfig {
+            cv_folds: 1,
+            ..Default::default()
+        };
+        assert!(DensityModel::fit(&dtr, &bad).is_err());
     }
 
     #[test]

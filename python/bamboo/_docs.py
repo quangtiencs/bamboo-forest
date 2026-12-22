@@ -202,6 +202,11 @@ PARAMS: dict[str, tuple[str, str]] = {
         "float",
         "Cost-complexity pruning strength relative to the root risk (0 = no pruning).",
     ),
+    "cv_folds": (
+        "int",
+        "When >= 2, choose ``prune_alpha`` by this many folds of cross-validated "
+        "log-likelihood, then refit on all rows (0 = use ``prune_alpha`` as given).",
+    ),
     # runtime
     "n_jobs": ("int", "Number of threads; ``-1`` uses all cores."),
     "random_state": (

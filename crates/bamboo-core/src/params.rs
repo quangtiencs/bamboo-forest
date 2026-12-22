@@ -394,6 +394,7 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
         max_features: p.max_features("max_features", d.max_features)?,
         sample_fraction: p.f64("sample_fraction", d.sample_fraction)?,
         prune_alpha: p.f64("prune_alpha", d.prune_alpha)?,
+        cv_folds: p.usize("cv_folds", d.cv_folds)?,
         splitter: match p.opt_str("splitter")? {
             Some(s) => Splitter::parse(&s)?,
             None => d.splitter,
