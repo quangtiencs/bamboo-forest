@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from bamboo._base import BambooEstimator
+from bamboo._base import BambooEstimator, check_sample_weight
 from bamboo._data import n_rows
 from bamboo._docs import document
 
@@ -64,7 +64,7 @@ class IsolationForest(BambooEstimator):
         self.n_jobs = n_jobs
         self.random_state = random_state
 
-    def fit(self, X: Any, y: Any = None) -> IsolationForest:
+    def fit(self, X: Any, y: Any = None, sample_weight: Any = None) -> IsolationForest:
         """Fit on unlabeled data.
 
         Parameters
@@ -73,6 +73,10 @@ class IsolationForest(BambooEstimator):
             Training data.
         y : None
             Ignored.
+        sample_weight : array-like of shape (n_samples,), optional
+            Non-negative row weights. Each tree's subsample is drawn with
+            probabilities proportional to them, so integer weights act like
+            repeated rows; ``contamination`` then uses a weighted quantile.
 
         Returns
         -------
@@ -91,7 +95,10 @@ class IsolationForest(BambooEstimator):
             max_samples = int(ms)
         contamination = None if self.contamination == "auto" else float(self.contamination)
         self._fit_core(
-            columns, None, None, {"max_samples": max_samples, "contamination": contamination}
+            columns,
+            None,
+            check_sample_weight(sample_weight, n),
+            {"max_samples": max_samples, "contamination": contamination},
         )
         return self
 

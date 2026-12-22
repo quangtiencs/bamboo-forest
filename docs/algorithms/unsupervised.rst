@@ -16,6 +16,13 @@ A leaf with :math:`n` training rows at depth :math:`d` scores
 percentile of the training scores. Categorical features are split by random
 category subsets; missing values follow a random side.
 
+``fit(X, sample_weight=w)`` draws each tree's subsample with probabilities
+proportional to :math:`w` (Efraimidis–Spirakis keys :math:`\log(u)/w_i` without
+replacement, inverse-CDF draws with ``bootstrap=True``), so integer weights act
+like repeated rows (tested against the repeated data) and zero weights remove
+rows; ``contamination`` then takes a weighted quantile. Equal weights fall back to
+the unweighted sampler and give the same model.
+
 Extended isolation forest
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 

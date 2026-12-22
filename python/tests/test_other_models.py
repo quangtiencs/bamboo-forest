@@ -158,3 +158,15 @@ def test_density_tree_cross_validated_pruning() -> None:
     assert abs(cv) < 0.1  # the true log-density is 0
     with pytest.raises(ValueError, match="cv_folds"):
         DensityTree(cv_folds=1).fit(train)
+
+
+def test_isolation_forest_sample_weight_acts_like_repeated_rows() -> None:
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(600, 2))
+    w = np.where(np.arange(600) % 2 == 0, 3.0, 0.0)
+    probe = np.array([[0.0, 0.0], [2.5, -2.5], [1.0, 0.5]])
+    a = IsolationForest(n_estimators=400).fit(X, sample_weight=w).score_samples(probe)
+    b = IsolationForest(n_estimators=400).fit(np.repeat(X[::2], 3, axis=0)).score_samples(probe)
+    np.testing.assert_allclose(a, b, atol=0.02)
+    with pytest.raises(ValueError, match="sample_weight"):
+        IsolationForest().fit(X, sample_weight=-np.ones(600))

@@ -203,13 +203,53 @@ pub struct IsolationForest {
 impl IsolationForest {
     /// Fit on unlabeled data.
     pub fn fit(ds: &Dataset<'_>, cfg: &IsolationConfig) -> Result<Self> {
+        Self::fit_weighted(ds, None, cfg)
+    }
+
+    /// Fit with sample weights: each tree's subsample is drawn with probabilities
+    /// proportional to the weights (without replacement by Efraimidis–Spirakis
+    /// keys, with replacement by inverse-CDF draws), so integer weights act like
+    /// repeated rows. The contamination offset becomes a weighted quantile.
+    pub fn fit_weighted(
+        ds: &Dataset<'_>,
+        sample_weight: Option<&[f64]>,
+        cfg: &IsolationConfig,
+    ) -> Result<Self> {
         ensure_param!(cfg.n_trees >= 1, "n_trees must be >= 1");
+        if let Some(w) = sample_weight {
+            ensure_data!(w.len() == ds.n_rows(), "sample_weight length mismatch");
+            ensure_data!(
+                w.iter().all(|v| v.is_finite() && *v >= 0.0),
+                "sample_weight must be finite and >= 0"
+            );
+            ensure_data!(
+                w.iter().filter(|&&v| v > 0.0).count() >= 2,
+                "need at least two rows with positive weight"
+            );
+        }
+        // Equal positive weights change nothing: keep the unweighted sampler.
+        let sample_weight =
+            sample_weight.filter(|w| w.iter().any(|v| *v != w[0]) || w.first() == Some(&0.0));
         if let Some(c) = cfg.contamination {
             ensure_param!(c > 0.0 && c <= 0.5, "contamination must be in (0, 0.5]");
         }
         let n = ds.n_rows();
         ensure_data!(n >= 2, "need at least two rows");
-        let m = cfg.max_samples.unwrap_or(256).clamp(2, n);
+        let n_positive = sample_weight.map_or(n, |w| w.iter().filter(|&&v| v > 0.0).count());
+        let m = cfg
+            .max_samples
+            .unwrap_or(256)
+            .clamp(2, if cfg.bootstrap { n } else { n_positive });
+        let cumulative: Vec<f64> = sample_weight
+            .map(|w| {
+                w.iter()
+                    .scan(0.0, |acc, v| {
+                        *acc += v;
+                        Some(*acc)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let limits = RandomTreeLimits {
             max_depth: (m as f64).log2().ceil() as usize,
             min_samples_split: 2,
@@ -237,13 +277,37 @@ impl IsolationForest {
         let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let sample = |rng: &mut Rng| -> Vec<u32> {
-            if cfg.bootstrap {
-                (0..m).map(|_| rng.below(n) as u32).collect()
-            } else {
-                rng.sample_indices(n, m)
+            match (sample_weight, cfg.bootstrap) {
+                (None, true) => (0..m).map(|_| rng.below(n) as u32).collect(),
+                (None, false) => rng
+                    .sample_indices(n, m)
                     .into_iter()
                     .map(|i| i as u32)
-                    .collect()
+                    .collect(),
+                (Some(_), true) => {
+                    let total = cumulative[n - 1];
+                    (0..m)
+                        .map(|_| {
+                            let u = rng.next_f64() * total;
+                            cumulative.partition_point(|&c| c <= u).min(n - 1) as u32
+                        })
+                        .collect()
+                }
+                (Some(w), false) => {
+                    // Keep the m largest keys log(u) / w (zero weights never win).
+                    let mut keys: Vec<(f64, u32)> = w
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, v)| **v > 0.0)
+                        .map(|(i, &v)| ((1.0 - rng.next_f64()).ln() / v, i as u32))
+                        .collect();
+                    keys.select_nth_unstable_by(m - 1, |a, b| {
+                        b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))
+                    });
+                    let mut rows: Vec<u32> = keys[..m].iter().map(|k| k.1).collect();
+                    rows.sort_unstable();
+                    rows
+                }
             }
         };
         let (trees, hyperplane_trees) = if n_active == 0 {
@@ -272,8 +336,13 @@ impl IsolationForest {
         };
         if let Some(c) = cfg.contamination {
             let mut s = model.score_samples(ds, cfg.n_jobs)?;
-            s.sort_by(|a, b| a.total_cmp(b));
-            model.offset = percentile(&s, 100.0 * c);
+            model.offset = match sample_weight {
+                None => {
+                    s.sort_by(|a, b| a.total_cmp(b));
+                    percentile(&s, 100.0 * c)
+                }
+                Some(w) => crate::objective::weighted_quantile(&s, Some(w), c),
+            };
         }
         Ok(model)
     }
@@ -337,6 +406,52 @@ fn percentile(sorted: &[f64], q: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_weights_act_like_repeated_rows() {
+        let mut rng = Rng::new(5);
+        let n = 600;
+        let x: Vec<f64> = (0..2 * n).map(|_| rng.normal()).collect();
+        // Weight 0 on half the rows, 3 on the others, against the data with the
+        // weighted rows repeated three times.
+        let w: Vec<f64> = (0..n).map(|i| if i % 2 == 0 { 3.0 } else { 0.0 }).collect();
+        let mut rep = Vec::new();
+        for i in (0..n).step_by(2) {
+            for _ in 0..3 {
+                rep.extend_from_slice(&x[2 * i..2 * i + 2]);
+            }
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let dr = Dataset::from_row_major_f64(&rep, rep.len() / 2, 2).unwrap();
+        let cfg = IsolationConfig {
+            n_trees: 400,
+            ..Default::default()
+        };
+        let a = IsolationForest::fit_weighted(&ds, Some(&w), &cfg).unwrap();
+        let b = IsolationForest::fit(&dr, &cfg).unwrap();
+        let probe = [0.0, 0.0, 2.5, -2.5, 1.0, 0.5];
+        let dp = Dataset::from_row_major_f64(&probe, 3, 2).unwrap();
+        let (sa, sb) = (
+            a.score_samples(&dp, 1).unwrap(),
+            b.score_samples(&dp, 1).unwrap(),
+        );
+        for (u, v) in sa.iter().zip(&sb) {
+            assert!((u - v).abs() < 0.02, "{sa:?} vs {sb:?}");
+        }
+        // A weight that dominates pulls the subsamples (and normality) to its row.
+        let mut heavy = vec![1.0; n];
+        heavy[0] = 1e6;
+        let h = IsolationForest::fit_weighted(&ds, Some(&heavy), &cfg).unwrap();
+        let p0 = Dataset::from_row_major_f64(&x[..2], 1, 2).unwrap();
+        assert!(
+            h.score_samples(&p0, 1).unwrap()[0]
+                > IsolationForest::fit(&ds, &cfg)
+                    .unwrap()
+                    .score_samples(&p0, 1)
+                    .unwrap()[0]
+        );
+        assert!(IsolationForest::fit_weighted(&ds, Some(&[1.0; 3]), &cfg).is_err());
+    }
 
     #[test]
     fn outliers_score_lower() {

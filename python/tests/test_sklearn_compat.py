@@ -35,14 +35,19 @@ _ENCODER = {
 }
 
 
+# Weighted subsampling draws different random subsamples than the unweighted
+# sampler on the reduced data (scikit-learn's IsolationForest has the same xfail).
+_ISOLATION = {
+    "check_sample_weight_equivalence_on_dense_data": "weights change the random subsamples",
+}
+
+
 def _expected_failures(estimator: Any) -> dict[str, str]:
     if isinstance(estimator, bamboo.OrderedTargetEncoder):
         return _ENCODER
-    return (
-        {}
-        if isinstance(estimator, (bamboo.IsolationForest, bamboo.RandomTreesEmbedding))
-        else _STOCHASTIC
-    )
+    if isinstance(estimator, bamboo.IsolationForest):
+        return _ISOLATION
+    return {} if isinstance(estimator, bamboo.RandomTreesEmbedding) else _STOCHASTIC
 
 
 # Bamboo deliberately does not inherit from sklearn.base.BaseEstimator (no

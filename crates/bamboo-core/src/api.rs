@@ -49,6 +49,11 @@ pub fn fit(
             "'{kind}' does not support censored targets"
         )));
     }
+    if matches!(kind, "embedding" | "density" | "target_encoder") && sample_weight.is_some() {
+        return Err(BambooError::InvalidData(format!(
+            "'{kind}' does not support sample weights"
+        )));
+    }
     let need_y =
         || y.ok_or_else(|| BambooError::InvalidData(format!("'{kind}' requires a target")));
     let model = match kind {
@@ -77,7 +82,7 @@ pub fn fit(
         "isolation" => {
             let cfg = params::isolation_config(&mut p)?;
             p.finish()?;
-            Model::Isolation(IsolationForest::fit(data, &cfg)?)
+            Model::Isolation(IsolationForest::fit_weighted(data, sample_weight, &cfg)?)
         }
         "embedding" => {
             let cfg = params::embedding_config(&mut p)?;
