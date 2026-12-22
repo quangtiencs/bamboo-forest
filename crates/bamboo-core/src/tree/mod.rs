@@ -6,6 +6,7 @@ pub mod histogram;
 pub mod learner;
 pub mod model;
 pub mod random;
+pub mod shap;
 pub mod split;
 
 pub use bitset::Bitset;

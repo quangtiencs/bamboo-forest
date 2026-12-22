@@ -76,3 +76,25 @@ Categorical splits send a *set* of categories left. With at most
 otherwise categories are sorted by the smoothed gradient ratio
 :math:`G/(H + \text{cat\_smooth})` and the best prefix is chosen (the optimal
 binary partition for one output, Fisher 1958; LightGBM's approach).
+
+SHAP values
+-----------
+
+``shap_values`` computes exact Shapley values of
+:math:`v(S) = \mathbb{E}[f(x) \mid x_S]` per tree with path-dependent TreeSHAP
+(Lundberg, Erion & Lee 2018, Algorithm 2), in :math:`O(L D^2)` per tree and row
+for :math:`L` leaves and depth :math:`D`. The conditional expectation follows the
+training covers: at a split on a feature outside :math:`S` both children are
+averaged, weighted by their number of training samples. Ensembles add (boosting)
+or average (forests) the per-tree values, so contributions plus the expected
+value reproduce the raw output to rounding.
+
+* Oblivious trees are expanded into full binary trees; their empty leaves have
+  zero cover and branches that no coalition reaches are skipped.
+* Missing values follow the split's learned default direction, exactly like
+  prediction.
+* Booster target-statistics columns are attributed to their source categorical
+  feature (Shapley values are additive over the features of a tree).
+* The core test compares every attribution with a brute-force enumeration of
+  all coalitions.
+

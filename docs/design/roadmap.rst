@@ -16,6 +16,8 @@ Implemented
   NGBoost-style probabilistic regression with 13 distributions; isolation forest
   (standard and extended);
   random trees embedding; density estimation trees and forests.
+* Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
+  regression; density forests with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
@@ -36,7 +38,8 @@ Trees / boosting
    permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
    leaf refitting for L1 / quantile losses; a size-dependent default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
-   boosting, so the default stays 0.08); SHAP values; faster oblivious levels
+   boosting, so the default stays 0.08); SHAP interaction values and
+   interventional SHAP; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
    Zero-inflated NB, hurdle models, Tweedie, censored survival likelihoods, mixtures,

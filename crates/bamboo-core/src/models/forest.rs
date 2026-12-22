@@ -269,6 +269,24 @@ impl RandomForest {
         Ok(out)
     }
 
+    /// SHAP values of [`Self::predict`], `n x (n_features + 1) x n_outputs`
+    /// (last column: expected value).
+    pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        let k = self.n_outputs();
+        let scale = 1.0 / self.trees.len() as f64;
+        Ok(super::shap_values(
+            &self.trees,
+            ds,
+            k,
+            &vec![0.0; k],
+            scale,
+            self.specs.len(),
+            None,
+            n_jobs,
+        ))
+    }
+
     /// Leaf index per (row, tree).
     pub fn apply(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<u32>> {
         ds.check_schema(&self.specs)?;

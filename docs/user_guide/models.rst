@@ -67,6 +67,33 @@ Probabilistic regression
    >>> sorted(m.predict_params(x[:3]))
    ['rate']
 
+Explaining predictions
+----------------------
+
+Random forests, boosters and probabilistic regressors give exact SHAP values
+(path-dependent TreeSHAP, see :doc:`../algorithms/trees`) with
+``shap_values``: one column per feature, then the expected value. Each row adds
+up to the raw output (the prediction of a forest, the raw score of a booster,
+the raw distribution parameters of a probabilistic regressor):
+
+.. doctest::
+
+   >>> x = rng.normal(size=(500, 3))
+   >>> y = 2 * x[:, 0] + x[:, 1] ** 2
+   >>> booster = bamboo.BoostRegressor(n_estimators=50).fit(x, y)
+   >>> phi = booster.shap_values(x)
+   >>> phi.shape
+   (500, 4)
+   >>> bool(np.allclose(phi.sum(axis=1), booster.predict(x)))
+   True
+   >>> np.abs(phi[:, :3]).mean(axis=0).argmax()  # x0 matters most
+   np.int64(0)
+
+For classifiers the values explain the log-odds (boosting) or the class
+probabilities (forests); several outputs add a last axis. Categorical features
+encoded with target statistics are credited as the original feature. The same
+values are available from JavaScript as ``model.predict(x, "shap")``.
+
 Density estimation, anomalies, embeddings
 -----------------------------------------
 

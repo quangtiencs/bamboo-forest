@@ -15,6 +15,46 @@ use crate::tree::TreeModel;
 /// Rows per parallel prediction chunk.
 const PREDICT_CHUNK: usize = 2048;
 
+/// SHAP values of `init + scale * Σ_trees tree(x)` for every row of `ds`:
+/// row-major `n x (n_columns + 1) x k`, the last column holding the expected value
+/// so that every row sums to the model's raw output. `feature_map` maps tree
+/// features to the `n_columns` output columns (identity when `None`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shap_values(
+    trees: &[TreeModel],
+    ds: &Dataset<'_>,
+    k: usize,
+    init: &[f64],
+    scale: f64,
+    n_columns: usize,
+    feature_map: Option<&[usize]>,
+    n_jobs: i32,
+) -> Vec<f64> {
+    use crate::tree::shap::{ShapScratch, TreeExplainer};
+    let explainers: Vec<TreeExplainer<'_>> = trees.iter().map(TreeExplainer::new).collect();
+    let mut bias = init.to_vec();
+    for e in &explainers {
+        for (b, v) in bias.iter_mut().zip(e.expected_value()) {
+            *b += scale * v;
+        }
+    }
+    let width = (n_columns + 1) * k;
+    let mut out = vec![0.0; ds.n_rows() * width];
+    let threads = parallel::resolve_threads(n_jobs);
+    const CHUNK: usize = 64;
+    parallel::for_each_chunk_mut(&mut out, CHUNK * width, threads, |ci, chunk| {
+        let mut scratch = ShapScratch::default();
+        for (j, phi) in chunk.chunks_mut(width).enumerate() {
+            let row = ci * CHUNK + j;
+            for e in &explainers {
+                e.explain(ds, row, feature_map, scale, phi, &mut scratch);
+            }
+            phi[n_columns * k..].copy_from_slice(&bias);
+        }
+    });
+    out
+}
+
 /// `out[i*k..] = init + Σ_trees leaf(i)` for every row of `ds`, parallel over rows.
 pub(crate) fn sum_trees(
     trees: &[TreeModel],

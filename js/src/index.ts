@@ -119,7 +119,11 @@ export class Model {
     return this.handle;
   }
 
-  /** Compute a prediction view (`predict`, `raw`, `leaves`, `score_samples`, ...). */
+  /**
+   * Compute a prediction view (`predict`, `raw`, `leaves`, `score_samples`, ...).
+   * `shap` gives exact SHAP values of the raw output: `nCols = (features + 1) * outputs`,
+   * the last feature slot holding the expected value.
+   */
   predict(x: FeatureMatrix, view = "predict"): Prediction {
     const d = toDense(x);
     const [kinds, cards] = columnMeta(d.nCols, this.categorical);

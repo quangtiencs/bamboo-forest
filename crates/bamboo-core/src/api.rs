@@ -108,10 +108,13 @@ pub fn kind(model: &Model) -> &'static str {
 
 /// Compute a prediction view; returns `(values, n_columns)` (row-major).
 ///
-/// Views: forest — `predict`, `leaves`; boost — `predict`, `raw`; isolation —
+/// Views: forest — `predict`, `leaves`, `shap`; boost — `predict`, `raw`, `shap`; isolation —
 /// `score_samples`, `decision_function`; embedding — `leaves` (global one-hot
 /// column per tree); density — `density`, `log_density`; probreg — `predict`
-/// (mean), `params`, `raw`, `variance`. `n_iter` limits boosting iterations, `y`
+/// (mean), `params`, `raw`, `variance`, `shap`. `shap` is row-major
+/// `n x (n_features + 1) x k` SHAP values of the raw output (forest: prediction;
+/// boost: raw score; probreg: raw parameters), the last column holding the
+/// expected value. `n_iter` limits boosting iterations, `y`
 /// is required by the probreg `nll` view.
 pub fn predict(
     model: &Model,
@@ -124,6 +127,18 @@ pub fn predict(
     let as_f64 = |v: Vec<u32>| v.into_iter().map(f64::from).collect::<Vec<f64>>();
     let out = match (model, view) {
         (Model::Forest(m), "predict") => (m.predict(data, n_jobs)?, m.n_outputs()),
+        (Model::Forest(m), "shap") => (
+            m.shap_values(data, n_jobs)?,
+            (m.specs.len() + 1) * m.n_outputs(),
+        ),
+        (Model::Boost(m), "shap") => (
+            m.shap_values(data, n_jobs)?,
+            (m.specs.len() + 1) * m.n_outputs(),
+        ),
+        (Model::ProbReg(m), "shap") => (
+            m.shap_values(data, n_jobs)?,
+            (m.specs.len() + 1) * m.distribution.n_params(),
+        ),
         (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::Boost(m), "predict") => (m.predict(data, None, n_jobs)?, m.n_outputs()),
         (Model::Boost(m), "raw") => (m.predict_raw(data, None, n_jobs)?, m.n_outputs()),

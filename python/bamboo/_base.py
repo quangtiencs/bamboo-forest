@@ -454,6 +454,38 @@ class BambooEstimator:
         return int(self._summary["n_trees"])
 
 
+class ShapMixin:
+    """Exact SHAP values (TreeSHAP) for tree ensembles with additive raw outputs."""
+
+    def shap_values(self, X: Any) -> np.ndarray:
+        """Exact SHAP feature contributions (path-dependent TreeSHAP).
+
+        Each row's contributions plus the expected value add up exactly to the
+        model's raw output: the prediction for random forests, the raw score
+        (before the link function) for boosting, the raw distribution parameters
+        for probabilistic regression.
+
+        Parameters
+        ----------
+        X : array-like or dataframe of shape (n_samples, n_features)
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_features + 1) or (n_samples, n_features + 1, n_outputs)
+            One column per model feature, in the order of ``feature_importances_``
+            (text features contribute one column per vocabulary token), then the
+            expected value. The last axis is present when the raw output has
+            several values (classes, distribution parameters).
+        """
+        est: Any = self
+        values = est._predict_view(X, "shap")
+        n_columns = len(est._schema.features) + 1
+        k = values.shape[1] // n_columns
+        values = values.reshape(values.shape[0], n_columns, k)
+        return values[:, :, 0] if k == 1 else values
+
+
 def load(path: str | os.PathLike[str]) -> BambooEstimator:
     """Load an estimator saved with :meth:`BambooEstimator.save`.
 

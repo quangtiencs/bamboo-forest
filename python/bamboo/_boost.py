@@ -8,6 +8,7 @@ import numpy as np
 
 from bamboo._base import (
     BambooEstimator,
+    ShapMixin,
     _seed,
     check_classification_target,
     check_sample_weight,
@@ -23,7 +24,7 @@ _LOSS_OVERRIDE_REG = (
 _LOSS_OVERRIDE_CLF = ("{'log_loss'}", "Training loss: binary or multinomial cross-entropy.")
 
 
-class _BaseBoost(BambooEstimator):
+class _BaseBoost(ShapMixin, BambooEstimator):
     _kind: ClassVar[str] = "boost"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {

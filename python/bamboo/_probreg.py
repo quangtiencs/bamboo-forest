@@ -8,6 +8,7 @@ import numpy as np
 
 from bamboo._base import (
     BambooEstimator,
+    ShapMixin,
     _seed,
     check_sample_weight,
 )
@@ -49,7 +50,7 @@ AUTO_VALIDATION_MIN_ROWS = 500
     parameters, followed by a line search.
     """,
 )
-class ProbabilisticRegressor(BambooEstimator):
+class ProbabilisticRegressor(ShapMixin, BambooEstimator):
     _estimator_type: ClassVar[str | None] = "regressor"
     _requires_y: ClassVar[bool] = True
     #: ``score`` is the mean log-likelihood, not R².

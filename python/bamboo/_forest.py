@@ -6,12 +6,17 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from bamboo._base import BambooEstimator, check_classification_target, check_sample_weight
+from bamboo._base import (
+    BambooEstimator,
+    ShapMixin,
+    check_classification_target,
+    check_sample_weight,
+)
 from bamboo._docs import document
 from bamboo._metrics import accuracy_score, r2_score
 
 
-class _BaseForest(BambooEstimator):
+class _BaseForest(ShapMixin, BambooEstimator):
     _kind: ClassVar[str] = "forest"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees", "max_leaf_nodes": "max_leaves"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {

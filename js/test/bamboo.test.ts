@@ -67,6 +67,15 @@ test("boosting regression and binary round trip", () => {
   assert.equal(loaded.metadata(), '{"origin":"js"}');
   assert.deepEqual(loaded.predict(x).values, reg.core.predict(x).values);
   assert.equal(loaded.summary().kind, "boost");
+  // SHAP values: n x (features + 1), each row adding up to the raw score.
+  const shap = loaded.predict(x, "shap");
+  assert.equal(shap.nCols, 3);
+  const raw = loaded.predict(x, "raw").values;
+  for (let i = 0; i < x.length; i++) {
+    const row = shap.values.subarray(3 * i, 3 * i + 3);
+    const total = row.reduce((s, v) => s + v, 0);
+    assert.ok(Math.abs(total - (raw[i] ?? 0)) < 1e-9);
+  }
   const onnx = loaded.toOnnx();
   assert.ok(onnx.length > 100);
   loaded.free();

@@ -249,6 +249,22 @@ impl ProbabilisticRegressor {
         ))
     }
 
+    /// SHAP values of the raw parameters ([`Self::predict_raw`]),
+    /// `n x (n_features + 1) x n_params` (last column: expected raw parameters).
+    pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        Ok(super::shap_values(
+            &self.trees,
+            ds,
+            self.distribution.n_params(),
+            &self.base_params,
+            1.0,
+            self.specs.len(),
+            None,
+            n_jobs,
+        ))
+    }
+
     /// Natural parameters, row-major `n x n_params` (see `Distribution::param_names`).
     pub fn predict_params(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
         let p = self.distribution.n_params();

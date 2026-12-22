@@ -322,6 +322,35 @@ impl Booster {
         ))
     }
 
+    /// SHAP values of the raw score ([`Self::predict_raw`]),
+    /// `n x (n_features + 1) x n_outputs` (last column: expected raw score).
+    /// Target-statistics columns credit their source categorical feature.
+    pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        let cols;
+        let encoded;
+        let map;
+        let (data, feature_map): (&Dataset<'_>, Option<&[usize]>) = if self.cat_encoding.is_empty()
+        {
+            (ds, None)
+        } else {
+            cols = self.cat_encoding.transform(ds);
+            encoded = self.cat_encoding.dataset(ds, &cols)?;
+            map = self.cat_encoding.source_features(self.specs.len());
+            (&encoded, Some(&map))
+        };
+        Ok(super::shap_values(
+            &self.trees,
+            data,
+            self.n_outputs(),
+            &self.base_score,
+            1.0,
+            self.specs.len(),
+            feature_map,
+            n_jobs,
+        ))
+    }
+
     /// Predictions on the response scale (means / probabilities), `n x k`.
     pub fn predict(
         &self,
