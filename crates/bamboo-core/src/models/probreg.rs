@@ -421,6 +421,12 @@ impl ProbabilisticRegressor {
         ))
     }
 
+    /// Leaf index of every row in every tree, row-major `n x n_trees`.
+    pub fn apply(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<u32>> {
+        ds.check_schema(&self.specs)?;
+        Ok(super::leaf_indices(&self.trees, ds, n_jobs))
+    }
+
     /// Natural parameters, row-major `n x n_params` (see `Distribution::param_names`).
     pub fn predict_params(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
         let p = self.distribution.n_params();

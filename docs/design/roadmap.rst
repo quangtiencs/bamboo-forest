@@ -52,7 +52,8 @@ Probabilistic regression
 Isolation forest
    SCiForest, generalized isolation forest, sample weights.
 Embeddings
-   Supervised leaf embeddings from fitted forests / boosters, forest proximities.
+   One-hot leaf embeddings as a transformer on top of ``apply`` (available on
+   forests, boosters and probabilistic regression), forest proximities.
 Density
    Cross-validated pruning, smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.

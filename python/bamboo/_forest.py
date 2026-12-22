@@ -8,6 +8,7 @@ import numpy as np
 
 from bamboo._base import (
     BambooEstimator,
+    LeavesMixin,
     ShapMixin,
     check_classification_target,
     check_sample_weight,
@@ -16,7 +17,7 @@ from bamboo._docs import document
 from bamboo._metrics import accuracy_score, r2_score
 
 
-class _BaseForest(ShapMixin, BambooEstimator):
+class _BaseForest(LeavesMixin, ShapMixin, BambooEstimator):
     _kind: ClassVar[str] = "forest"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees", "max_leaf_nodes": "max_leaves"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {
@@ -38,21 +39,6 @@ class _BaseForest(ShapMixin, BambooEstimator):
             "max_samples": frac,
             "min_gain": float(self.min_impurity_decrease) * total_weight,
         }
-
-    def apply(self, X: Any) -> np.ndarray:
-        """Leaf index of every sample in every tree.
-
-        Parameters
-        ----------
-        X : array-like or DataFrame
-            Input samples.
-
-        Returns
-        -------
-        ndarray of shape (n_samples, n_estimators)
-            Leaf indices.
-        """
-        return self._predict_view(X, "leaves").astype(np.int64)
 
     @property
     def oob_score_(self) -> float:

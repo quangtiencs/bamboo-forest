@@ -53,6 +53,10 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
    >>> reg.n_trees_ == reg.best_iteration_ + 1
    True
 
+Every tree ensemble also gives ``apply(X)``: the leaf each sample reaches in
+each tree. One-hot encoded, these leaf indices form a supervised embedding,
+e.g. as the input of a linear model.
+
 Monotone constraints
 ~~~~~~~~~~~~~~~~~~~~
 

@@ -562,6 +562,30 @@ class ShapMixin:
         return values[:, :, 0] if k == 1 else values
 
 
+class LeavesMixin:
+    """Leaf indices of tree ensembles (``apply``)."""
+
+    def apply(self, X: Any) -> np.ndarray:
+        """Leaf index of every sample in every tree.
+
+        Leaf indices identify the region of the input space a sample falls in;
+        one-hot encoded, they form a supervised embedding (e.g. as features of a
+        linear model).
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_trees)
+            Leaf index (within its tree) of each sample in each fitted tree.
+        """
+        est: Any = self
+        return est._predict_view(X, "leaves").astype(np.int64)
+
+
 def load(path: str | os.PathLike[str]) -> BambooEstimator:
     """Load an estimator saved with :meth:`BambooEstimator.save`.
 

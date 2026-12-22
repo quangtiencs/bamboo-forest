@@ -343,6 +343,17 @@ impl Booster {
     }
 
     /// Raw scores (`n x k`) using the first `n_iter` trees (all when `None`).
+    /// Leaf index of every row in every tree, row-major `n x n_trees`.
+    pub fn apply(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<u32>> {
+        ds.check_schema(&self.specs)?;
+        if self.cat_encoding.is_empty() {
+            return Ok(super::leaf_indices(&self.trees, ds, n_jobs));
+        }
+        let cols = self.cat_encoding.transform(ds);
+        let encoded = self.cat_encoding.dataset(ds, &cols)?;
+        Ok(super::leaf_indices(&self.trees, &encoded, n_jobs))
+    }
+
     pub fn predict_raw(
         &self,
         ds: &Dataset<'_>,

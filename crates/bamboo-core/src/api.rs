@@ -133,11 +133,13 @@ pub fn kind(model: &Model) -> &'static str {
 
 /// Compute a prediction view; returns `(values, n_columns)` (row-major).
 ///
-/// Views: forest — `predict`, `leaves`, `shap`; boost — `predict`, `raw`, `shap`; isolation —
+/// Views: forest — `predict`, `leaves`, `shap`; boost — `predict`, `raw`, `leaves`, `shap`;
+/// isolation —
 /// `score_samples`, `decision_function`; target encoder — `transform`, `ordered`
 /// (leakage-free training encoding, needs `y`); embedding — `leaves` (global one-hot
 /// column per tree); density — `density`, `log_density`; probreg — `predict`
-/// (mean), `params`, `raw`, `variance`, `shap`. `shap` is row-major
+/// (mean), `params`, `raw`, `variance`, `leaves`, `shap`. `leaves` is the leaf
+/// index of each row in each tree (`n x n_trees`). `shap` is row-major
 /// `n x (n_features + 1) x k` SHAP values of the raw output (forest: prediction;
 /// boost: raw score; probreg: raw parameters), the last column holding the
 /// expected value. `n_iter` limits boosting iterations. `y` is required by the
@@ -167,6 +169,8 @@ pub fn predict(
             (m.specs.len() + 1) * m.distribution.n_params(),
         ),
         (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Boost(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::ProbReg(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::Boost(m), "predict") => (m.predict(data, None, n_jobs)?, m.n_outputs()),
         (Model::Boost(m), "raw") => (m.predict_raw(data, None, n_jobs)?, m.n_outputs()),
         (Model::Isolation(m), "score_samples") => (m.score_samples(data, n_jobs)?, 1),
