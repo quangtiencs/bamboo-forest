@@ -13,3 +13,4 @@ js/dist/
 .DS_Store
 *.egg-info/
 js/wasm/
+catboost_info/

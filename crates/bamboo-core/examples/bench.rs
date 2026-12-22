@@ -27,7 +27,11 @@ fn main() {
         })
         .collect();
     let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+    let only = std::env::var("BENCH_ONLY").unwrap_or_default();
     for growth in [GrowthPolicy::Oblivious, GrowthPolicy::DepthWise] {
+        if !only.is_empty() && !format!("{growth:?}").eq_ignore_ascii_case(&only) {
+            continue;
+        }
         let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
         cfg.tree.growth = growth;
         let t = Instant::now();

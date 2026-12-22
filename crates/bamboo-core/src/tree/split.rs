@@ -142,6 +142,9 @@ impl SplitContext<'_> {
         total: &[f64],
         rng: &mut Rng,
     ) -> Option<Candidate> {
+        if self.k == 1 && self.cfg.splitter == Splitter::Best {
+            return self.best_numerical_k1(f, hist, total);
+        }
         let s = self.stride();
         let k = self.k;
         let nb = hist.len() / s;
@@ -202,6 +205,80 @@ impl SplitContext<'_> {
             }
         }
         best
+    }
+
+    /// Allocation-free scan for a single output (the common boosting case).
+    fn best_numerical_k1(&self, f: usize, hist: &[f64], total: &[f64]) -> Option<Candidate> {
+        let cfg = self.cfg;
+        let (l1, l2) = (cfg.l1, cfg.l2);
+        let min_leaf = cfg.min_samples_leaf as f64;
+        let sc = |g: f64, h: f64| {
+            let h = h + l2;
+            if h > 0.0 {
+                let t = soft_threshold(g, l1);
+                t * t / h
+            } else {
+                0.0
+            }
+        };
+        let nb = hist.len() / 3;
+        let m = nb - 1;
+        let (mg, mh, mc) = (hist[3 * m], hist[3 * m + 1], hist[3 * m + 2]);
+        let has_missing = mc > 0.0;
+        let (tg, th, tc) = (total[0], total[1], total[2]);
+        let parent = sc(tg, th);
+        let last = (0..m).rev().find(|&b| hist[3 * b + 2] > 0.0)?;
+        let (mut gl, mut hl, mut cl) = (0.0, 0.0, 0.0);
+        let mut best_gain = f64::NEG_INFINITY;
+        let mut best_bin = usize::MAX;
+        let mut best_left = false;
+        let mut seen = false;
+        for b in 0..last {
+            let c = hist[3 * b + 2];
+            if c == 0.0 {
+                continue;
+            }
+            gl += hist[3 * b];
+            hl += hist[3 * b + 1];
+            cl += c;
+            seen = true;
+            // Missing values to the right (or no missing values).
+            let (gr, hr, cr) = (tg - gl, th - hl, tc - cl);
+            if cl >= min_leaf
+                && cr >= min_leaf
+                && hl >= cfg.min_hessian_leaf
+                && hr >= cfg.min_hessian_leaf
+            {
+                let gain = sc(gl, hl) + sc(gr, hr) - parent;
+                if gain > best_gain {
+                    best_gain = gain;
+                    best_bin = b;
+                    best_left = if has_missing { false } else { cl >= cr };
+                }
+            }
+            if has_missing {
+                let (g2, h2, c2) = (gl + mg, hl + mh, cl + mc);
+                let (gr, hr, cr) = (tg - g2, th - h2, tc - c2);
+                if c2 >= min_leaf
+                    && cr >= min_leaf
+                    && h2 >= cfg.min_hessian_leaf
+                    && hr >= cfg.min_hessian_leaf
+                {
+                    let gain = sc(g2, h2) + sc(gr, hr) - parent;
+                    if gain > best_gain {
+                        best_gain = gain;
+                        best_bin = b;
+                        best_left = true;
+                    }
+                }
+            }
+        }
+        (seen && best_bin != usize::MAX).then_some(Candidate {
+            feature: f,
+            kind: CandidateKind::Numerical { bin: best_bin },
+            default_left: best_left,
+            gain: best_gain,
+        })
     }
 
     fn best_categorical(

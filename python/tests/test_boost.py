@@ -85,3 +85,18 @@ def test_sample_weight_changes_model(rng):
     a = BoostRegressor(n_estimators=20).fit(X, y).predict(X)
     b = BoostRegressor(n_estimators=20).fit(X, y, sample_weight=w).predict(X)
     assert not np.allclose(a, b)
+
+
+@pytest.mark.parametrize("growth", ["oblivious", "depthwise", "leafwise"])
+def test_results_do_not_depend_on_threads(growth: str) -> None:
+    # Large enough to take the parallel histogram and split-search paths.
+    rng = np.random.default_rng(3)
+    X = rng.normal(size=(6000, 25))
+    X[rng.uniform(size=X.shape) < 0.05] = np.nan
+    y = np.nan_to_num(X[:, 0]) * 2 + np.sin(np.nan_to_num(X[:, 1])) + rng.normal(size=6000)
+    preds = [
+        BoostRegressor(n_estimators=20, growth=growth, n_jobs=n_jobs).fit(X, y).predict(X)
+        for n_jobs in (1, 3, -1)
+    ]
+    np.testing.assert_array_equal(preds[0], preds[1])
+    np.testing.assert_array_equal(preds[0], preds[2])

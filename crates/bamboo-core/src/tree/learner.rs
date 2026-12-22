@@ -241,13 +241,24 @@ fn grow_standard(
             open.hist = Some(histogram::build(bins, fs, node_rows, g, ctx.threads));
         }
         let hist = open.hist.as_ref().expect("histogram was just built");
-        let mut best: Option<Candidate> = None;
-        for &f in &features {
+        // Per-feature generators keep the result independent of the thread count.
+        let seeds: Vec<u64> = features.iter().map(|_| rng.next_u64()).collect();
+        let total = &open.total;
+        let eval_feature = |i: usize| {
+            let f = features[i];
             let h = hist.feature(f).expect("candidate feature histogram exists");
-            if let Some(c) =
-                split_ctx.best_for_feature(f, bins.is_categorical[f], h, &open.total, rng)
-                && c.gain > cfg.min_gain
-                && c.gain > 1e-12 * open.total[2 * k]
+            let mut feature_rng = Rng::new(seeds[i]);
+            split_ctx.best_for_feature(f, bins.is_categorical[f], h, total, &mut feature_rng)
+        };
+        let work: usize = features.iter().map(|&f| bins.n_bins[f]).sum::<usize>() * k;
+        let threads = if work < 1 << 15 { 1 } else { ctx.threads };
+        let mut best: Option<Candidate> = None;
+        for c in crate::parallel::map_indexed(features.len(), threads, eval_feature)
+            .into_iter()
+            .flatten()
+        {
+            if c.gain > cfg.min_gain
+                && c.gain > 1e-12 * total[2 * k]
                 && best.as_ref().is_none_or(|b| c.gain > b.gain)
             {
                 best = Some(c);
@@ -364,7 +375,26 @@ fn grow_standard(
 }
 
 /// Gain contributed by one segment for a left entry (0 when constraints fail).
+#[inline]
 fn segment_gain(left: &[f64], total: &[f64], parent_score: f64, k: usize, cfg: &TreeConfig) -> f64 {
+    if k == 1 {
+        let (n, nl) = (total[2], left[2]);
+        let nr = n - nl;
+        let min_leaf = cfg.min_samples_leaf as f64;
+        if n == 0.0 || nl < min_leaf || nr < min_leaf {
+            return 0.0;
+        }
+        let sc = |g: f64, h: f64| {
+            let h = h + cfg.l2;
+            if h > 0.0 {
+                let t = super::split::soft_threshold(g, cfg.l1);
+                t * t / h
+            } else {
+                0.0
+            }
+        };
+        return sc(left[0], left[1]) + sc(total[0] - left[0], total[1] - left[1]) - parent_score;
+    }
     let n = total[2 * k];
     if n == 0.0 {
         return 0.0;
@@ -403,8 +433,8 @@ fn grow_oblivious(
 
     // Segments of `rows`, indexed by leaf id.
     let mut segs: Vec<(usize, usize)> = vec![(0, rows.len())];
-    let mut hists: Vec<Histogram> =
-        vec![histogram::build(bins, &all_features, &rows, g, ctx.threads)];
+    let root_hist = histogram::build(bins, &all_features, &rows, g, ctx.threads);
+    let mut hists: Vec<Histogram> = vec![root_hist.clone()];
     let mut seg_totals: Vec<Vec<f64>> = vec![totals(&rows, g)];
     let mut splits = Vec::new();
     let mut gains = Vec::new();
@@ -415,20 +445,23 @@ fn grow_oblivious(
             .iter()
             .map(|t| score(t, k, cfg.l1, cfg.l2))
             .collect();
-        let mut best: Option<Candidate> = None;
-        for &f in &features {
+        // Evaluate features in parallel; per-feature generators keep results
+        // independent of the number of threads.
+        let seeds: Vec<u64> = features.iter().map(|_| rng.next_u64()).collect();
+        let eval_feature = |idx: usize| -> Option<Candidate> {
+            let f = features[idx];
+            let mut feature_rng = Rng::new(seeds[idx]);
+            let rng = &mut feature_rng;
+            let mut best: Option<Candidate> = None;
             let nb = bins.n_bins[f];
             let m = nb - 1;
             // Aggregate histogram over segments to enumerate candidate partitions.
-            let mut agg = vec![0.0; nb * s];
-            for h in &hists {
-                for (a, x) in agg.iter_mut().zip(h.feature(f).expect("full histograms")) {
-                    *a += x;
-                }
-            }
+            // The union of all segments is the root: its histogram enumerates the
+            // candidate partitions of every level.
+            let agg = root_hist.feature(f).expect("full histograms");
             let present: Vec<usize> = (0..m).filter(|&b| agg[b * s + 2 * k] > 0.0).collect();
             if present.len() < 2 {
-                continue;
+                return best;
             }
             let has_missing = agg[m * s + 2 * k] > 0.0;
             if !bins.is_categorical[f] && cfg.splitter == super::config::Splitter::Best {
@@ -439,6 +472,27 @@ fn grow_oblivious(
                 let last = present[present.len() - 1];
                 let directions: &[bool] = if has_missing { &[false, true] } else { &[true] };
                 let mut left = vec![0.0; s];
+                // Non-empty value bins of each segment, in increasing order. Small
+                // segments read them from their rows instead of scanning all bins.
+                let seg_bins: Vec<Vec<usize>> = hists
+                    .iter()
+                    .zip(&segs)
+                    .map(|(h, &(st, en))| {
+                        if (en - st) * 4 < m {
+                            let mut v: Vec<usize> = rows[st..en]
+                                .iter()
+                                .map(|&r| bins.get(r as usize, f))
+                                .collect();
+                            v.sort_unstable();
+                            v.dedup();
+                            v.retain(|&b| b < m);
+                            v
+                        } else {
+                            let hf = h.feature(f).expect("full histograms");
+                            (0..m).filter(|&b| hf[b * s + 2 * k] > 0.0).collect()
+                        }
+                    })
+                    .collect();
                 for &default_left in directions {
                     let mut diff = vec![0.0; m + 1];
                     for (si, (h, t)) in hists.iter().zip(&seg_totals).enumerate() {
@@ -452,10 +506,7 @@ fn grow_oblivious(
                         }
                         let mut start = 0usize;
                         let mut cur = segment_gain(&left, t, parent_scores[si], k, cfg);
-                        for b in 0..m {
-                            if hf[b * s + 2 * k] == 0.0 {
-                                continue;
-                            }
+                        for &b in &seg_bins[si] {
                             diff[start] += cur;
                             diff[b] -= cur;
                             for i in 0..s {
@@ -483,7 +534,7 @@ fn grow_oblivious(
                         }
                     }
                 }
-                continue;
+                return best;
             }
             let mut kinds: Vec<CandidateKind> = Vec::new();
             if bins.is_categorical[f] {
@@ -572,36 +623,62 @@ fn grow_oblivious(
                     }
                 }
             }
+            best
+        };
+        let work = features.len() * hists.len() * 256;
+        let threads = if work < 1 << 16 { 1 } else { ctx.threads };
+        let mut best: Option<Candidate> = None;
+        for c in crate::parallel::map_indexed(features.len(), threads, eval_feature)
+            .into_iter()
+            .flatten()
+        {
+            if best.as_ref().is_none_or(|b| c.gain > b.gain) {
+                best = Some(c);
+            }
         }
         let Some(cand) = best else { break };
         // Split every segment; new leaf id = old id + 2^level * went_right.
-        let mut new_segs = vec![(0, 0); segs.len() * 2];
-        let mut new_hists: Vec<Option<Histogram>> = vec![None; segs.len() * 2];
-        let mut new_totals = vec![Vec::new(); segs.len() * 2];
         let n_old = segs.len();
+        let mut new_segs = vec![(0, 0); n_old * 2];
+        let mut new_totals = vec![Vec::new(); n_old * 2];
         for (i, &(st, en)) in segs.iter().enumerate() {
             let nl = partition(&mut rows[st..en], &cand, bins);
             let mid = st + nl;
             new_segs[i] = (st, mid);
             new_segs[i + n_old] = (mid, en);
-            let lrows = &rows[st..mid];
-            let rrows = &rows[mid..en];
-            new_totals[i] = totals(lrows, g);
-            new_totals[i + n_old] = totals(rrows, g);
-            let (small_rows, small_is_left) = if lrows.len() <= rrows.len() {
-                (lrows, true)
+            new_totals[i] = totals(&rows[st..mid], g);
+            new_totals[i + n_old] = totals(&rows[mid..en], g);
+        }
+        // Build the smaller child of every segment in one parallel pass, derive the
+        // larger ones by subtraction.
+        let small_is_left: Vec<bool> = (0..n_old)
+            .map(|i| new_segs[i].1 - new_segs[i].0 <= new_segs[i + n_old].1 - new_segs[i + n_old].0)
+            .collect();
+        let small_sets: Vec<&[u32]> = (0..n_old)
+            .map(|i| {
+                let (st, en) = if small_is_left[i] {
+                    new_segs[i]
+                } else {
+                    new_segs[i + n_old]
+                };
+                &rows[st..en]
+            })
+            .collect();
+        let smalls = histogram::build_many(bins, &all_features, &small_sets, g, ctx.threads);
+        let mut new_hists: Vec<Option<Histogram>> = vec![None; n_old * 2];
+        for (i, (small, parent)) in smalls
+            .into_iter()
+            .zip(std::mem::take(&mut hists))
+            .enumerate()
+        {
+            let big = parent.subtract_in_place(&small);
+            let (s_idx, b_idx) = if small_is_left[i] {
+                (i, i + n_old)
             } else {
-                (rrows, false)
+                (i + n_old, i)
             };
-            let small = histogram::build(bins, &all_features, small_rows, g, ctx.threads);
-            let big = hists[i].subtract(&small);
-            if small_is_left {
-                new_hists[i] = Some(small);
-                new_hists[i + n_old] = Some(big);
-            } else {
-                new_hists[i] = Some(big);
-                new_hists[i + n_old] = Some(small);
-            }
+            new_hists[s_idx] = Some(small);
+            new_hists[b_idx] = Some(big);
         }
         segs = new_segs;
         hists = new_hists
