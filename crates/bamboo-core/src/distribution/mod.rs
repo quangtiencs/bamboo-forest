@@ -9,11 +9,68 @@
 pub mod special;
 
 use crate::error::{BambooError, Result, ensure_data};
-use special::{digamma, lgamma, trigamma};
+use special::{beta_inc, digamma, gamma_p, gamma_q, lgamma, norm_cdf, norm_ppf, trigamma};
 
 const LN_2PI: f64 = 1.837_877_066_409_345_5;
 const EULER: f64 = 0.577_215_664_901_532_9;
 const CLAMP: f64 = 30.0;
+
+/// Student-t CDF of a standardized value.
+fn student_t_cdf(z: f64, df: f64) -> f64 {
+    let z2 = z * z;
+    // P(|T| > |z|) = I_{df/(df+z²)}(df/2, 1/2) = 1 - I_{z²/(df+z²)}(1/2, df/2); the
+    // second form keeps its accuracy near the centre, where df/(df+z²) rounds to 1.
+    let tail = if z2 < df {
+        0.5 - 0.5 * beta_inc(0.5, 0.5 * df, z2 / (df + z2))
+    } else {
+        0.5 * beta_inc(0.5 * df, 0.5, df / (df + z2))
+    };
+    if z < 0.0 { tail } else { 1.0 - tail }
+}
+
+/// Poisson CDF `P(Y <= y) = Q(floor(y) + 1, λ)`.
+fn poisson_cdf(y: f64, lambda: f64) -> f64 {
+    if y < 0.0 {
+        0.0
+    } else {
+        gamma_q(y.floor() + 1.0, lambda)
+    }
+}
+
+/// Solve `f(u) = p` for an increasing `f` on the real line: bracket around
+/// `start` by doubling, then bisect to machine precision.
+fn invert(f: impl Fn(f64) -> f64, p: f64, start: f64) -> f64 {
+    let start = if start.is_finite() { start } else { 0.0 };
+    let (mut lo, mut hi) = (start - 1.0, start + 1.0);
+    let mut width = 1.0;
+    for _ in 0..1100 {
+        if f(lo) < p {
+            break;
+        }
+        width *= 2.0;
+        lo = start - width;
+    }
+    width = 1.0;
+    for _ in 0..1100 {
+        if f(hi) >= p {
+            break;
+        }
+        width *= 2.0;
+        hi = start + width;
+    }
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if mid <= lo || mid >= hi {
+            break;
+        }
+        if f(mid) >= p {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
 
 /// Supported distributions.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -533,6 +590,158 @@ impl Distribution {
         }
     }
 
+    /// Cumulative distribution function `P(Y <= y)`.
+    pub fn cdf(&self, y: f64, t: &[f64]) -> f64 {
+        let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
+        if y.is_nan() {
+            return f64::NAN;
+        }
+        match *self {
+            Self::Normal => norm_cdf((y - t[0]) / e(t[1])),
+            Self::LogNormal => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    norm_cdf((y.ln() - t[0]) / e(t[1]))
+                }
+            }
+            Self::Laplace => {
+                let z = (y - t[0]) / e(t[1]);
+                if z < 0.0 {
+                    0.5 * z.exp()
+                } else {
+                    1.0 - 0.5 * (-z).exp()
+                }
+            }
+            Self::StudentT { df } => student_t_cdf((y - t[0]) / e(t[1]), df),
+            Self::Logistic => sigmoid((y - t[0]) / e(t[1])),
+            Self::LogLogistic => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    sigmoid((y.ln() - t[0]) / e(t[1]))
+                }
+            }
+            Self::Exponential => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    -(-y / e(t[0])).exp_m1()
+                }
+            }
+            Self::Gamma => gamma_p(e(t[0]), e(t[1]) * y.max(0.0)),
+            Self::Weibull => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    -(-(y / e(t[1])).powf(e(t[0]))).exp_m1()
+                }
+            }
+            Self::Beta => beta_inc(e(t[0]), e(t[1]), y.clamp(0.0, 1.0)),
+            Self::Poisson => poisson_cdf(y, e(t[0])),
+            Self::NegativeBinomial => {
+                if y < 0.0 {
+                    0.0
+                } else {
+                    let (mu, r) = (e(t[0]), 1.0 / e(t[1]));
+                    beta_inc(r, y.floor() + 1.0, r / (r + mu))
+                }
+            }
+            Self::ZeroInflatedPoisson => {
+                if y < 0.0 {
+                    0.0
+                } else {
+                    let pi = sigmoid(t[0]);
+                    pi + (1.0 - pi) * poisson_cdf(y, e(t[1]))
+                }
+            }
+        }
+    }
+
+    /// Whether outcomes are integers (counts).
+    pub fn is_discrete(&self) -> bool {
+        matches!(
+            self,
+            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson
+        )
+    }
+
+    /// Quantile function: the smallest `y` with `P(Y <= y) >= p` (NaN for `p`
+    /// outside `[0, 1]`).
+    pub fn quantile(&self, p: f64, t: &[f64]) -> f64 {
+        if !(0.0..=1.0).contains(&p) {
+            return f64::NAN;
+        }
+        let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
+        let positive = |median_guess: f64| {
+            if p == 0.0 {
+                0.0
+            } else if p == 1.0 {
+                f64::INFINITY
+            } else {
+                invert(|u| self.cdf(u.exp(), t), p, median_guess.max(1e-300).ln()).exp()
+            }
+        };
+        match *self {
+            Self::Normal => t[0] + e(t[1]) * norm_ppf(p),
+            Self::LogNormal => (t[0] + e(t[1]) * norm_ppf(p)).exp(),
+            Self::Laplace => {
+                let b = e(t[1]);
+                if p < 0.5 {
+                    t[0] + b * (2.0 * p).ln()
+                } else {
+                    t[0] - b * (2.0 * (1.0 - p)).ln()
+                }
+            }
+            Self::Logistic => t[0] + e(t[1]) * (p / (1.0 - p)).ln(),
+            Self::LogLogistic => (t[0] + e(t[1]) * (p / (1.0 - p)).ln()).exp(),
+            Self::Exponential => -e(t[0]) * (-p).ln_1p(),
+            Self::Weibull => e(t[1]) * (-(-p).ln_1p()).powf(1.0 / e(t[0])),
+            Self::StudentT { df } => {
+                if p == 0.0 || p == 1.0 {
+                    return if p == 0.0 {
+                        f64::NEG_INFINITY
+                    } else {
+                        f64::INFINITY
+                    };
+                }
+                t[0] + e(t[1]) * invert(|z| student_t_cdf(z, df), p, 0.0)
+            }
+            Self::Gamma => positive(self.mean(t)),
+            Self::Beta => {
+                if p == 0.0 || p == 1.0 {
+                    return p;
+                }
+                let (a, b) = (e(t[0]), e(t[1]));
+                // Search on the logit scale; I_x(a, b) is increasing in x.
+                sigmoid(invert(|u| beta_inc(a, b, sigmoid(u)), p, (a / b).ln()))
+            }
+            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => {
+                if p == 1.0 {
+                    return f64::INFINITY;
+                }
+                // Smallest k with cdf(k) >= p: double an upper bound, then bisect.
+                if p == 0.0 || self.cdf(0.0, t) >= p {
+                    return 0.0;
+                }
+                let mut hi = self.mean(t).max(1.0).ceil();
+                while self.cdf(hi, t) < p && hi < 1e15 {
+                    hi *= 2.0;
+                }
+                let mut lo = 0.0; // cdf(lo) < p <= cdf(hi)
+                while hi - lo > 1.0 {
+                    let mid = ((lo + hi) / 2.0).floor();
+                    if self.cdf(mid, t) >= p {
+                        hi = mid;
+                    } else {
+                        lo = mid;
+                    }
+                }
+                hi
+            }
+        }
+    }
+
     /// Variance of the distribution (NaN when undefined).
     pub fn variance(&self, t: &[f64]) -> f64 {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
@@ -587,6 +796,76 @@ impl Distribution {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ALL: [Distribution; 13] = [
+        Distribution::Normal,
+        Distribution::LogNormal,
+        Distribution::Laplace,
+        Distribution::StudentT { df: 3.0 },
+        Distribution::Poisson,
+        Distribution::NegativeBinomial,
+        Distribution::Exponential,
+        Distribution::Gamma,
+        Distribution::Weibull,
+        Distribution::Beta,
+        Distribution::ZeroInflatedPoisson,
+        Distribution::Logistic,
+        Distribution::LogLogistic,
+    ];
+
+    #[test]
+    fn quantile_inverts_cdf() {
+        let thetas: [&[f64]; 3] = [&[0.3, -0.4], &[1.2, 0.5], &[-0.7, 0.1]];
+        for d in ALL {
+            for t in thetas {
+                let t = &t[..d.n_params()];
+                for p in [0.001, 0.05, 0.3, 0.5, 0.8, 0.975, 0.9999] {
+                    let q = d.quantile(p, t);
+                    assert!(q.is_finite(), "{d:?} {t:?} {p}: {q}");
+                    if d.is_discrete() {
+                        assert_eq!(q, q.floor());
+                        assert!(d.cdf(q, t) >= p - 1e-12, "{d:?} {p}");
+                        assert!(q == 0.0 || d.cdf(q - 1.0, t) < p, "{d:?} {p}");
+                    } else {
+                        let c = d.cdf(q, t);
+                        assert!((c - p).abs() < 1e-9 * p.max(1e-3), "{d:?} {t:?} {p}: {c}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cdf_matches_numerical_integration_of_the_density() {
+        // ∫ exp(-nll) up to the median-ish quantile equals the cdf there.
+        let t = [0.4_f64, -0.3];
+        for d in ALL {
+            let t = &t[..d.n_params()];
+            if d.is_discrete() {
+                let k = d.quantile(0.6, t);
+                let total: f64 = (0..=k as usize).map(|j| (-d.nll(j as f64, t)).exp()).sum();
+                assert!((total - d.cdf(k, t)).abs() < 1e-10, "{d:?}");
+                continue;
+            }
+            let (a, b) = (d.quantile(1e-7, t), d.quantile(0.6, t));
+            let a = if matches!(d, Distribution::Beta) {
+                1e-9
+            } else {
+                a
+            };
+            let steps = 200_000;
+            let h = (b - a) / steps as f64;
+            let integral: f64 = (0..steps)
+                .map(|i| (-d.nll(a + (i as f64 + 0.5) * h, t)).exp())
+                .sum::<f64>()
+                * h;
+            let expected = d.cdf(b, t) - d.cdf(a, t);
+            assert!(
+                (integral - expected).abs() < 2e-4,
+                "{d:?}: {integral} vs {expected}"
+            );
+        }
+    }
     use crate::rng::Rng;
 
     fn all() -> Vec<(Distribution, Vec<f64>, Vec<f64>)> {

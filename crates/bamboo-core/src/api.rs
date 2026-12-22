@@ -114,8 +114,9 @@ pub fn kind(model: &Model) -> &'static str {
 /// (mean), `params`, `raw`, `variance`, `shap`. `shap` is row-major
 /// `n x (n_features + 1) x k` SHAP values of the raw output (forest: prediction;
 /// boost: raw score; probreg: raw parameters), the last column holding the
-/// expected value. `n_iter` limits boosting iterations, `y`
-/// is required by the probreg `nll` view.
+/// expected value. `n_iter` limits boosting iterations. `y` is required by the
+/// probreg `nll` and `cdf` views (outcomes) and `quantile` view (one level in
+/// `[0, 1]` per row).
 pub fn predict(
     model: &Model,
     data: &Dataset<'_>,
@@ -155,6 +156,17 @@ pub fn predict(
         }
         (Model::ProbReg(m), "raw") => (m.predict_raw(data, n_jobs)?, m.distribution.n_params()),
         (Model::ProbReg(m), "variance") => (m.predict_variance(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "cdf") => {
+            let y =
+                y.ok_or_else(|| BambooError::InvalidData("the 'cdf' view requires y".into()))?;
+            (m.cdf(data, y, n_jobs)?, 1)
+        }
+        (Model::ProbReg(m), "quantile") => {
+            let q = y.ok_or_else(|| {
+                BambooError::InvalidData("the 'quantile' view requires levels (y)".into())
+            })?;
+            (m.quantile(data, q, n_jobs)?, 1)
+        }
         (Model::ProbReg(m), "nll") => {
             let y =
                 y.ok_or_else(|| BambooError::InvalidData("the 'nll' view requires y".into()))?;

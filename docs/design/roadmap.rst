@@ -13,7 +13,8 @@ Implemented
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals);
-  NGBoost-style probabilistic regression with 13 distributions; isolation forest
+  NGBoost-style probabilistic regression with 13 distributions (CDF, quantiles,
+  prediction intervals); isolation forest
   (standard and extended);
   random trees embedding; density estimation trees and forests.
 * Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
@@ -43,7 +44,7 @@ Trees / boosting
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
    Zero-inflated NB, hurdle models, Tweedie, censored survival likelihoods, mixtures,
-   CDF / quantiles / CRPS, separate trees per parameter.
+   CRPS, separate trees per parameter.
 Isolation forest
    SCiForest, generalized isolation forest, sample weights.
 Embeddings

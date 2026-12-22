@@ -84,6 +84,22 @@ expectation: the zero term plus closed-form sums over :math:`y > 0`. Tests check
 differences and Fisher matrices against Monte-Carlo estimates of
 :math:`E[\nabla \nabla^\top]`.
 
+Predictive distributions
+------------------------
+
+``predict_cdf``, ``predict_quantiles`` and ``predict_interval`` evaluate the
+predicted distributions. The CDFs are closed-form or reduce to the regularized
+incomplete gamma :math:`P(a, x)` (gamma, Poisson, normal through
+:math:`\operatorname{erfc}(t) = Q(\tfrac12, t^2)`) and beta :math:`I_x(a, b)`
+(beta, Student-t, negative binomial) functions, computed in the core with series
+and Lentz continued fractions to about 1e-15. Quantiles are closed-form where
+possible (normal through Acklam's approximation refined by Newton steps,
+Laplace, logistic, exponential, Weibull and their log versions). Otherwise they
+come from bisection on the log scale (gamma), the logit scale (beta) or the real
+line (Student-t). For counts the quantile is the smallest integer :math:`k` with
+:math:`P(Y \le k) \ge q`. Tests compare every distribution with
+``scipy.stats`` to 1e-7, and the core checks that each CDF matches a numerical
+integral of the density.
+
 Planned: zero-inflated negative binomial, Tweedie (compound Poisson–gamma), censored
-targets for survival, mixtures, quantiles / CDF and CRPS (see
-:doc:`../design/roadmap`).
+targets for survival, mixtures, CRPS (see :doc:`../design/roadmap`).

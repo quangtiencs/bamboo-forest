@@ -1,0 +1,115 @@
+"""CDF, quantiles and intervals of ProbabilisticRegressor against scipy.stats."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+import bamboo
+
+stats = pytest.importorskip("scipy.stats")
+
+
+def _frozen(dist: str, params: dict[str, np.ndarray], i: int):
+    p = {k: float(v[i]) for k, v in params.items()}
+    match dist:
+        case "normal":
+            return stats.norm(p["loc"], p["scale"])
+        case "lognormal":
+            return stats.lognorm(p["sigma"], scale=np.exp(p["mu"]))
+        case "laplace":
+            return stats.laplace(p["loc"], p["scale"])
+        case "student_t":
+            return stats.t(3.0, p["loc"], p["scale"])
+        case "logistic":
+            return stats.logistic(p["loc"], p["scale"])
+        case "loglogistic":
+            return stats.fisk(1.0 / p["s"], scale=np.exp(p["mu"]))
+        case "exponential":
+            return stats.expon(scale=p["scale"])
+        case "gamma":
+            return stats.gamma(p["shape"], scale=1.0 / p["rate"])
+        case "weibull":
+            return stats.weibull_min(p["shape"], scale=p["scale"])
+        case "beta":
+            return stats.beta(p["alpha"], p["beta"])
+        case "poisson":
+            return stats.poisson(p["rate"])
+        case "negative_binomial":
+            r = 1.0 / p["alpha"]
+            return stats.nbinom(r, r / (r + p["mu"]))
+    raise AssertionError(dist)
+
+
+def _target(dist: str, rng: np.random.Generator, x: np.ndarray) -> np.ndarray:
+    base = 1.0 + x[:, 0]
+    match dist:
+        case "beta":
+            return rng.beta(1 + 2 * x[:, 0], 2)
+        case "poisson" | "negative_binomial":
+            return rng.poisson(2 * base).astype(float)
+        case "normal" | "laplace" | "student_t" | "logistic":
+            return base + rng.normal(size=len(x))
+    return base * rng.gamma(2.0, size=len(x))
+
+
+DISTS = [
+    "normal",
+    "lognormal",
+    "laplace",
+    "student_t",
+    "logistic",
+    "loglogistic",
+    "exponential",
+    "gamma",
+    "weibull",
+    "beta",
+    "poisson",
+    "negative_binomial",
+]
+
+
+@pytest.mark.parametrize("dist", DISTS)
+def test_cdf_and_quantiles_match_scipy(dist):
+    rng = np.random.default_rng(0)
+    x = rng.uniform(size=(400, 2))
+    y = _target(dist, rng, x)
+    m = bamboo.ProbabilisticRegressor(dist, n_estimators=30, df=3.0).fit(x, y)
+    params = m.predict_params(x[:5])
+    levels = [0.05, 0.5, 0.95]
+    q = m.predict_quantiles(x[:5], levels)
+    cdf = m.predict_cdf(x[:5], y[:5])
+    for i in range(5):
+        ref = _frozen(dist, params, i)
+        np.testing.assert_allclose(cdf[i], ref.cdf(y[i]), rtol=1e-7, atol=1e-12)
+        np.testing.assert_allclose(q[i], ref.ppf(levels), rtol=1e-7, atol=1e-9)
+
+
+def test_zero_inflated_poisson_quantiles():
+    rng = np.random.default_rng(1)
+    x = rng.uniform(size=(1000, 1))
+    y = np.where(rng.uniform(size=1000) < 0.4, 0, rng.poisson(3 + 3 * x[:, 0])).astype(float)
+    m = bamboo.ProbabilisticRegressor("zero_inflated_poisson", n_estimators=50).fit(x, y)
+    p = m.predict_params(x[:3])
+    for i, row in enumerate(m.predict_quantiles(x[:3], [0.3, 0.5, 0.9])):
+        pi, lam = p["zero_prob"][i], p["rate"][i]
+        for level, k in zip([0.3, 0.5, 0.9], row, strict=True):
+            at_k, below = (pi + (1 - pi) * stats.poisson(lam).cdf(j) for j in (k, k - 1))
+            assert at_k >= level - 1e-12
+            assert k == 0 or below < level
+
+
+def test_interval_coverage_and_validation():
+    rng = np.random.default_rng(2)
+    x = rng.uniform(size=(4000, 1))
+    y = rng.normal(loc=x[:, 0], scale=0.2 + x[:, 0])
+    m = bamboo.ProbabilisticRegressor("normal", n_estimators=200).fit(x[:3000], y[:3000])
+    lo, hi = m.predict_interval(x[3000:], coverage=0.8).T
+    inside = np.mean((y[3000:] >= lo) & (y[3000:] <= hi))
+    assert 0.75 < inside < 0.85
+    assert m.predict_quantiles(x[:4], 0.5).shape == (4,)
+    np.testing.assert_allclose(m.predict_cdf(x[:4], m.predict_quantiles(x[:4], 0.3)), 0.3)
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        m.predict_quantiles(x[:4], [0.5, 1.5])
+    with pytest.raises(ValueError, match="coverage"):
+        m.predict_interval(x[:4], coverage=1.0)

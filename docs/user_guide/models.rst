@@ -83,6 +83,18 @@ Probabilistic regression
    >>> sorted(m.predict_params(x[:3]))
    ['rate']
 
+Each prediction is a full distribution: quantiles, prediction intervals and
+probabilities of exceeding a threshold come for free:
+
+.. doctest::
+
+   >>> m.predict_interval(x[:2], coverage=0.9).shape
+   (2, 2)
+   >>> q = m.predict_quantiles(x[:2], [0.1, 0.5, 0.9])
+   >>> bool(np.all(np.diff(q, axis=1) >= 0))
+   True
+   >>> p_more_than_5 = 1 - m.predict_cdf(x[:2], 5)
+
 Explaining predictions
 ----------------------
 

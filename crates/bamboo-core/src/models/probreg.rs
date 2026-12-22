@@ -294,6 +294,34 @@ impl ProbabilisticRegressor {
             .collect())
     }
 
+    /// Per-row `P(Y <= y_i | x_i)`.
+    pub fn cdf(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        ensure_data!(y.len() == ds.n_rows(), "y length mismatch");
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .zip(y)
+            .map(|(t, &yi)| self.distribution.cdf(yi, t))
+            .collect())
+    }
+
+    /// Per-row quantile of level `levels[i]` (in `[0, 1]`).
+    pub fn quantile(&self, ds: &Dataset<'_>, levels: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        ensure_data!(levels.len() == ds.n_rows(), "levels length mismatch");
+        ensure_data!(
+            levels.iter().all(|q| (0.0..=1.0).contains(q)),
+            "quantile levels must be in [0, 1]"
+        );
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .zip(levels)
+            .map(|(t, &q)| self.distribution.quantile(q, t))
+            .collect())
+    }
+
     /// Per-row negative log-likelihood of `y`.
     pub fn nll(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
         ensure_data!(y.len() == ds.n_rows(), "target length mismatch");
