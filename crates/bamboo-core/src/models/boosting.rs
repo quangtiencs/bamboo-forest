@@ -4,6 +4,7 @@
 //! regularisation 3, ~254 bins, row subsampling. Multiclass uses one multi-output
 //! tree per iteration (like CatBoost's `MultiClass`).
 
+use super::cat_encoding::{CatEncoding, TargetEncoding};
 use crate::binning::{BinnedMatrix, Binner, BinningConfig};
 use crate::data::{Dataset, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
@@ -30,6 +31,10 @@ pub struct BoostConfig {
     pub eval_metric: Option<Metric>,
     /// Minimum improvement counted by early stopping.
     pub tolerance: f64,
+    /// Categorical features: native splits or ordered target statistics.
+    pub cat_encoding: CatEncoding,
+    /// Prior weight `a` of the target statistics.
+    pub cat_prior_weight: f64,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -56,6 +61,8 @@ impl BoostConfig {
             early_stopping_rounds: None,
             eval_metric: None,
             tolerance: 0.0,
+            cat_encoding: CatEncoding::Auto,
+            cat_prior_weight: 1.0,
             seed: 0,
             n_jobs: -1,
         }
@@ -82,6 +89,8 @@ pub struct Booster {
     /// Eval metric after each iteration.
     pub eval_history: Vec<f64>,
     pub feature_importances: Vec<f64>,
+    /// Target statistics replacing some categorical features (empty = none).
+    pub cat_encoding: TargetEncoding,
 }
 
 fn add_tree_binned(
@@ -130,6 +139,36 @@ impl Booster {
         }
         let k = cfg.loss.n_outputs();
         let threads = parallel::resolve_threads(cfg.n_jobs);
+        ensure_param!(cfg.cat_prior_weight > 0.0, "cat_prior_weight must be > 0");
+        if let Some(e) = &eval {
+            e.data.check_schema(&ds.specs())?;
+        }
+
+        // Replace high-cardinality categorical features by target statistics.
+        let (encoding, train_cols) = TargetEncoding::fit(
+            ds,
+            y,
+            cfg.loss,
+            cfg.cat_encoding,
+            cfg.cat_prior_weight,
+            cfg.seed ^ 0x9E37_79B9_7F4A_7C15,
+        )?;
+        let input_ds = ds;
+        let encoded_ds;
+        let ds: &Dataset<'_> = if encoding.is_empty() {
+            input_ds
+        } else {
+            encoded_ds = encoding.dataset(input_ds, &train_cols)?;
+            &encoded_ds
+        };
+        let eval_cols = eval.as_ref().map(|e| encoding.transform(e.data));
+        let encoded_eval = match (&eval, &eval_cols) {
+            (Some(e), Some(c)) if !encoding.is_empty() => Some(encoding.dataset(e.data, c)?),
+            _ => None,
+        };
+        let eval_data: Option<&Dataset<'_>> = encoded_eval
+            .as_ref()
+            .or_else(|| eval.as_ref().map(|e| e.data));
 
         let binning = BinningConfig {
             seed: cfg.seed,
@@ -147,17 +186,16 @@ impl Booster {
         let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
 
         let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
-        let mut eval_state = match &eval {
-            Some(e) => {
-                e.data.check_schema(&ds.specs())?;
-                ensure_data!(e.y.len() == e.data.n_rows(), "eval target length mismatch");
-                let eb = binner.transform(e.data, cfg.n_jobs)?;
-                let er: Vec<f64> = (0..e.data.n_rows())
+        let mut eval_state = match (&eval, eval_data) {
+            (Some(e), Some(edata)) => {
+                ensure_data!(e.y.len() == edata.n_rows(), "eval target length mismatch");
+                let eb = binner.transform(edata, cfg.n_jobs)?;
+                let er: Vec<f64> = (0..edata.n_rows())
                     .flat_map(|_| base_score.iter().copied())
                     .collect();
                 Some((eb, er))
             }
-            None => None,
+            _ => None,
         };
         let mut stopper = cfg
             .early_stopping_rounds
@@ -216,15 +254,22 @@ impl Booster {
         if let Some(b) = best_iteration {
             trees.truncate(b + 1);
         }
-        let feature_importances = super::gain_importances(&trees, ds.n_features());
+        // Importances of encoded columns go back to their categorical feature.
+        let encoded_importances = super::gain_importances(&trees, ds.n_features());
+        let mut feature_importances = vec![0.0; input_ds.n_features()];
+        let sources = encoding.source_features(input_ds.n_features());
+        for (imp, &src) in encoded_importances.iter().zip(&sources) {
+            feature_importances[src] += imp;
+        }
         Ok(Self {
             loss: cfg.loss,
-            specs: ds.specs(),
+            specs: input_ds.specs(),
             base_score,
             trees,
             best_iteration,
             eval_history: history,
             feature_importances,
+            cat_encoding: encoding,
         })
     }
 
@@ -242,6 +287,15 @@ impl Booster {
     ) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let m = n_iter.unwrap_or(self.trees.len()).min(self.trees.len());
+        let cols;
+        let encoded;
+        let ds: &Dataset<'_> = if self.cat_encoding.is_empty() {
+            ds
+        } else {
+            cols = self.cat_encoding.transform(ds);
+            encoded = self.cat_encoding.dataset(ds, &cols)?;
+            &encoded
+        };
         Ok(super::sum_trees(
             &self.trees[..m],
             ds,

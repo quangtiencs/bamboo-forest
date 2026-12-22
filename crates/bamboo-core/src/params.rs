@@ -12,6 +12,7 @@ use crate::distribution::Distribution;
 use crate::error::{BambooError, Result, ensure_param};
 use crate::metrics::Metric;
 use crate::models::boosting::BoostConfig;
+use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::DensityConfig;
 use crate::models::embedding::EmbeddingConfig;
 use crate::models::forest::{ForestConfig, ForestTask};
@@ -276,6 +277,17 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
             .map(|s| Metric::parse(&s))
             .transpose()?,
         tolerance: p.f64("tolerance", d.tolerance)?,
+        cat_encoding: match p.str("cat_encoding", "auto")?.as_str() {
+            "auto" => CatEncoding::Auto,
+            "native" => CatEncoding::Native,
+            "target" => CatEncoding::Target,
+            other => {
+                return Err(BambooError::InvalidParameter(format!(
+                    "cat_encoding must be 'auto', 'native' or 'target', got '{other}'"
+                )));
+            }
+        },
+        cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

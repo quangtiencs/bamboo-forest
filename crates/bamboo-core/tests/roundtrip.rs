@@ -127,3 +127,33 @@ fn extended_isolation_roundtrip_and_version_1_files() {
     v1.extend_from_slice(&sum.to_le_bytes());
     assert_eq!(Model::from_bytes(&v1).unwrap(), Model::Isolation(standard));
 }
+
+#[test]
+fn booster_with_target_statistics_roundtrips() {
+    let n: usize = 300;
+    let codes: Vec<i32> = (0..n).map(|i| ((i * 7) % 40) as i32).collect();
+    let x: Vec<f64> = (0..n).map(|i| (i % 13) as f64).collect();
+    let y: Vec<f64> = (0..n).map(|i| ((i * 7) % 40 % 3) as f64).collect();
+    let mut ds = Dataset::new();
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&codes, 40)),
+    )
+    .unwrap();
+    ds.push("x", ColumnData::Numerical(NumericView::from_f64(&x)))
+        .unwrap();
+    let mut cfg = BoostConfig::default_for(Loss::MultiLogLoss { n_classes: 3 });
+    cfg.n_iter = 5;
+    let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+    assert_eq!(m.cat_encoding.features.len(), 1);
+    assert_eq!(m.feature_importances.len(), 2);
+    let back = Model::from_bytes(&Model::Boost(m.clone()).to_bytes()).unwrap();
+    let Model::Boost(b) = &back else {
+        panic!("kind")
+    };
+    assert_eq!(
+        b.predict(&ds, None, 1).unwrap(),
+        m.predict(&ds, None, 1).unwrap()
+    );
+    roundtrip(back);
+}

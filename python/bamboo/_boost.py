@@ -121,6 +121,8 @@ class BoostRegressor(_BaseBoost):
         tolerance: float = 0.0,
         alpha: float = 0.9,
         tweedie_power: float = 1.5,
+        cat_encoding: str = "auto",
+        cat_prior_weight: float = 1.0,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -149,6 +151,8 @@ class BoostRegressor(_BaseBoost):
         self.tolerance = tolerance
         self.alpha = alpha
         self.tweedie_power = tweedie_power
+        self.cat_encoding = cat_encoding
+        self.cat_prior_weight = cat_prior_weight
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs
@@ -246,6 +250,8 @@ class BoostClassifier(_BaseBoost):
         validation_fraction: float | None = None,
         eval_metric: str | None = None,
         tolerance: float = 0.0,
+        cat_encoding: str = "auto",
+        cat_prior_weight: float = 1.0,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -272,6 +278,8 @@ class BoostClassifier(_BaseBoost):
         self.validation_fraction = validation_fraction
         self.eval_metric = eval_metric
         self.tolerance = tolerance
+        self.cat_encoding = cat_encoding
+        self.cat_prior_weight = cat_prior_weight
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs

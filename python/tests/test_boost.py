@@ -100,3 +100,32 @@ def test_results_do_not_depend_on_threads(growth: str) -> None:
     ]
     np.testing.assert_array_equal(preds[0], preds[1])
     np.testing.assert_array_equal(preds[0], preds[2])
+
+
+def test_target_statistics_help_high_cardinality_categoricals() -> None:
+    rng = np.random.default_rng(0)
+    n, card = 12000, 2000
+    effect = rng.normal(size=card)
+    codes = rng.integers(0, card, n)
+    x = rng.normal(size=n)
+    logit = 1.5 * effect[codes] + x
+    y = (rng.uniform(size=n) < 1 / (1 + np.exp(-logit))).astype(int)
+    data = {"city": np.array([f"c{c}" for c in codes], dtype=object), "x": x}
+    test = {k: v[9000:] for k, v in data.items()}
+    train = {k: v[:9000] for k, v in data.items()}
+    aucs = {}
+    for enc in ("native", "auto"):
+        m = BoostClassifier(n_estimators=200, cat_encoding=enc).fit(train, y[:9000])
+        p = m.predict_proba(test)[:, 1]
+        pos, neg = p[y[9000:] == 1], p[y[9000:] == 0]
+        aucs[enc] = float((pos[:, None] > neg[None, :]).mean())
+        assert m.feature_importances_.shape == (2,)
+        again = BoostClassifier.from_bytes(m.to_bytes())
+        assert isinstance(again, BoostClassifier)
+        np.testing.assert_array_equal(again.predict_proba(test), m.predict_proba(test))
+    assert aucs["auto"] > aucs["native"] + 0.02
+
+
+def test_cat_encoding_validation() -> None:
+    with pytest.raises(ValueError, match="cat_encoding"):
+        BoostRegressor(cat_encoding="onehot").fit(np.zeros((10, 1)), np.zeros(10))

@@ -11,7 +11,8 @@ Implemented
   splitters, shared / honest leaves, native categorical and missing handling;
   ordered target statistics and frequency encoders (core only).
 * Random forest (classification, multi-output regression, OOB score, MDI
-  importances); boosting (9 losses, multiclass, early stopping, 12 metrics);
+  importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
+  ordered target statistics for high-cardinality categoricals);
   NGBoost-style probabilistic regression with 13 distributions; isolation forest
   (standard and extended);
   random trees embedding; density estimation trees and forests.
@@ -30,8 +31,8 @@ Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.
 Trees / boosting
-   Monotone and interaction constraints; CatBoost ordered boosting and CTR
-   features; MVS / GOSS sampling; random split-score noise (``random_strength``);
+   Monotone and interaction constraints; CatBoost ordered boosting, several
+   permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
    leaf refitting for L1 / quantile losses; SHAP values; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression

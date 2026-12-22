@@ -27,8 +27,9 @@ use codec::{Reader, Writer};
 
 /// Current format version. Bump on any layout change and keep old readers.
 ///
-/// History: 1 = initial layout; 2 = isolation forests store hyperplane trees.
-pub const FORMAT_VERSION: u32 = 2;
+/// History: 1 = initial layout; 2 = isolation forests store hyperplane trees;
+/// 3 = boosters store categorical target statistics.
+pub const FORMAT_VERSION: u32 = 3;
 const MAGIC: &[u8; 8] = b"BAMBOOML";
 
 /// Any serialisable model.
@@ -120,7 +121,7 @@ impl Model {
         }
         let model = match r.u8()? {
             1 => Self::Forest(codec::decode_forest(&mut r)?),
-            2 => Self::Boost(codec::decode_booster(&mut r)?),
+            2 => Self::Boost(codec::decode_booster(&mut r, version)?),
             3 => Self::Isolation(codec::decode_isolation(&mut r, version)?),
             4 => Self::Embedding(codec::decode_embedding(&mut r)?),
             5 => Self::Density(codec::decode_density(&mut r)?),

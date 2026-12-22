@@ -113,6 +113,12 @@ PARAMS: dict[str, tuple[str, str]] = {
         "0 = axis-parallel cuts, ``None`` = all features (fully extended).",
     ),
     # boosting
+    "cat_encoding": (
+        "{'auto', 'native', 'target'}",
+        "Categorical features: ``'native'`` set splits, ``'target'`` ordered target "
+        "statistics (CatBoost), ``'auto'`` target statistics above 16 categories.",
+    ),
+    "cat_prior_weight": ("float", "Prior weight smoothing the target statistics."),
     "loss": ("str", "Training loss."),
     "early_stopping_rounds": (
         "int or None",

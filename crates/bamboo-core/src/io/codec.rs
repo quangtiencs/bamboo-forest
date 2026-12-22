@@ -2,8 +2,10 @@
 
 use crate::data::{FeatureKind, FeatureSpec};
 use crate::distribution::Distribution;
+use crate::encoding::OrderedTargetEncoder;
 use crate::error::{BambooError, Result};
 use crate::models::boosting::Booster;
+use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::forest::{ForestTask, RandomForest};
@@ -504,6 +506,18 @@ pub(super) fn decode_forest(r: &mut Reader<'_>) -> Result<RandomForest> {
 pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
     encode_loss(w, &m.loss);
     encode_specs(w, &m.specs);
+    // Since format version 3: categorical target statistics.
+    w.len(m.cat_encoding.features.len());
+    for f in &m.cat_encoding.features {
+        w.len(f.feature);
+        w.len(f.encoders.len());
+        for e in &f.encoders {
+            w.f64(e.prior_weight);
+            w.f64(e.prior);
+            w.f64s(&e.sums);
+            w.f64s(&e.counts);
+        }
+    }
     w.f64s(&m.base_score);
     encode_trees(w, &m.trees);
     w.opt_usize(m.best_iteration);
@@ -511,14 +525,59 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
     w.f64s(&m.feature_importances);
 }
 
-pub(super) fn decode_booster(r: &mut Reader<'_>) -> Result<Booster> {
+fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<TargetEncoding> {
+    let n = r.len(16)?;
+    let mut features: Vec<EncodedFeature> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let feature = r.u64()? as usize;
+        let categorical = matches!(
+            specs.get(feature).map(|s| s.kind),
+            Some(FeatureKind::Categorical { .. })
+        );
+        if !categorical || features.last().is_some_and(|f| f.feature >= feature) {
+            return Err(bad("encoded feature"));
+        }
+        let n_enc = r.len(32)?;
+        let mut encoders = Vec::with_capacity(n_enc);
+        for _ in 0..n_enc {
+            let prior_weight = r.f64()?;
+            let prior = r.f64()?;
+            let sums = r.f64s()?;
+            let counts = r.f64s()?;
+            let valid_weight = prior_weight > 0.0;
+            if !valid_weight || sums.is_empty() || sums.len() != counts.len() {
+                return Err(bad("target statistics"));
+            }
+            encoders.push(OrderedTargetEncoder {
+                prior_weight,
+                prior,
+                sums,
+                counts,
+            });
+        }
+        if encoders.is_empty() {
+            return Err(bad("target statistics"));
+        }
+        features.push(EncodedFeature { feature, encoders });
+    }
+    Ok(TargetEncoding { features })
+}
+
+pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster> {
     let loss = decode_loss(r)?;
     let specs = decode_specs(r)?;
+    let cat_encoding = if version >= 3 {
+        decode_target_encoding(r, &specs)?
+    } else {
+        TargetEncoding::default()
+    };
     let base_score = r.f64s()?;
     if base_score.len() != loss.n_outputs() {
         return Err(bad("base score"));
     }
-    let trees = decode_trees(r, specs.len())?;
+    // Trees index the encoded dataset's columns.
+    let n_columns = cat_encoding.source_features(specs.len()).len();
+    let trees = decode_trees(r, n_columns)?;
     check_outputs(&trees, base_score.len())?;
     Ok(Booster {
         loss,
@@ -528,6 +587,7 @@ pub(super) fn decode_booster(r: &mut Reader<'_>) -> Result<Booster> {
         best_iteration: r.opt_usize()?,
         eval_history: r.f64s()?,
         feature_importances: r.f64s()?,
+        cat_encoding,
     })
 }
 

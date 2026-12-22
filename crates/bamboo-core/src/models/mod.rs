@@ -1,6 +1,7 @@
 //! The user-facing model families.
 
 pub mod boosting;
+pub mod cat_encoding;
 pub mod density;
 pub mod embedding;
 pub mod forest;

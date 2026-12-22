@@ -20,8 +20,10 @@ pub struct OrderedTargetEncoder {
     pub prior_weight: f64,
     /// Prior (target mean when fitted).
     pub prior: f64,
-    sums: Vec<f64>,
-    counts: Vec<f64>,
+    /// Per-category target sums; the last slot is the missing / unseen category.
+    pub sums: Vec<f64>,
+    /// Per-category counts, same layout as `sums`.
+    pub counts: Vec<f64>,
 }
 
 impl OrderedTargetEncoder {

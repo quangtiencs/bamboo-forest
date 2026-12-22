@@ -48,3 +48,10 @@ ADR-9 — Format version 2
    Isolation forests gained hyperplane trees (extended method). The payload appends
    them after the version-1 fields, ``FORMAT_VERSION`` became 2 and readers still
    accept version-1 files (tested by rewriting a model into the old layout).
+
+ADR-10 — Target statistics for high-cardinality categoricals in boosting
+   Native set splits are kept for small categorical features (they are exact and
+   interpretable) but replaced by CatBoost's ordered target statistics above 16
+   categories, where set splits overfit. The encoding lives in the core
+   (``models::cat_encoding``) so every binding predicts identically; format
+   version 3 stores the statistics.
