@@ -16,7 +16,8 @@ Implemented
   NGBoost-style probabilistic regression with 13 distributions; isolation forest
   (standard and extended);
   random trees embedding; density estimation trees and forests.
-* Native binary format (versioned, checksummed, metadata); Python ↔ JS interop.
+* Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
+  exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
   label by column name, pickle); TypeScript package for Node and browsers.
 
@@ -46,4 +47,5 @@ Density
    Cross-validated pruning, smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.
 Distribution
-   ONNX export (ADR-4); PyPI and npm publishing (wheels via maturin, CI matrix).
+   ONNX export of isolation forests (custom score post-processing) and of
+   target-statistics boosters (as a preprocessing graph); PyPI and npm publishing (wheels via maturin, CI matrix).

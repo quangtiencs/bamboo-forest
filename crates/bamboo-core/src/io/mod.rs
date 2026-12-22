@@ -15,6 +15,7 @@
 //! corrupted file never yields a silently wrong model.
 
 mod codec;
+pub mod onnx;
 
 use crate::error::{BambooError, Result};
 use crate::models::boosting::Booster;

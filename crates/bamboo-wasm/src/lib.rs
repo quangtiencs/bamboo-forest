@@ -268,6 +268,21 @@ pub unsafe extern "C" fn bb_to_bytes(
     }
 }
 
+/// Export a model as ONNX; returns a pointer to the bytes (null on error).
+///
+/// # Safety
+/// `out_len` must be a valid, aligned pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_to_onnx(handle: u32, out_len: *mut usize) -> *mut u8 {
+    match with_model(handle, |(m, _)| bamboo_core::io::onnx::to_onnx(m)) {
+        Ok(b) => export_bytes(&b, out_len),
+        Err(e) => {
+            set_error(&e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
 /// Load a serialised model; returns a handle (0 on error).
 ///
 /// # Safety

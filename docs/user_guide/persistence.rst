@@ -19,5 +19,32 @@ readable from Python, Node.js and browsers.
 ``pickle`` works too (it embeds the same bytes). Corrupted or truncated files
 are rejected instead of producing a wrong model.
 
-ONNX export is planned for models that map exactly onto
-``ai.onnx.ml.TreeEnsemble`` (see :doc:`../design/decisions`).
+ONNX
+----
+
+Random forests and boosters export to ONNX (``ai.onnx.ml.TreeEnsemble``, ML opset
+5), for use with onnxruntime and other ONNX runtimes:
+
+.. doctest::
+
+   >>> import onnxruntime as ort
+   >>> from sklearn.datasets import make_friedman1
+   >>> X, y = make_friedman1(n_samples=300, random_state=0)
+   >>> booster = bamboo.BoostRegressor(n_estimators=50).fit(X, y)
+   >>> session = ort.InferenceSession(booster.to_onnx(), providers=["CPUExecutionProvider"])
+   >>> onnx_pred = session.run(["prediction"], {"X": X})[0][:, 0]
+   >>> bool(np.allclose(onnx_pred, booster.predict(X), rtol=1e-12))
+   True
+
+The graph is exact, not an approximation: thresholds, leaf values and outputs are
+``double``, missing values (NaN) follow the learned direction, categorical splits
+use set membership, and the link (sigmoid, softmax, exp) is applied with standard
+operators. The input is the matrix of the model's features (integer codes for
+categorical features, NaN for missing values; codes outside the training range
+should also be NaN). Classifiers output class probabilities in the order of
+``classes_``; boosters also output ``raw`` scores.
+
+Models ONNX cannot represent exactly raise ``NotImplementedError``: isolation
+forests, density models, embeddings, probabilistic regression, boosters using
+categorical target statistics, and models whose features are encoded in Python
+(string categories, text). In JavaScript, use ``model.toOnnx()``.

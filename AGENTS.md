@@ -36,7 +36,7 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/distribution/        Parametric distributions for probabilistic regression (natural gradients)
   src/metrics/             Evaluation metrics + early stopping
   src/models/              The six products, built from the pieces above
-  src/io/                  Native binary model format (+ ONNX export, planned)
+  src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
@@ -104,8 +104,9 @@ Run `make check` before declaring any task done. Never commit with failing check
    default direction; negative / unseen category → missing.
 7. **Persistence**: native binary format (`io`), versioned, little-endian, checksummed.
    Bumping the layout requires bumping `io::FORMAT_VERSION` and keeping a reader for
-   old versions. ONNX export is only offered for models whose features map exactly
-   onto `ai.onnx.ml.TreeEnsemble*` (see ADR 0004).
+   old versions (tests rewrite a model into the old layout). ONNX export
+   (`io::onnx`) is only offered when `ai.onnx.ml.TreeEnsemble` reproduces the
+   predictions exactly (ADR-4, ADR-12); otherwise it returns `Unsupported`.
 
 ## Conventions
 

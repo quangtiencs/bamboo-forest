@@ -36,6 +36,7 @@ export interface BambooExports {
   ): number;
   bb_summary(handle: number, outLen: number): number;
   bb_to_bytes(handle: number, metaPtr: number, metaLen: number, outLen: number): number;
+  bb_to_onnx(handle: number, outLen: number): number;
   bb_from_bytes(ptr: number, len: number): number;
   bb_metadata(handle: number, outLen: number): number;
   bb_param_names(kindPtr: number, kindLen: number, outLen: number): number;

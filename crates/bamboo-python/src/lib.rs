@@ -226,6 +226,12 @@ impl CoreModel {
         PyBytes::new(py, &self.inner.to_bytes_with_metadata(metadata))
     }
 
+    /// Export as an ONNX model (`ai.onnx.ml.TreeEnsemble`), when representable exactly.
+    fn to_onnx<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = bamboo_core::io::onnx::to_onnx(&self.inner).map_err(to_py_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+
     /// Deserialise; returns `(model, metadata)`.
     #[staticmethod]
     fn from_bytes(data: &[u8]) -> PyResult<(Self, String)> {

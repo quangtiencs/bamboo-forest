@@ -1,0 +1,100 @@
+"""ONNX export: checked by onnx and reproduced exactly by onnxruntime."""
+
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+import pytest
+
+import bamboo
+
+onnx = pytest.importorskip("onnx")
+ort = pytest.importorskip("onnxruntime")
+
+
+def _run(model: Any, X: np.ndarray) -> np.ndarray:
+    data = model.to_onnx()
+    onnx.checker.check_model(onnx.load_from_string(data), full_check=True)
+    sess = ort.InferenceSession(data, providers=["CPUExecutionProvider"])
+    out = sess.run(["prediction"], {"X": np.ascontiguousarray(X, dtype=np.float64)})[0]
+    return np.asarray(out)
+
+
+def _data(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    n = 800
+    X = rng.normal(size=(n, 4))
+    cat = rng.integers(0, 12, n).astype(np.float64)  # integer-coded categorical
+    X = np.column_stack([X, cat])
+    X[rng.uniform(size=X.shape) < 0.05] = np.nan  # missing values, incl. categories
+    effect = rng.normal(size=12)
+    signal = np.nan_to_num(X[:, 0]) + effect[np.nan_to_num(X[:, 4]).astype(int)]
+    y_reg = signal + 0.1 * rng.normal(size=n)
+    y_cls = np.digitize(signal, [-0.5, 0.5])
+    return X, y_reg, y_cls
+
+
+Case = tuple[Callable[[], Any], str, Callable[[Any, np.ndarray], np.ndarray]]
+CASES: dict[str, Case] = {
+    "forest_regressor": (
+        lambda: bamboo.RandomForestRegressor(n_estimators=8, categorical_features=[4]),
+        "reg",
+        lambda m, X: m.predict(X)[:, None],
+    ),
+    "forest_classifier": (
+        lambda: bamboo.RandomForestClassifier(n_estimators=8, categorical_features=[4]),
+        "cls",
+        lambda m, X: m.predict_proba(X),
+    ),
+    "boost_oblivious": (
+        lambda: bamboo.BoostRegressor(n_estimators=30, categorical_features=[4]),
+        "reg",
+        lambda m, X: m.predict(X)[:, None],
+    ),
+    "boost_leafwise_poisson": (
+        lambda: bamboo.BoostRegressor(
+            n_estimators=30, growth="leafwise", loss="poisson", categorical_features=[4]
+        ),
+        "count",
+        lambda m, X: m.predict(X)[:, None],
+    ),
+    "boost_multiclass": (
+        lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
+        "cls",
+        lambda m, X: m.predict_proba(X),
+    ),
+    "boost_binary": (
+        lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
+        "bin",
+        lambda m, X: m.predict_proba(X)[:, 1:],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(CASES))
+def test_onnx_matches_predictions(name: str) -> None:
+    make, target, predict = CASES[name]
+    X, y_reg, y_cls = _data(np.random.default_rng(0))
+    y = {
+        "reg": y_reg,
+        "count": np.round(np.abs(y_reg)),
+        "cls": y_cls,
+        "bin": (y_cls > 0).astype(int),
+    }[target]
+    model = make().fit(X, y)
+    np.testing.assert_allclose(_run(model, X), predict(model, X), rtol=1e-12, atol=1e-12)
+
+
+def test_onnx_rejects_inexact_models() -> None:
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(200, 3))
+    with pytest.raises(NotImplementedError, match="isolation"):
+        bamboo.IsolationForest(n_estimators=3).fit(X).to_onnx()
+    labels = np.array(["a", "b", "c", "d"] * 50, dtype=object)
+    data = {"x": X[:, 0], "s": labels}
+    with pytest.raises(NotImplementedError, match="encoded in Python"):
+        bamboo.RandomForestRegressor(n_estimators=3).fit(data, X[:, 1]).to_onnx()
+    codes = rng.integers(0, 100, 200)
+    booster = bamboo.BoostRegressor(n_estimators=3, categorical_features=[1])
+    booster.fit(np.column_stack([X[:, 0], codes]), X[:, 1])
+    with pytest.raises(NotImplementedError, match="target statistics"):
+        booster.to_onnx()

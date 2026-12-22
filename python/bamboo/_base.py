@@ -351,6 +351,49 @@ class BambooEstimator:
         with open(path, "wb") as fh:
             fh.write(self.to_bytes())
 
+    def to_onnx(self) -> bytes:
+        """Export the fitted model as ONNX (``ai.onnx.ml.TreeEnsemble``, opset 5).
+
+        The graph input ``X`` is a ``double`` matrix with one column per entry of the
+        model's features (missing values as NaN, categorical features as integer
+        codes); the output ``prediction`` holds probabilities (classifiers) or
+        predictions, computed exactly as :meth:`predict` does. Boosters also output
+        ``raw`` scores.
+
+        Returns
+        -------
+        bytes
+            The serialised ``onnx.ModelProto``.
+
+        Raises
+        ------
+        NotImplementedError
+            For models ONNX cannot represent exactly: isolation forests, density
+            models, embeddings, probabilistic regression, boosters with categorical
+            target statistics, and models whose features need Python-side encoding
+            (string categories, text).
+        """
+        self._check_fitted()
+        for f in self._schema.features:
+            if f.categories is not None or f.token is not None:
+                raise NotImplementedError(
+                    f"feature {f.name!r} is encoded in Python (string categories or text); "
+                    "ONNX export needs numerical or integer-coded categorical features"
+                )
+        return self._model.to_onnx()
+
+    def save_onnx(self, path: str | os.PathLike[str]) -> None:
+        """Write :meth:`to_onnx` to ``path``.
+
+        Parameters
+        ----------
+        path : str or path-like
+            Destination file (conventionally ``*.onnx``).
+        """
+        data = self.to_onnx()
+        with open(path, "wb") as fh:
+            fh.write(data)
+
     @staticmethod
     def from_bytes(data: bytes) -> BambooEstimator:
         """Rebuild an estimator from :meth:`to_bytes` output.

@@ -164,6 +164,23 @@ export class Model {
   }
 
   /** Serialise to the native Bamboo binary format (readable from Python too). */
+  /**
+   * Export as ONNX (`ai.onnx.ml.TreeEnsemble`): input `X` is a float64 matrix,
+   * output `prediction` matches `predict` exactly. Throws for models ONNX cannot
+   * represent exactly.
+   */
+  toOnnx(): Uint8Array {
+    const arena = new Arena(this.wasm);
+    try {
+      const out = arena.slot();
+      const ptr = this.wasm.bb_to_onnx(this.live(), out);
+      if (ptr === 0) raiseLastError(this.wasm);
+      return takeBytes(this.wasm, ptr, arena.readSlot(out));
+    } finally {
+      arena.release();
+    }
+  }
+
   toBytes(metadata = ""): Uint8Array {
     const arena = new Arena(this.wasm);
     try {

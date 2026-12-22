@@ -64,3 +64,12 @@ ADR-11 — scikit-learn compatible without depending on scikit-learn
    only used when scikit-learn itself is already loaded, so importing ``bamboo``
    never imports it. Unsupported options are absent from signatures rather than
    accepted and rejected (e.g. ``sample_weight`` of the isolation forest).
+
+ADR-12 — ONNX export through ``ai.onnx.ml.TreeEnsemble`` (ML opset 5)
+   Implements ADR-4. The opset-5 operator keeps ``double`` thresholds, leaf values
+   and outputs and supports set-membership splits, so exported forests and
+   boosters reproduce Bamboo's predictions exactly (tested against onnxruntime).
+   Multi-output trees are emitted once per target (one leaf weight per target);
+   the booster's base score is folded into its first tree; oblivious trees are
+   expanded into complete binary trees. The protobuf is written by hand in
+   ``io::onnx`` (no dependency).

@@ -19,7 +19,7 @@ help: ## Show this help
 
 setup: ## Create .venv, install dev tools, wasm target and npm deps
 	$(UV) venv --python 3.12 $(VENV)
-	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy sphinx
+	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy sphinx onnx onnxruntime
 	rustup target add $(WASM_TGT)
 	cd $(JSDIR) && $(NPM) install
 

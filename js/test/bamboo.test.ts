@@ -67,6 +67,8 @@ test("boosting regression and binary round trip", () => {
   assert.equal(loaded.metadata(), '{"origin":"js"}');
   assert.deepEqual(loaded.predict(x).values, reg.core.predict(x).values);
   assert.equal(loaded.summary().kind, "boost");
+  const onnx = loaded.toOnnx();
+  assert.ok(onnx.length > 100);
   loaded.free();
   assert.throws(() => loaded.predict(x), BambooError);
 });
@@ -78,6 +80,7 @@ test("isolation forest flags an outlier", () => {
   const iso = new IsolationForest(bb, { contamination: 0.01 }).fit(x);
   const s = iso.scoreSamples(x);
   assert.equal(s.indexOf(Math.min(...s)), 300);
+  assert.throws(() => iso.core.toOnnx(), /ONNX export is not available/);
   assert.equal(iso.predict([[10, 10]])[0], -1);
 });
 
