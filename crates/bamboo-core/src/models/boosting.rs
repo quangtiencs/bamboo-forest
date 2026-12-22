@@ -13,7 +13,9 @@ use crate::objective::Loss;
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
-use crate::tree::{Gradients, GrowthPolicy, TreeConfig, TreeModel, grow_tree};
+use crate::tree::{
+    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned,
+};
 
 /// Boosting hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -247,11 +249,20 @@ impl Booster {
                 grad: &grad,
                 hess: &hess,
             };
+            // Sampled rows grow the tree; the others (`unsampled`) are scored by
+            // traversal, the sampled ones from the leaf partition of the growth.
+            let mut unsampled: Vec<u32> = Vec::new();
             let rows: Vec<u32> = if cfg.subsample < 1.0 {
-                let r: Vec<u32> = (0..n as u32)
-                    .filter(|_| rng.next_f64() < cfg.subsample)
-                    .collect();
+                let mut r = Vec::with_capacity(n);
+                for i in 0..n as u32 {
+                    if rng.next_f64() < cfg.subsample {
+                        r.push(i);
+                    } else {
+                        unsampled.push(i);
+                    }
+                }
                 if r.len() < 2 {
+                    unsampled.clear();
                     (0..n as u32).collect()
                 } else {
                     r
@@ -260,9 +271,30 @@ impl Booster {
                 (0..n as u32).collect()
             };
             let mut tree_rng = rng.fork(it as u64);
-            let mut tree = grow_tree(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
+            let (mut tree, partition) =
+                grow_tree_partitioned(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
             tree.scale(cfg.learning_rate);
-            add_tree_binned(&tree, &bins, &mut raw, k, threads);
+            let honest = matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_));
+            if !honest && partition.len() + unsampled.len() == n {
+                for &(leaf, st, en) in &partition.leaves {
+                    let v = tree.leaf_value(leaf as usize);
+                    for &r in &partition.rows[st..en] {
+                        let r = r as usize;
+                        for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
+                            *a += b;
+                        }
+                    }
+                }
+                for &r in &unsampled {
+                    let r = r as usize;
+                    let v = tree.leaf_value(tree.leaf_index_binned(&bins, r));
+                    for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
+                        *a += b;
+                    }
+                }
+            } else {
+                add_tree_binned(&tree, &bins, &mut raw, k, threads);
+            }
             if let Some((eb, er)) = eval_state.as_mut() {
                 add_tree_binned(&tree, eb, er, k, threads);
                 let e = eval.as_ref().expect("eval state implies eval set");

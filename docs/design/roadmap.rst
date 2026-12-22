@@ -37,7 +37,9 @@ Discretisation
 Trees / boosting
    Interaction constraints; CatBoost ordered boosting, several
    permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
-   leaf refitting for L1 / quantile losses; a size-dependent default learning rate
+   leaf refitting for L1 / quantile losses (Newton leaves already beat
+   scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
+   default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
    boosting, so the default stays 0.08); SHAP interaction values and
    interventional SHAP; faster oblivious levels

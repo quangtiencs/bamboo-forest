@@ -178,9 +178,40 @@ pub fn grow_tree(
     cfg: &TreeConfig,
     ctx: &GrowContext<'_>,
     g: &Gradients<'_>,
-    mut rows: Vec<u32>,
+    rows: Vec<u32>,
     rng: &mut Rng,
 ) -> TreeModel {
+    grow_tree_partitioned(cfg, ctx, g, rows, rng).0
+}
+
+/// Training rows grouped by the leaf they reached: `rows[start..end]` for every
+/// `(leaf, start, end)`. With honest leaves only the structure rows are listed.
+#[derive(Debug, Default)]
+pub struct LeafPartition {
+    pub rows: Vec<u32>,
+    pub leaves: Vec<(u32, usize, usize)>,
+}
+
+impl LeafPartition {
+    /// Number of rows covered.
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+}
+
+/// Grow one tree and return which training rows ended in which leaf (lets
+/// boosting update its scores without traversing the tree).
+pub fn grow_tree_partitioned(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    g: &Gradients<'_>,
+    mut rows: Vec<u32>,
+    rng: &mut Rng,
+) -> (TreeModel, LeafPartition) {
     let estimate_rows = match cfg.leaf_estimation {
         LeafEstimation::Shared => None,
         LeafEstimation::Honest(frac) if rows.len() >= 4 => {
@@ -194,16 +225,31 @@ pub fn grow_tree(
     };
     // Value range of every leaf under monotone constraints (leaf-indexed).
     let mut leaf_bounds = Vec::new();
+    let mut part = LeafPartition::default();
     let mut model = match cfg.growth {
-        GrowthPolicy::Oblivious => {
-            TreeModel::Oblivious(grow_oblivious(cfg, ctx, g, rows, rng, &mut leaf_bounds))
-        }
-        _ => TreeModel::Standard(grow_standard(cfg, ctx, g, rows, rng, &mut leaf_bounds)),
+        GrowthPolicy::Oblivious => TreeModel::Oblivious(grow_oblivious(
+            cfg,
+            ctx,
+            g,
+            rows,
+            rng,
+            &mut leaf_bounds,
+            &mut part,
+        )),
+        _ => TreeModel::Standard(grow_standard(
+            cfg,
+            ctx,
+            g,
+            rows,
+            rng,
+            &mut leaf_bounds,
+            &mut part,
+        )),
     };
     if let Some(est) = estimate_rows {
         reestimate_leaves(&mut model, cfg, ctx.bins, g, &est, &leaf_bounds);
     }
-    model
+    (model, part)
 }
 
 /// Clamp a single-output leaf value to its monotone-constraint range.
@@ -268,6 +314,7 @@ fn grow_standard(
     mut rows: Vec<u32>,
     rng: &mut Rng,
     leaf_bounds: &mut Vec<Bounds>,
+    leaf_rows: &mut LeafPartition,
 ) -> Tree {
     let k = g.k;
     let bins = ctx.bins;
@@ -396,6 +443,7 @@ fn grow_standard(
             leaf_bounds.push(open.bounds);
             let node = &mut tree.nodes[open.node];
             node.leaf = (tree.leaf_values.len() / k) as u32;
+            leaf_rows.leaves.push((node.leaf, open.start, open.end));
             tree.leaf_values.extend_from_slice(&leaf_buf);
             continue;
         }
@@ -463,6 +511,7 @@ fn grow_standard(
         frontier.push_back(lo);
         frontier.push_back(ro);
     }
+    leaf_rows.rows = rows;
     tree
 }
 
@@ -536,6 +585,7 @@ fn grow_oblivious(
     mut rows: Vec<u32>,
     rng: &mut Rng,
     leaf_bounds: &mut Vec<Bounds>,
+    leaf_rows: &mut LeafPartition,
 ) -> ObliviousTree {
     let k = g.k;
     let s = 2 * k + 1;
@@ -850,6 +900,12 @@ fn grow_oblivious(
         clamp_leaf(&mut leaf_values_out[i * k..(i + 1) * k], seg_bounds[i]);
     }
     leaf_bounds.extend_from_slice(&seg_bounds);
+    leaf_rows.leaves = segs
+        .iter()
+        .enumerate()
+        .map(|(i, &(st, en))| (i as u32, st, en))
+        .collect();
+    leaf_rows.rows = rows;
     let leaf_counts = seg_totals.iter().map(|t| t[2 * k] as u32).collect();
     ObliviousTree {
         splits,

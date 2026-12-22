@@ -11,5 +11,5 @@ pub mod split;
 
 pub use bitset::Bitset;
 pub use config::{Bounds, GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
-pub use learner::{Gradients, grow_tree};
+pub use learner::{Gradients, LeafPartition, grow_tree, grow_tree_partitioned};
 pub use model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
