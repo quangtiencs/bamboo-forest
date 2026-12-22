@@ -22,7 +22,7 @@ are rejected instead of producing a wrong model.
 ONNX
 ----
 
-Random forests and boosters export to ONNX (``ai.onnx.ml.TreeEnsemble``, ML opset
+Random forests, boosters and (standard) isolation forests export to ONNX (``ai.onnx.ml.TreeEnsemble``, ML opset
 5), for use with onnxruntime and other ONNX runtimes:
 
 .. doctest::
@@ -42,9 +42,11 @@ use set membership, and the link (sigmoid, softmax, exp) is applied with standar
 operators. The input is the matrix of the model's features (integer codes for
 categorical features, NaN for missing values; codes outside the training range
 should also be NaN). Classifiers output class probabilities in the order of
-``classes_``; boosters also output ``raw`` scores.
+``classes_``; boosters also output ``raw`` scores. Isolation forests output
+``score_samples`` as ``prediction`` (the summed path lengths go through ``Mul``,
+``Pow`` and ``Neg``) and ``decision_function``.
 
-Models ONNX cannot represent exactly raise ``NotImplementedError``: isolation
-forests, density models, embeddings, probabilistic regression, boosters using
+Models ONNX cannot represent exactly raise ``NotImplementedError``: extended
+isolation forests, density models, embeddings, probabilistic regression, boosters using
 categorical target statistics, and models whose features are encoded in Python
 (string categories, text). In JavaScript, use ``model.toOnnx()``.

@@ -140,7 +140,10 @@ test("isolation forest flags an outlier", () => {
   const iso = new IsolationForest(bb, { contamination: 0.01 }).fit(x);
   const s = iso.scoreSamples(x);
   assert.equal(s.indexOf(Math.min(...s)), 300);
-  assert.throws(() => iso.core.toOnnx(), /ONNX export is not available/);
+  assert.ok(iso.core.toOnnx().length > 0);
+  const extended = bb.fit("isolation", x, { params: { method: "extended", n_trees: 5 } });
+  assert.throws(() => extended.toOnnx(), /ONNX export is not available/);
+  extended.free();
   assert.equal(iso.predict([[10, 10]])[0], -1);
 });
 

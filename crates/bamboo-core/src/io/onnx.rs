@@ -9,11 +9,14 @@
 //! * random forests: class probabilities / regression means;
 //! * boosters: predictions on the response scale (the link is applied with the
 //!   standard `Sigmoid`, `Softmax` or `Exp` operators); a second output `raw`
-//!   holds the raw scores.
+//!   holds the raw scores;
+//! * standard isolation forests: `prediction` is `score_samples`
+//!   (`-2^(-E[h] / c)`, from the summed path lengths with `Mul`, `Pow` and `Neg`)
+//!   and `decision_function` subtracts the offset.
 //!
-//! Models whose prediction is not a plain tree ensemble (isolation forests, density
-//! models, embeddings, probabilistic regression, boosters with categorical target
-//! statistics) are rejected with [`BambooError::Unsupported`] rather than exported
+//! Models whose prediction is not a plain tree ensemble (extended isolation
+//! forests, density models, embeddings, probabilistic regression, boosters with
+//! categorical target statistics) are rejected with [`BambooError::Unsupported`] rather than exported
 //! approximately. A categorical code outside `[0, cardinality)` that is not NaN goes
 //! to the right branch in ONNX, while Bamboo sends it in the missing direction:
 //! encode missing categories as NaN.
@@ -414,7 +417,47 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
             outputs.push(value_info("raw", k));
             b.specs.len()
         }
-        Model::Isolation(_) => return unsupported("isolation forests"),
+        Model::Isolation(f) => {
+            if !f.hyperplane_trees.is_empty() {
+                return unsupported("extended isolation forests");
+            }
+            for t in &f.trees {
+                ens.add_tree(t, 0, 1.0, 0.0)?;
+            }
+            nodes.push(ens.into_node(1, "path_sum"));
+            let c = crate::models::isolation::average_path_length(f.max_samples as f64);
+            let constant = |name: &str, v: f64| {
+                node(
+                    "Constant",
+                    "",
+                    &[],
+                    &[name],
+                    vec![attr_tensor("value", doubles(&[v]))],
+                )
+            };
+            nodes.push(constant("scale", -1.0 / (f.trees.len() as f64 * c)));
+            nodes.push(constant("two", 2.0));
+            nodes.push(constant("offset", f.offset));
+            nodes.push(node(
+                "Mul",
+                "",
+                &["path_sum", "scale"],
+                &["exponent"],
+                vec![],
+            ));
+            nodes.push(node("Pow", "", &["two", "exponent"], &["power"], vec![]));
+            nodes.push(node("Neg", "", &["power"], &["prediction"], vec![]));
+            nodes.push(node(
+                "Sub",
+                "",
+                &["prediction", "offset"],
+                &["decision_function"],
+                vec![],
+            ));
+            outputs.push(value_info("prediction", 1));
+            outputs.push(value_info("decision_function", 1));
+            f.specs.len()
+        }
         Model::Embedding(_) => return unsupported("random trees embeddings"),
         Model::Density(_) => return unsupported("density models"),
         Model::TargetEncoder(_) => return unsupported("target encoders"),

@@ -39,7 +39,7 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
 - Minimal variance sampling for boosting; density trees with cross-validated pruning.
 - Exact SHAP values and SHAP interaction values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
 - Deterministic: the same seed gives bit-identical models whatever the number of threads.
-- One portable binary model format shared by Python and JavaScript; exact ONNX export of forests and boosters.
+- One portable binary model format shared by Python and JavaScript; exact ONNX export of forests, boosters and isolation forests.
 
 `benchmarks/compare.py` (100 000 rows, 25% held out, Apple M2 with 8 cores; more in the algorithm pages of the docs):
 

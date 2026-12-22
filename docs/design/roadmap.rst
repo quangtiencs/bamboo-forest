@@ -26,7 +26,7 @@ Implemented
   with a random splitter and a background tail; cross-validated pruning of
   density trees.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
-  exact ONNX export of forests and boosters.
+  exact ONNX export of forests, boosters and isolation forests.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
   label by column name, pickle); TypeScript package for Node and browsers.
 
@@ -61,5 +61,5 @@ Density
    Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.
 Distribution
-   ONNX export of isolation forests (custom score post-processing) and of
+   ONNX export of extended isolation forests and of
    target-statistics boosters (as a preprocessing graph); PyPI and npm publishing (wheels via maturin, CI matrix).

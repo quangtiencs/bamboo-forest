@@ -62,6 +62,13 @@ CASES: dict[str, Case] = {
         "cls",
         lambda m, X: m.predict_proba(X),
     ),
+    "isolation": (
+        lambda: bamboo.IsolationForest(
+            n_estimators=30, contamination=0.1, categorical_features=[4]
+        ),
+        "reg",
+        lambda m, X: m.score_samples(X)[:, None],
+    ),
     "boost_binary": (
         lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
         "bin",
@@ -87,8 +94,8 @@ def test_onnx_matches_predictions(name: str) -> None:
 def test_onnx_rejects_inexact_models() -> None:
     rng = np.random.default_rng(1)
     X = rng.normal(size=(200, 3))
-    with pytest.raises(NotImplementedError, match="isolation"):
-        bamboo.IsolationForest(n_estimators=3).fit(X).to_onnx()
+    with pytest.raises(NotImplementedError, match="extended isolation"):
+        bamboo.IsolationForest(n_estimators=3, method="extended").fit(X).to_onnx()
     labels = np.array(["a", "b", "c", "d"] * 50, dtype=object)
     data = {"x": X[:, 0], "s": labels}
     with pytest.raises(NotImplementedError, match="encoded in Python"):
@@ -98,3 +105,11 @@ def test_onnx_rejects_inexact_models() -> None:
     booster.fit(np.column_stack([X[:, 0], codes]), X[:, 1])
     with pytest.raises(NotImplementedError, match="target statistics"):
         booster.to_onnx()
+
+
+def test_onnx_isolation_decision_function() -> None:
+    X, _, _ = _data(np.random.default_rng(2))
+    model = bamboo.IsolationForest(n_estimators=20, contamination=0.05).fit(X)
+    sess = ort.InferenceSession(model.to_onnx(), providers=["CPUExecutionProvider"])
+    out = np.asarray(sess.run(["decision_function"], {"X": X})[0])[:, 0]
+    np.testing.assert_allclose(out, model.decision_function(X), rtol=1e-12, atol=1e-12)
