@@ -54,7 +54,7 @@ typecheck: ## ty (Python) and tsc (TypeScript)
 	cd $(JSDIR) && npx tsc --noEmit
 
 test-rust: ## cargo test (release: some tests train real models)
-	cargo test --workspace --release
+	cargo test --workspace --exclude bamboo-python --release  # the PyO3 crate is tested by pytest
 
 test-python: dev ## pytest (includes doctests)
 	cd $(PYDIR) && ../$(VENV)/bin/python -m pytest -q
