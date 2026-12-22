@@ -228,6 +228,11 @@ pub fn predict(
                 y.ok_or_else(|| BambooError::InvalidData("the 'nll' view requires y".into()))?;
             (m.nll(data, y, n_jobs)?, 1)
         }
+        (Model::ProbReg(m), "crps") => {
+            let y =
+                y.ok_or_else(|| BambooError::InvalidData("the 'crps' view requires y".into()))?;
+            (m.crps(data, y, n_jobs)?, 1)
+        }
         _ => {
             return Err(BambooError::InvalidParameter(format!(
                 "view '{view}' is not available for a '{}' model",

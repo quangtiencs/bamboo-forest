@@ -114,6 +114,9 @@ pub enum Distribution {
     Gumbel,
 }
 
+/// Quantile levels of the numerical CRPS.
+pub const CRPS_LEVELS: usize = 400;
+
 /// `log Φ(x)`, with the asymptotic expansion below -35 (where Φ underflows).
 fn log_norm_cdf(x: f64) -> f64 {
     if x > -35.0 {
@@ -948,6 +951,67 @@ impl Distribution {
         }
     }
 
+    /// Continuous ranked probability score `∫ (F(x) - 1{x >= y})² dx` (lower is
+    /// better; in the units of `y`). Closed forms for the normal, log-normal,
+    /// Laplace, logistic, exponential and gamma distributions; otherwise the
+    /// quantile representation `2 ∫₀¹ (1{y < q(u)} - u)(q(u) - y) du` by the
+    /// midpoint rule on [`CRPS_LEVELS`] levels.
+    pub fn crps(&self, y: f64, t: &[f64]) -> f64 {
+        let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
+        let phi = |z: f64| (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
+        let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
+        match *self {
+            Self::Normal => {
+                let s = e(t[1]);
+                let z = (y - t[0]) / s;
+                s * (z * (2.0 * norm_cdf(z) - 1.0) + 2.0 * phi(z) - inv_sqrt_pi)
+            }
+            Self::LogNormal if y > 0.0 => {
+                // Baran & Lerch (2015).
+                let (mu, s) = (t[0], e(t[1]));
+                let z = (y.ln() - mu) / s;
+                y * (2.0 * norm_cdf(z) - 1.0)
+                    - 2.0
+                        * (mu + 0.5 * s * s).exp()
+                        * (norm_cdf(z - s) + norm_cdf(s / std::f64::consts::SQRT_2) - 1.0)
+            }
+            Self::Laplace => {
+                let b = e(t[1]);
+                let z = ((y - t[0]) / b).abs();
+                b * (z + (-z).exp() - 0.75)
+            }
+            Self::Logistic => {
+                let s = e(t[1]);
+                let z = (y - t[0]) / s;
+                // -2 log F(z) = 2 softplus(-z).
+                s * (z + 2.0 * softplus(-z) - 1.0)
+            }
+            Self::Exponential if y >= 0.0 => {
+                let m = e(t[0]);
+                y + 2.0 * m * (-y / m).exp_m1() + 0.5 * m
+            }
+            Self::Gamma if y >= 0.0 => {
+                // Scheuerer & Möller (2015), shape a and rate b.
+                let (a, b) = (e(t[0]), e(t[1]));
+                let beta_half_a = (lgamma(0.5) + lgamma(a) - lgamma(a + 0.5)).exp();
+                y * (2.0 * gamma_p(a, b * y) - 1.0)
+                    - a / b * (2.0 * gamma_p(a + 1.0, b * y) - 1.0)
+                    - 1.0 / (b * beta_half_a)
+            }
+            _ => {
+                let m = CRPS_LEVELS as f64;
+                let mut acc = 0.0;
+                for i in 0..CRPS_LEVELS {
+                    let u = (i as f64 + 0.5) / m;
+                    let q = self.quantile(u, t);
+                    let ind = if y < q { 1.0 } else { 0.0 };
+                    acc += (ind - u) * (q - y);
+                }
+                2.0 * acc / m
+            }
+        }
+    }
+
     /// Variance of the distribution (NaN when undefined).
     pub fn variance(&self, t: &[f64]) -> f64 {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
@@ -1175,6 +1239,58 @@ mod tests {
             (Distribution::Lomax, vec![0.8, 0.2], vec![0.0, 0.7, 30.0]),
             (Distribution::Gumbel, vec![0.5, -0.3], vec![-1.0, 0.5, 4.0]),
         ]
+    }
+
+    /// Closed-form CRPS against the quantile representation, and CRPS against
+    /// `E|Y - y| - E|Y - Y'| / 2` for the numerical ones (normal, by symmetry).
+    #[test]
+    fn crps_closed_forms_match_the_quantile_integral() {
+        let numeric = |d: &Distribution, y: f64, t: &[f64]| {
+            let m = 20_000;
+            let mut acc = 0.0;
+            for i in 0..m {
+                let u = (i as f64 + 0.5) / m as f64;
+                let q = d.quantile(u, t);
+                acc += (if y < q { 1.0 } else { 0.0 } - u) * (q - y);
+            }
+            2.0 * acc / m as f64
+        };
+        let cases = [
+            (Distribution::Normal, vec![0.3, -0.2], vec![-2.0, 0.1, 1.5]),
+            (
+                Distribution::LogNormal,
+                vec![0.2, -0.5],
+                vec![0.3, 1.0, 4.0],
+            ),
+            (Distribution::Laplace, vec![0.3, 0.1], vec![-2.0, 0.3, 2.0]),
+            (
+                Distribution::Logistic,
+                vec![0.3, -0.2],
+                vec![-2.0, 0.5, 3.0],
+            ),
+            (Distribution::Exponential, vec![0.4], vec![0.0, 0.5, 4.0]),
+            (Distribution::Gamma, vec![0.7, 0.2], vec![0.2, 1.5, 6.0]),
+        ];
+        for (d, t, ys) in cases {
+            for y in ys {
+                let (closed, num) = (d.crps(y, &t), numeric(&d, y, &t));
+                assert!(
+                    (closed - num).abs() < 2e-3 * (1.0 + num.abs()),
+                    "{d:?} y={y}: {closed} vs {num}"
+                );
+            }
+        }
+        // The default rule is accurate for the numerical families too.
+        for (d, t, ys) in all() {
+            for y in ys {
+                let (fast, fine) = (d.crps(y, &t), numeric(&d, y, &t));
+                assert!(fast >= 0.0, "{d:?}");
+                assert!(
+                    (fast - fine).abs() < 0.02 * (1.0 + fine.abs()),
+                    "{d:?} y={y}: {fast} vs {fine}"
+                );
+            }
+        }
     }
 
     #[test]

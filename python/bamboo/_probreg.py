@@ -269,6 +269,28 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         y = np.ascontiguousarray(y, dtype=np.float64)
         return -self._predict_view(X, "nll", y)[:, 0]
 
+    def crps(self, X: Any, y: Any) -> np.ndarray:
+        """Continuous ranked probability score of each observation (lower is better).
+
+        ``CRPS(F, y) = ∫ (F(x) - 1{x >= y})² dx`` compares the whole predicted
+        distribution with the observation, in the units of ``y``; for a point
+        forecast it reduces to the absolute error.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        y : array-like of shape (n_samples,)
+            Observed targets.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            CRPS values.
+        """
+        y = np.ascontiguousarray(y, dtype=np.float64)
+        return self._predict_view(X, "crps", y)[:, 0]
+
     def score(self, X: Any, y: Any) -> float:
         """Mean log-likelihood (higher is better).
 

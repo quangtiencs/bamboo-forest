@@ -140,5 +140,25 @@ line (Student-t). For counts the quantile is the smallest integer :math:`k` with
 ``scipy.stats`` to 1e-7, and the core checks that each CDF matches a numerical
 integral of the density.
 
-Planned: zero-inflated negative binomial, Tweedie (compound Poisson–gamma), censored
-targets for survival, mixtures, CRPS (see :doc:`../design/roadmap`).
+``crps(X, y)`` returns the continuous ranked probability score
+:math:`\int (F(x) - \mathbf 1\{x \ge y\})^2\,dx` of each observation, a proper
+score in the units of :math:`y` that reduces to the absolute error for a point
+forecast. Normal, log-normal (Baran & Lerch 2015), Laplace, logistic, exponential
+and gamma (Scheuerer & Möller 2015) use closed forms. The others use the quantile
+representation :math:`2\int_0^1 (\mathbf 1\{y < q(u)\} - u)(q(u) - y)\,du` with
+the midpoint rule on 400 levels, within 2% of a fine integral in the core's tests
+and of ``scipy.integrate`` in the Python tests.
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(0)
+   >>> X = rng.uniform(size=(2000, 2))
+   >>> y = 3 * X[:, 0] + rng.normal(size=2000)
+   >>> m = bamboo.ProbabilisticRegressor("normal").fit(X[:1500], y[:1500])
+   >>> crps = m.crps(X[1500:], y[1500:])
+   >>> mae = np.abs(m.predict(X[1500:]) - y[1500:])
+   >>> bool(crps.mean() < mae.mean())   # a calibrated distribution beats its mean
+   True
+
+Planned: zero-inflated negative binomial, Tweedie (compound Poisson–gamma),
+mixtures (see :doc:`../design/roadmap`).

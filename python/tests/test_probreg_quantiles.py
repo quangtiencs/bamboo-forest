@@ -124,3 +124,25 @@ def test_interval_coverage_and_validation():
         m.predict_quantiles(x[:4], [0.5, 1.5])
     with pytest.raises(ValueError, match="coverage"):
         m.predict_interval(x[:4], coverage=1.0)
+
+
+@pytest.mark.parametrize("dist", ["normal", "gamma", "weibull", "student_t", "poisson"])
+def test_crps_matches_numerical_integration(dist):
+    integrate = pytest.importorskip("scipy.integrate")
+    rng = np.random.default_rng(1)
+    x = rng.uniform(size=(300, 2))
+    y = _target(dist, rng, x)
+    m = bamboo.ProbabilisticRegressor(dist, n_estimators=30).fit(x, y)
+    crps = m.crps(x[:5], y[:5])
+    params = m.predict_params(x[:5])
+    for i in range(5):
+        f = _frozen(dist, params, i)
+        lo, hi = f.ppf(1e-9), f.ppf(1 - 1e-9)
+        if dist == "poisson":
+            k = np.arange(0, hi + 1)
+            ref = float(np.sum((f.cdf(k) - (k >= y[i])) ** 2))
+        else:
+            left = integrate.quad(lambda t, f=f: f.cdf(t) ** 2, lo, y[i], limit=200)[0]
+            right = integrate.quad(lambda t, f=f: f.sf(t) ** 2, y[i], hi, limit=200)[0]
+            ref = left + right
+        assert crps[i] == pytest.approx(ref, rel=0.02, abs=1e-3), (i, crps[i], ref)

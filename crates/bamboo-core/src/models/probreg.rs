@@ -503,6 +503,26 @@ impl ProbabilisticRegressor {
             .map(|(t, &yi)| self.distribution.nll(yi, t))
             .collect())
     }
+
+    /// Per-row continuous ranked probability score (lower is better).
+    pub fn crps(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        ensure_data!(y.len() == ds.n_rows(), "target length mismatch");
+        ensure_data!(
+            y.iter().all(|v| v.is_finite()),
+            "y contains NaN or infinite values"
+        );
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        const CHUNK: usize = 1024;
+        let threads = parallel::resolve_threads(n_jobs);
+        let parts = parallel::map_indexed(y.len().div_ceil(CHUNK), threads, |c| {
+            let (st, en) = (c * CHUNK, ((c + 1) * CHUNK).min(y.len()));
+            (st..en)
+                .map(|i| self.distribution.crps(y[i], &raw[i * p..(i + 1) * p]))
+                .collect::<Vec<f64>>()
+        });
+        Ok(parts.concat())
+    }
 }
 
 #[cfg(test)]
