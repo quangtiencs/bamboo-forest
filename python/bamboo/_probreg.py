@@ -78,6 +78,7 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
         validation_fraction: float | str | None = "auto",
         df: float = 3.0,
         monotone_constraints: Any = None,
+        interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -99,6 +100,7 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
         self.validation_fraction = validation_fraction
         self.df = df
         self.monotone_constraints = monotone_constraints
+        self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs

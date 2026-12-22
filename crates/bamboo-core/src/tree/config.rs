@@ -119,6 +119,10 @@ pub struct TreeConfig {
     /// Monotone constraint per feature (`1` increasing, `-1` decreasing, `0` none);
     /// empty = no constraints. Single-output trees only.
     pub monotone: Vec<i8>,
+    /// Interaction constraints: groups of features that may appear together on a
+    /// root-to-leaf path. Empty = unconstrained. A feature in no group may only
+    /// be combined with itself.
+    pub interactions: Vec<Vec<usize>>,
 }
 
 impl Default for TreeConfig {
@@ -139,6 +143,7 @@ impl Default for TreeConfig {
             max_cat_onehot: 4,
             cat_smooth: 10.0,
             monotone: Vec::new(),
+            interactions: Vec::new(),
         }
     }
 }
@@ -186,6 +191,46 @@ impl TreeConfig {
         self.monotone.get(f).copied().unwrap_or(0)
     }
 
+    /// Check the interaction constraints against the number of features.
+    pub fn check_interactions(&self, n_features: usize) -> Result<()> {
+        for group in &self.interactions {
+            if let Some(&f) = group.iter().find(|&&f| f >= n_features) {
+                return Err(crate::error::BambooError::InvalidParameter(format!(
+                    "interaction_constraints: feature {f} out of range ({n_features} features)"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Interaction groups re-expressed on derived columns, where column `j` comes
+    /// from input feature `sources[j]` (e.g. target-statistics columns). Columns
+    /// of a feature in no group form one group, as the feature did.
+    pub fn interactions_on(&self, sources: &[usize]) -> Vec<Vec<usize>> {
+        if self.interactions.is_empty() {
+            return Vec::new();
+        }
+        let columns_of = |pred: &dyn Fn(usize) -> bool| -> Vec<usize> {
+            (0..sources.len()).filter(|&j| pred(sources[j])).collect()
+        };
+        let mut out: Vec<Vec<usize>> = self
+            .interactions
+            .iter()
+            .map(|group| columns_of(&|s| group.contains(&s)))
+            .collect();
+        let mut free: Vec<usize> = sources
+            .iter()
+            .copied()
+            .filter(|s| !self.interactions.iter().any(|g| g.contains(s)))
+            .collect();
+        free.sort_unstable();
+        free.dedup();
+        for f in free {
+            out.push(columns_of(&|s| s == f));
+        }
+        out
+    }
+
     /// Check the constraints against a training set: one per feature, none on a
     /// categorical feature, and only for single-output trees.
     pub fn check_monotone(
@@ -214,6 +259,60 @@ impl TreeConfig {
             );
         }
         Ok(())
+    }
+}
+
+/// Interaction constraints resolved for one training set: the groups each feature
+/// belongs to (features in no group get a singleton group of their own).
+#[derive(Debug, Clone)]
+pub struct Interactions {
+    member: Vec<Vec<u32>>,
+    n_groups: usize,
+}
+
+impl Interactions {
+    /// `None` when the configuration has no interaction constraints.
+    pub fn new(groups: &[Vec<usize>], n_features: usize) -> Option<Self> {
+        if groups.is_empty() {
+            return None;
+        }
+        let mut member: Vec<Vec<u32>> = vec![Vec::new(); n_features];
+        for (g, group) in groups.iter().enumerate() {
+            for &f in group {
+                if f < n_features && !member[f].contains(&(g as u32)) {
+                    member[f].push(g as u32);
+                }
+            }
+        }
+        let mut n_groups = groups.len();
+        for m in &mut member {
+            if m.is_empty() {
+                m.push(n_groups as u32);
+                n_groups += 1;
+            }
+        }
+        Some(Self { member, n_groups })
+    }
+
+    /// Groups still open at the root (all of them).
+    pub fn root(&self) -> Vec<u32> {
+        (0..self.n_groups as u32).collect()
+    }
+
+    /// Features allowed at a node whose path leaves `active` groups open.
+    pub fn allowed(&self, active: &[u32]) -> Vec<usize> {
+        (0..self.member.len())
+            .filter(|&f| self.member[f].iter().any(|g| active.contains(g)))
+            .collect()
+    }
+
+    /// Groups left open after splitting on feature `f`.
+    pub fn after(&self, active: &[u32], f: usize) -> Vec<u32> {
+        active
+            .iter()
+            .copied()
+            .filter(|g| self.member[f].contains(g))
+            .collect()
     }
 }
 

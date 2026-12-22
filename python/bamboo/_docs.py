@@ -107,6 +107,13 @@ PARAMS: dict[str, tuple[str, str]] = {
         "Numerical features only; single-output models only (regression, binary "
         "boosting, one-parameter distributions).",
     ),
+    "interaction_constraints": (
+        "sequence of sequences, default=None",
+        "Groups of features (names or indices) allowed to interact: every "
+        "root-to-leaf path only splits on features of one group. A feature in no "
+        "group is only combined with itself, so ``[[0, 1]]`` on three features gives "
+        "trees on (x0, x1) and trees on x2 alone, an additive model across groups.",
+    ),
     "text_features": (
         "list of str/int, boolean mask or None",
         "Columns holding free text. Each is tokenised (lower case, ``\\w+`` words) and "

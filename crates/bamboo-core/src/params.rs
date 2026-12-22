@@ -206,6 +206,10 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
             None => defaults.monotone.clone(),
             Some(text) => parse_monotone(&text)?,
         },
+        interactions: match p.opt_str("interaction_constraints")? {
+            None => defaults.interactions.clone(),
+            Some(text) => parse_interactions(&text)?,
+        },
     };
     cfg.validate()?;
     Ok(cfg)
@@ -224,6 +228,26 @@ fn parse_monotone(text: &str) -> Result<Vec<i8>> {
             other => Err(BambooError::InvalidParameter(format!(
                 "monotone_constraints: expected -1, 0 or 1, got '{other}'"
             ))),
+        })
+        .collect()
+}
+
+/// Interaction constraints as `;`-separated groups of `,`-separated feature
+/// indices, e.g. `"0,1;2,3,4"`.
+fn parse_interactions(text: &str) -> Result<Vec<Vec<usize>>> {
+    text.split(';')
+        .filter(|g| !g.trim().is_empty())
+        .map(|g| {
+            g.split(',')
+                .map(|t| {
+                    t.trim().parse::<usize>().map_err(|_| {
+                        BambooError::InvalidParameter(format!(
+                            "interaction_constraints: expected a feature index, got '{}'",
+                            t.trim()
+                        ))
+                    })
+                })
+                .collect()
         })
         .collect()
 }

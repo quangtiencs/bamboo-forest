@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 
 use super::bitset::Bitset;
-use super::config::{Bounds, GrowthPolicy, LeafEstimation, TreeConfig};
+use super::config::{Bounds, GrowthPolicy, Interactions, LeafEstimation, TreeConfig};
 use super::histogram::{self, Histogram};
 use super::model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
 use super::split::{
@@ -162,14 +162,32 @@ fn totals_from_histogram(h: &Histogram, feature: usize, k: usize) -> Vec<f64> {
     t
 }
 
-fn candidate_features(n: usize, cfg: &TreeConfig, rng: &mut Rng) -> Vec<usize> {
+/// Features evaluated at a node: `max_features` of the `n`, drawn among the
+/// `allowed` ones (by interaction constraints) when given.
+fn candidate_features(
+    n: usize,
+    cfg: &TreeConfig,
+    allowed: Option<Vec<usize>>,
+    rng: &mut Rng,
+) -> Vec<usize> {
     let m = cfg.max_features.resolve(n);
-    if m >= n {
-        (0..n).collect()
-    } else {
-        let mut f = rng.sample_indices(n, m);
-        f.sort_unstable();
-        f
+    match allowed {
+        None if m >= n => (0..n).collect(),
+        None => {
+            let mut f = rng.sample_indices(n, m);
+            f.sort_unstable();
+            f
+        }
+        Some(a) if m >= a.len() => a,
+        Some(a) => {
+            let mut f: Vec<usize> = rng
+                .sample_indices(a.len(), m)
+                .into_iter()
+                .map(|i| a[i])
+                .collect();
+            f.sort_unstable();
+            f
+        }
     }
 }
 
@@ -305,6 +323,8 @@ struct Open {
     hist: Option<Histogram>,
     best: Option<Candidate>,
     bounds: Bounds,
+    /// Interaction groups still open on the path (unused without constraints).
+    active: Vec<u32>,
 }
 
 fn grow_standard(
@@ -321,6 +341,7 @@ fn grow_standard(
     let n_features = bins.n_features();
     let full_hist = cfg.max_features.resolve(n_features) >= n_features;
     let all_features: Vec<usize> = (0..n_features).collect();
+    let inter = Interactions::new(&cfg.interactions, n_features);
     let split_ctx = SplitContext { cfg, k };
     let max_depth = cfg.max_depth.unwrap_or(usize::MAX);
 
@@ -352,7 +373,12 @@ fn grow_standard(
             open.best = None;
             return;
         }
-        let features = candidate_features(n_features, cfg, rng);
+        let allowed = inter.as_ref().map(|it| it.allowed(&open.active));
+        let features = candidate_features(n_features, cfg, allowed, rng);
+        if features.is_empty() {
+            open.best = None;
+            return;
+        }
         let node_rows = &rows[open.start..open.end];
         let hist_ok = open.hist.as_ref().is_some_and(|h| h.has_all(&features));
         if !hist_ok {
@@ -408,6 +434,7 @@ fn grow_standard(
         hist: None,
         best: None,
         bounds: Bounds::NONE,
+        active: inter.as_ref().map(Interactions::root).unwrap_or_default(),
     };
     evaluate(&mut root_open, &rows, rng);
     let mut frontier: VecDeque<Open> = VecDeque::from([root_open]);
@@ -486,6 +513,10 @@ fn grow_standard(
                 open.bounds.children(c, w(&lt), w(&rt))
             }
         };
+        let active = inter
+            .as_ref()
+            .map(|it| it.after(&open.active, cand.feature))
+            .unwrap_or_default();
         let mut lo = Open {
             node: li,
             start: open.start,
@@ -495,6 +526,7 @@ fn grow_standard(
             hist: lh,
             best: None,
             bounds: left_bounds,
+            active: active.clone(),
         };
         let mut ro = Open {
             node: ri,
@@ -505,6 +537,7 @@ fn grow_standard(
             hist: rh,
             best: None,
             bounds: right_bounds,
+            active,
         };
         evaluate(&mut lo, &rows, rng);
         evaluate(&mut ro, &rows, rng);
@@ -605,8 +638,11 @@ fn grow_oblivious(
     let mut splits = Vec::new();
     let mut gains = Vec::new();
 
+    let inter = Interactions::new(&cfg.interactions, n_features);
+    let mut active = inter.as_ref().map(Interactions::root).unwrap_or_default();
     for _level in 0..depth {
-        let features = candidate_features(n_features, cfg, rng);
+        let allowed = inter.as_ref().map(|it| it.allowed(&active));
+        let features = candidate_features(n_features, cfg, allowed, rng);
         let parent_scores: Vec<f64> = seg_totals
             .iter()
             .zip(&seg_bounds)
@@ -815,6 +851,9 @@ fn grow_oblivious(
             }
         }
         let Some(cand) = best else { break };
+        if let Some(it) = &inter {
+            active = it.after(&active, cand.feature);
+        }
         // Split every segment; new leaf id = old id + 2^level * went_right.
         let n_old = segs.len();
         let mut new_segs = vec![(0, 0); n_old * 2];

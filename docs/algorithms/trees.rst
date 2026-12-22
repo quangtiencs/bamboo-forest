@@ -103,6 +103,30 @@ features fixed. The guarantee is structural (XGBoost's method):
 Sums of monotone trees are monotone, so boosters and forests are too; tests
 check the predictions on grids for every growth policy.
 
+Interaction constraints
+-----------------------
+
+``interaction_constraints`` lists groups of features that may interact. A
+root-to-leaf path may only split on features of a single group, as in XGBoost
+and LightGBM:
+
+* each node keeps the set of groups that contain every feature used on its path
+  (all groups at the root); the candidate features are the union of those
+  groups, and ``max_features`` is drawn among them;
+* splitting on feature :math:`f` keeps only the groups that contain :math:`f`;
+* a feature listed in no group forms a group of its own, so it is only combined
+  with itself;
+* oblivious trees apply the same rule level by level, since all nodes of a
+  level share their path features;
+* boosters' target-statistics columns inherit the groups of their categorical
+  feature.
+
+Each tree is then a sum of functions of single groups, and so is the ensemble.
+``[["a"], ["b"], ["c"]]`` gives an additive model (a GAM, inspectable one
+feature at a time). ``[["age", "income"], ["region"]]`` lets age and income
+interact but keeps region additive. When the true interaction structure is
+known, the constraint usually also helps accuracy.
+
 SHAP values
 -----------
 

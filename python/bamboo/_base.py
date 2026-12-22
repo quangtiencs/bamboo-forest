@@ -233,9 +233,43 @@ class BambooEstimator:
                 continue
             if k == "monotone_constraints":
                 v = self._monotone_param(v)
+            elif k == "interaction_constraints":
+                v = self._interaction_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)
         out["seed"] = _seed(getattr(self, "random_state", 0))
         return out
+
+    def _interaction_param(self, value: Any) -> str | None:
+        """Map groups of input features to `;`-separated groups of core features.
+
+        Input features in no group form a group of their own (the components of a
+        vector column may interact with each other).
+        """
+        if value is None:
+            return None
+        schema = self._schema
+        sources = list(dict.fromkeys(f.source for f in schema.features))
+        if isinstance(value, (str, bytes)) or not all(
+            isinstance(g, (list, tuple, set, frozenset, np.ndarray)) for g in value
+        ):
+            raise TypeError("interaction_constraints must be a sequence of feature groups")
+        groups: list[set[str]] = []
+        for group in value:
+            names: set[str] = set()
+            for key in group:
+                if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+                    if not 0 <= int(key) < len(sources):
+                        raise ValueError(f"interaction_constraints: no feature at index {key}")
+                    names.add(sources[int(key)])
+                elif str(key) in sources:
+                    names.add(str(key))
+                else:
+                    raise ValueError(f"interaction_constraints: unknown feature {key!r}")
+            groups.append(names)
+        listed = set().union(*groups) if groups else set()
+        groups += [{s} for s in sources if s not in listed]
+        core = [[i for i, f in enumerate(schema.features) if f.source in g] for g in groups if g]
+        return ";".join(",".join(map(str, g)) for g in core)
 
     def _monotone_param(self, value: Any) -> str | None:
         """Monotone constraints per input feature -> one value per core feature."""

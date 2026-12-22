@@ -19,7 +19,7 @@ Implemented
   (standard and extended);
   random trees embedding; density estimation trees and forests.
 * Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
-  regression; monotone constraints for every growth policy; density forests with a random splitter and a background tail.
+  regression; monotone and interaction constraints for every growth policy; density forests with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
@@ -36,7 +36,7 @@ Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.
 Trees / boosting
-   Interaction constraints; CatBoost ordered boosting, several
+   CatBoost ordered boosting, several
    permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
    leaf refitting for L1 / quantile losses (Newton leaves already beat
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent

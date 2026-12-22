@@ -183,6 +183,7 @@ impl RandomForest {
             ..cfg.tree.clone()
         };
         tree_cfg.check_monotone(ds.n_features(), &bins.is_categorical, k)?;
+        tree_cfg.check_interactions(ds.n_features())?;
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let inner_threads = if cfg.n_trees >= threads { 1 } else { threads };
         let ctx = GrowContext {

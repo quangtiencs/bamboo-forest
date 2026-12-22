@@ -99,6 +99,7 @@ class RandomForestClassifier(_BaseForest):
         honest_fraction: float = 0.5,
         max_bins: int = 255,
         binning: str = "quantile",
+        interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -120,6 +121,7 @@ class RandomForestClassifier(_BaseForest):
         self.honest_fraction = honest_fraction
         self.max_bins = max_bins
         self.binning = binning
+        self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs
@@ -247,6 +249,7 @@ class RandomForestRegressor(_BaseForest):
         max_bins: int = 255,
         binning: str = "quantile",
         monotone_constraints: Any = None,
+        interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -269,6 +272,7 @@ class RandomForestRegressor(_BaseForest):
         self.max_bins = max_bins
         self.binning = binning
         self.monotone_constraints = monotone_constraints
+        self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs

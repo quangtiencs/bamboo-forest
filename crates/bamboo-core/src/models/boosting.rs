@@ -150,6 +150,7 @@ impl Booster {
             .collect();
         cfg.tree
             .check_monotone(ds.n_features(), &is_categorical, k)?;
+        cfg.tree.check_interactions(ds.n_features())?;
 
         // Replace high-cardinality categorical features by target statistics.
         let (encoding, train_cols) = TargetEncoding::fit(
@@ -170,12 +171,12 @@ impl Booster {
         };
         // Constraints follow their features into the encoded column order.
         let mut tree_cfg = cfg.tree.clone();
-        if !tree_cfg.monotone.is_empty() && !encoding.is_empty() {
-            tree_cfg.monotone = encoding
-                .source_features(input_ds.n_features())
-                .iter()
-                .map(|&f| cfg.tree.monotone[f])
-                .collect();
+        if !encoding.is_empty() {
+            let sources = encoding.source_features(input_ds.n_features());
+            if !tree_cfg.monotone.is_empty() {
+                tree_cfg.monotone = sources.iter().map(|&f| cfg.tree.monotone[f]).collect();
+            }
+            tree_cfg.interactions = cfg.tree.interactions_on(&sources);
         }
         let eval_cols = eval.as_ref().map(|e| encoding.transform(e.data));
         let encoded_eval = match (&eval, &eval_cols) {
@@ -556,6 +557,81 @@ mod tests {
             let up = profile(&free, &x, p, 0, 0);
             assert!(up.windows(2).any(|w| w[1] < w[0] - 1e-6), "{growth:?}");
         }
+    }
+
+    /// Feature sets of every root-to-leaf path of a tree.
+    fn path_features(t: &TreeModel) -> Vec<Vec<u32>> {
+        match t {
+            TreeModel::Oblivious(o) => vec![o.splits.iter().map(|s| s.feature).collect()],
+            TreeModel::Standard(tree) => {
+                let mut out = Vec::new();
+                let mut stack = vec![(0usize, Vec::new())];
+                while let Some((i, path)) = stack.pop() {
+                    let node = &tree.nodes[i];
+                    match &node.split {
+                        None => out.push(path),
+                        Some(s) => {
+                            let mut p2 = path.clone();
+                            p2.push(s.feature);
+                            stack.push((node.left as usize, p2.clone()));
+                            stack.push((node.right as usize, p2));
+                        }
+                    }
+                }
+                out
+            }
+        }
+    }
+
+    #[test]
+    fn interaction_constraints_hold_for_every_growth_policy() {
+        let mut rng = Rng::new(4);
+        let (n, p) = (2000, 4);
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let v: Vec<f64> = (0..p).map(|_| rng.normal()).collect();
+            y.push(v[0] * v[1] + v[2] * v[0] + v[3] + 0.1 * rng.normal());
+            x.extend(v);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        let groups: [&[u32]; 2] = [&[0, 1], &[2, 3]];
+        for growth in [
+            GrowthPolicy::DepthWise,
+            GrowthPolicy::LeafWise,
+            GrowthPolicy::Oblivious,
+        ] {
+            let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+            cfg.n_iter = 30;
+            cfg.tree.growth = growth;
+            cfg.tree.max_leaves = Some(31);
+            cfg.tree.max_features = crate::tree::MaxFeatures::Fraction(0.75);
+            cfg.tree.interactions = vec![vec![0, 1], vec![2, 3]];
+            let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            let mut used = [false; 4];
+            for t in &m.trees {
+                for path in path_features(t) {
+                    path.iter().for_each(|&f| used[f as usize] = true);
+                    assert!(
+                        groups.iter().any(|g| path.iter().all(|f| g.contains(f))),
+                        "{growth:?}: path {path:?} crosses groups"
+                    );
+                }
+            }
+            assert!(used.iter().all(|&u| u), "{growth:?}: {used:?}");
+        }
+        // A feature in no group is used alone; out-of-range indices are rejected.
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.n_iter = 10;
+        cfg.tree.interactions = vec![vec![0, 1]];
+        let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        for t in &m.trees {
+            for path in path_features(t) {
+                assert!(path.iter().all(|&f| f < 2) || path.iter().all(|&f| f == path[0]));
+            }
+        }
+        cfg.tree.interactions = vec![vec![0, 7]];
+        assert!(Booster::fit(&ds, &y, None, None, &cfg).is_err());
     }
 
     #[test]

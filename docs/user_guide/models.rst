@@ -69,6 +69,21 @@ a mapping from feature names / indices); see :doc:`../algorithms/trees`:
    >>> bool(np.all(np.diff(mono.predict(grid)) >= 0))
    True
 
+Interaction constraints
+~~~~~~~~~~~~~~~~~~~~~~~
+
+``interaction_constraints`` restricts which features may be combined on a
+tree path; with one group per feature the model is additive (a GAM):
+
+.. doctest::
+
+   >>> gam = bamboo.BoostRegressor(n_estimators=100, interaction_constraints=[[0], [1]])
+   >>> gam = gam.fit(x, y)
+   >>> lo, hi = np.array([[0.2, 0.1], [0.2, 0.9]]), np.array([[0.8, 0.1], [0.8, 0.9]])
+   >>> d = gam.predict(hi) - gam.predict(lo)  # effect of x0, at two values of x1
+   >>> bool(abs(d[0] - d[1]) < 1e-9)
+   True
+
 Probabilistic regression
 ------------------------
 

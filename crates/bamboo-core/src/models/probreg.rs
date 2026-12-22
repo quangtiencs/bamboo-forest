@@ -151,6 +151,7 @@ impl ProbabilisticRegressor {
         let bins = binner.transform(ds, cfg.n_jobs)?;
         cfg.tree
             .check_monotone(ds.n_features(), &bins.is_categorical, p)?;
+        cfg.tree.check_interactions(ds.n_features())?;
         let ctx = GrowContext {
             bins: &bins,
             feature_bins: &binner.features,

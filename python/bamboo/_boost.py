@@ -134,6 +134,7 @@ class BoostRegressor(_BaseBoost):
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
         monotone_constraints: Any = None,
+        interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -165,6 +166,7 @@ class BoostRegressor(_BaseBoost):
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
         self.monotone_constraints = monotone_constraints
+        self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs
@@ -268,6 +270,7 @@ class BoostClassifier(_BaseBoost):
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
         monotone_constraints: Any = None,
+        interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
         n_jobs: int = -1,
@@ -297,6 +300,7 @@ class BoostClassifier(_BaseBoost):
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
         self.monotone_constraints = monotone_constraints
+        self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
         self.n_jobs = n_jobs
