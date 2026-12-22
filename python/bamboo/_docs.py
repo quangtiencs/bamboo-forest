@@ -174,7 +174,8 @@ PARAMS: dict[str, tuple[str, str]] = {
         "str",
         "Conditional distribution: 'normal', 'lognormal', 'laplace', 'student_t', "
         "'logistic', 'poisson', 'negative_binomial', 'zero_inflated_poisson', "
-        "'exponential', 'gamma', 'weibull', 'loglogistic' or 'beta'.",
+        "'exponential', 'gamma', 'weibull', 'loglogistic', 'inverse_gaussian', "
+        "'lomax', 'gumbel' or 'beta'.",
     ),
     "df": ("float", "Degrees of freedom of the Student-t distribution."),
     "natural_gradient": (

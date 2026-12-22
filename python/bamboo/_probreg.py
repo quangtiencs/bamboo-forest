@@ -45,9 +45,10 @@ AUTO_VALIDATION_MIN_ROWS = 500
     -----
     The model predicts a full conditional distribution ``y | x ~ D(θ(x))``. Choose
     the distribution from the data: ``poisson`` / ``negative_binomial`` /
-    ``zero_inflated_poisson`` for claim counts, ``gamma`` / ``lognormal`` for
-    severities and prices, ``weibull`` / ``loglogistic`` for durations, ``beta`` for
-    rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
+    ``zero_inflated_poisson`` for claim counts, ``gamma`` / ``lognormal`` /
+    ``inverse_gaussian`` for severities and prices, ``lomax`` for heavy-tailed
+    losses, ``weibull`` / ``loglogistic`` for durations, ``gumbel`` for extremes,
+    ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
     Each iteration fits one multi-output tree to the natural gradients of all
     parameters, followed by a line search.
     """,

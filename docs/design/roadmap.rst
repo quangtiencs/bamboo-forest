@@ -14,14 +14,14 @@ Implemented
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals);
-  NGBoost-style probabilistic regression with 13 distributions (CDF, quantiles,
-  prediction intervals); isolation forest
-  (standard and extended);
-  random trees embedding; density estimation trees and forests.
+  NGBoost-style probabilistic regression with 16 distributions (CDF, quantiles,
+  prediction intervals); isolation forest (standard and extended); random trees
+  embedding; density estimation trees and forests.
 * Exact SHAP values and SHAP interaction values (TreeSHAP) for forests, boosters
-  and probabilistic regression; monotone and interaction constraints for every growth policy; quantile
-  regression forests; right-censored
-  targets (survival) in probabilistic regression; density forests with a random splitter and a background tail.
+  and probabilistic regression; leaf indices (``apply``); monotone and
+  interaction constraints for every growth policy; quantile regression forests;
+  right-censored targets (survival) in probabilistic regression; density forests
+  with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,

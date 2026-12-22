@@ -103,6 +103,25 @@ pub enum Distribution {
     /// `θ = (μ, log s)` of `log y` (logistic). Positive; survival times with a
     /// non-monotone hazard, incomes (Fisk distribution).
     LogLogistic,
+    /// `θ = (log μ, log λ)`. Positive, right-skewed with variance `μ³ / λ`
+    /// (insurance severity, repair and travel times).
+    InverseGaussian,
+    /// `θ = (log α, log σ)`, Pareto type II on `[0, ∞)`. Heavy power-law tails
+    /// (large losses, operational risk, file and city sizes).
+    Lomax,
+    /// `θ = (μ, log β)`, Gumbel (maximum) distribution. Extremes: annual maxima of
+    /// floods, wind speeds, demand peaks.
+    Gumbel,
+}
+
+/// `log Φ(x)`, with the asymptotic expansion below -35 (where Φ underflows).
+fn log_norm_cdf(x: f64) -> f64 {
+    if x > -35.0 {
+        norm_cdf(x).max(f64::MIN_POSITIVE).ln()
+    } else {
+        let x2 = x * x;
+        -0.5 * x2 - (-x).ln() - 0.5 * LN_2PI + (1.0 - 1.0 / x2 + 3.0 / (x2 * x2)).ln()
+    }
 }
 
 /// `log(1 + e^x)` without overflow.
@@ -142,6 +161,9 @@ impl Distribution {
             "zero_inflated_poisson" => Self::ZeroInflatedPoisson,
             "logistic" => Self::Logistic,
             "loglogistic" => Self::LogLogistic,
+            "inverse_gaussian" => Self::InverseGaussian,
+            "lomax" | "pareto2" => Self::Lomax,
+            "gumbel" => Self::Gumbel,
             _ => {
                 return Err(BambooError::InvalidParameter(format!(
                     "unknown distribution '{name}'"
@@ -173,6 +195,9 @@ impl Distribution {
             Self::ZeroInflatedPoisson => &["zero_prob", "rate"],
             Self::Logistic => &["loc", "scale"],
             Self::LogLogistic => &["mu", "s"],
+            Self::InverseGaussian => &["mean", "shape"],
+            Self::Lomax => &["shape", "scale"],
+            Self::Gumbel => &["loc", "scale"],
         }
     }
 
@@ -187,9 +212,11 @@ impl Distribution {
             | Self::Gamma
             | Self::Weibull
             | Self::Exponential
-            | Self::LogLogistic => {
+            | Self::LogLogistic
+            | Self::InverseGaussian => {
                 ensure_data!(y.iter().all(|&v| v > 0.0), "{self:?} target must be > 0")
             }
+            Self::Lomax => ensure_data!(y.iter().all(|&v| v >= 0.0), "lomax target must be >= 0"),
             Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => ensure_data!(
                 y.iter().all(|&v| v >= 0.0 && v.fract() == 0.0),
                 "{self:?} target must be non-negative integers"
@@ -264,6 +291,25 @@ impl Distribution {
                 let m = l.iter().sum::<f64>() / n;
                 let v = (l.iter().map(|x| (x - m).powi(2)).sum::<f64>() / n).max(1e-12);
                 vec![m, (v.sqrt() * 3f64.sqrt() / std::f64::consts::PI).ln()]
+            }
+            Self::InverseGaussian => {
+                let mu = mean.max(1e-12);
+                vec![mu.ln(), (mu.powi(3) / var).ln()]
+            }
+            Self::Lomax => {
+                // Moments: α = 2 var / (var - mean²) when the tail is heavier than
+                // the exponential's, else a large α (close to exponential).
+                let m = mean.max(1e-12);
+                let alpha = if var > m * m * 1.01 {
+                    (2.0 * var / (var - m * m)).clamp(2.05, 1e3)
+                } else {
+                    50.0
+                };
+                vec![alpha.ln(), (m * (alpha - 1.0)).ln()]
+            }
+            Self::Gumbel => {
+                let beta = (6.0 * var).sqrt() / std::f64::consts::PI;
+                vec![mean - EULER * beta, beta.max(1e-12).ln()]
             }
         }
     }
@@ -350,6 +396,21 @@ impl Distribution {
                 let ls = t[1].clamp(-CLAMP, CLAMP);
                 let z = (x - t[0]) * (-ls).exp();
                 z + ls + 2.0 * softplus(-z) + if log_y { x } else { 0.0 }
+            }
+            Self::InverseGaussian => {
+                let (lm, ll) = (t[0].clamp(-CLAMP, CLAMP), t[1].clamp(-CLAMP, CLAMP));
+                let (mu, lam) = (lm.exp(), ll.exp());
+                let r = y - mu;
+                -0.5 * ll + 0.5 * LN_2PI + 1.5 * y.ln() + lam * r * r / (2.0 * mu * mu * y)
+            }
+            Self::Lomax => {
+                let (la, ls) = (t[0].clamp(-CLAMP, CLAMP), t[1].clamp(-CLAMP, CLAMP));
+                -la + ls + (la.exp() + 1.0) * (y * (-ls).exp()).ln_1p()
+            }
+            Self::Gumbel => {
+                let lb = t[1].clamp(-CLAMP, CLAMP);
+                let z = (y - t[0]) * (-lb).exp();
+                lb + z + (-z).exp()
             }
         }
     }
@@ -440,6 +501,26 @@ impl Distribution {
                 g[0] = a * (digamma(a) - ab - y.ln());
                 g[1] = b * (digamma(b) - ab - (1.0 - y).ln());
             }
+            Self::InverseGaussian => {
+                let mu = t[0].clamp(-CLAMP, CLAMP).exp();
+                let lam = t[1].clamp(-CLAMP, CLAMP).exp();
+                let r = y - mu;
+                g[0] = -lam * r / (mu * mu);
+                g[1] = -0.5 + lam * r * r / (2.0 * mu * mu * y);
+            }
+            Self::Lomax => {
+                let alpha = t[0].clamp(-CLAMP, CLAMP).exp();
+                let z = y * (-t[1].clamp(-CLAMP, CLAMP)).exp();
+                g[0] = -1.0 + alpha * z.ln_1p();
+                g[1] = 1.0 - (alpha + 1.0) * z / (1.0 + z);
+            }
+            Self::Gumbel => {
+                let b = t[1].clamp(-CLAMP, CLAMP).exp();
+                let z = (y - t[0]) / b;
+                let w = 1.0 - (-z).exp();
+                g[0] = -w / b;
+                g[1] = 1.0 - z * w;
+            }
         }
     }
 
@@ -515,6 +596,26 @@ impl Distribution {
                 f[0] = 1.0 / (3.0 * s2);
                 f[3] = (3.0 + std::f64::consts::PI.powi(2)) / 9.0;
             }
+            Self::InverseGaussian => {
+                // I(μ, λ) = diag(λ / μ³, 1 / (2 λ²)) in log coordinates.
+                f[0] = (t[1].clamp(-CLAMP, CLAMP) - t[0].clamp(-CLAMP, CLAMP)).exp();
+                f[3] = 0.5;
+            }
+            Self::Lomax => {
+                let alpha = t[0].clamp(-CLAMP, CLAMP).exp();
+                f[0] = 1.0;
+                f[1] = -alpha / (alpha + 1.0);
+                f[2] = f[1];
+                f[3] = alpha / (alpha + 2.0);
+            }
+            Self::Gumbel => {
+                let b = t[1].clamp(-CLAMP, CLAMP).exp();
+                let c = 1.0 - EULER;
+                f[0] = 1.0 / (b * b);
+                f[1] = -c / b;
+                f[2] = f[1];
+                f[3] = std::f64::consts::PI.powi(2) / 6.0 + c * c;
+            }
         }
     }
 
@@ -566,7 +667,8 @@ impl Distribution {
                 vec![e(t[0]), e(t[1])]
             }
             Self::ZeroInflatedPoisson => vec![sigmoid(t[0]), e(t[1])],
-            Self::Logistic | Self::LogLogistic => vec![t[0], e(t[1])],
+            Self::Logistic | Self::LogLogistic | Self::Gumbel => vec![t[0], e(t[1])],
+            Self::InverseGaussian | Self::Lomax => vec![e(t[0]), e(t[1])],
         }
     }
 
@@ -601,6 +703,16 @@ impl Distribution {
                     f64::NAN
                 }
             }
+            Self::InverseGaussian => e(t[0]),
+            Self::Lomax => {
+                let alpha = e(t[0]);
+                if alpha > 1.0 {
+                    e(t[1]) / (alpha - 1.0)
+                } else {
+                    f64::NAN
+                }
+            }
+            Self::Gumbel => t[0] + EULER * e(t[1]),
         }
     }
 
@@ -661,6 +773,24 @@ impl Distribution {
                     beta_inc(r, y.floor() + 1.0, r / (r + mu))
                 }
             }
+            Self::InverseGaussian => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    let (mu, lam) = (e(t[0]), e(t[1]));
+                    let r = (lam / y).sqrt();
+                    let (u, v) = (r * (y / mu - 1.0), r * (y / mu + 1.0));
+                    (norm_cdf(u) + (2.0 * lam / mu + log_norm_cdf(-v)).exp()).min(1.0)
+                }
+            }
+            Self::Lomax => {
+                if y <= 0.0 {
+                    0.0
+                } else {
+                    -(-e(t[0]) * (y / e(t[1])).ln_1p()).exp_m1()
+                }
+            }
+            Self::Gumbel => (-(-(y - t[0]) / e(t[1])).exp()).exp(),
             Self::ZeroInflatedPoisson => {
                 if y < 0.0 {
                     0.0
@@ -698,6 +828,15 @@ impl Distribution {
             Self::Weibull if y <= 0.0 => 0.0,
             Self::Weibull => -(y / e(t[1])).powf(e(t[0])),
             Self::Beta => ln(beta_inc(e(t[1]), e(t[0]), (1.0 - y).clamp(0.0, 1.0))),
+            Self::InverseGaussian if y <= 0.0 => 0.0,
+            Self::InverseGaussian => {
+                let (mu, lam) = (e(t[0]), e(t[1]));
+                let r = (lam / y).sqrt();
+                let (u, v) = (r * (y / mu - 1.0), r * (y / mu + 1.0));
+                ln(norm_cdf(-u) - (2.0 * lam / mu + log_norm_cdf(-v)).exp())
+            }
+            Self::Lomax => -e(t[0]) * (y.max(0.0) / e(t[1])).ln_1p(),
+            Self::Gumbel => ln(-(-(-(y - t[0]) / e(t[1])).exp()).exp_m1()),
             Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => f64::NAN,
         }
     }
@@ -772,7 +911,9 @@ impl Distribution {
                 }
                 t[0] + e(t[1]) * invert(|z| student_t_cdf(z, df), p, 0.0)
             }
-            Self::Gamma => positive(self.mean(t)),
+            Self::Gamma | Self::InverseGaussian => positive(self.mean(t)),
+            Self::Lomax => e(t[1]) * ((-p).ln_1p() * (-1.0 / e(t[0]))).exp_m1(),
+            Self::Gumbel => t[0] - e(t[1]) * (-p.ln()).ln(),
             Self::Beta => {
                 if p == 0.0 || p == 1.0 {
                     return p;
@@ -854,6 +995,16 @@ impl Distribution {
                     f64::NAN
                 }
             }
+            Self::InverseGaussian => e(3.0 * t[0] - t[1]),
+            Self::Lomax => {
+                let (alpha, sigma) = (e(t[0]), e(t[1]));
+                if alpha > 2.0 {
+                    sigma * sigma * alpha / ((alpha - 1.0).powi(2) * (alpha - 2.0))
+                } else {
+                    f64::NAN
+                }
+            }
+            Self::Gumbel => e(2.0 * t[1]) * std::f64::consts::PI.powi(2) / 6.0,
         }
     }
 }
@@ -862,7 +1013,7 @@ impl Distribution {
 mod tests {
     use super::*;
 
-    const ALL: [Distribution; 13] = [
+    const ALL: [Distribution; 16] = [
         Distribution::Normal,
         Distribution::LogNormal,
         Distribution::Laplace,
@@ -876,6 +1027,9 @@ mod tests {
         Distribution::ZeroInflatedPoisson,
         Distribution::Logistic,
         Distribution::LogLogistic,
+        Distribution::InverseGaussian,
+        Distribution::Lomax,
+        Distribution::Gumbel,
     ];
 
     #[test]
@@ -1013,6 +1167,13 @@ mod tests {
                 vec![0.3, -0.7],
                 vec![0.2, 1.0, 5.0],
             ),
+            (
+                Distribution::InverseGaussian,
+                vec![0.4, 0.9],
+                vec![0.3, 1.5, 6.0],
+            ),
+            (Distribution::Lomax, vec![0.8, 0.2], vec![0.0, 0.7, 30.0]),
+            (Distribution::Gumbel, vec![0.5, -0.3], vec![-1.0, 0.5, 4.0]),
         ]
     }
 
@@ -1083,6 +1244,38 @@ mod tests {
                 Box::new(|r: &mut Rng| {
                     let u = r.next_f64().clamp(1e-300, 1.0 - 1e-16);
                     (0.3 + (-0.7f64).exp() * (u / (1.0 - u)).ln()).exp()
+                }),
+            ),
+            (
+                Distribution::InverseGaussian,
+                vec![0.4, 0.9],
+                Box::new(|r: &mut Rng| {
+                    // Michael, Schucany & Haas (1976).
+                    let (mu, lam) = (0.4f64.exp(), 0.9f64.exp());
+                    let v = r.normal().powi(2);
+                    let x = mu + mu * mu * v / (2.0 * lam)
+                        - mu / (2.0 * lam) * (4.0 * mu * lam * v + mu * mu * v * v).sqrt();
+                    if r.next_f64() <= mu / (mu + x) {
+                        x
+                    } else {
+                        mu * mu / x
+                    }
+                }),
+            ),
+            (
+                Distribution::Lomax,
+                vec![0.8, 0.2],
+                Box::new(|r: &mut Rng| {
+                    let (alpha, sigma) = (0.8f64.exp(), 0.2f64.exp());
+                    sigma * ((1.0 - r.next_f64()).powf(-1.0 / alpha) - 1.0)
+                }),
+            ),
+            (
+                Distribution::Gumbel,
+                vec![0.5, -0.3],
+                Box::new(|r: &mut Rng| {
+                    let u = r.next_f64().clamp(1e-300, 1.0 - 1e-16);
+                    0.5 - (-0.3f64).exp() * (-u.ln()).ln()
                 }),
             ),
             (

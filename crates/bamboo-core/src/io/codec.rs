@@ -431,6 +431,9 @@ fn encode_dist(w: &mut Writer, d: &Distribution) {
         Distribution::ZeroInflatedPoisson => (10, 0.0),
         Distribution::Logistic => (11, 0.0),
         Distribution::LogLogistic => (12, 0.0),
+        Distribution::InverseGaussian => (13, 0.0),
+        Distribution::Lomax => (14, 0.0),
+        Distribution::Gumbel => (15, 0.0),
     };
     w.u8(tag);
     w.f64(p);
@@ -453,6 +456,9 @@ fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
         10 => Distribution::ZeroInflatedPoisson,
         11 => Distribution::Logistic,
         12 => Distribution::LogLogistic,
+        13 => Distribution::InverseGaussian,
+        14 => Distribution::Lomax,
+        15 => Distribution::Gumbel,
         _ => return Err(bad("distribution")),
     })
 }

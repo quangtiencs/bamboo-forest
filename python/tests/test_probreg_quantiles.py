@@ -38,6 +38,12 @@ def _frozen(dist: str, params: dict[str, np.ndarray], i: int):
         case "negative_binomial":
             r = 1.0 / p["alpha"]
             return stats.nbinom(r, r / (r + p["mu"]))
+        case "inverse_gaussian":
+            return stats.invgauss(p["mean"] / p["shape"], scale=p["shape"])
+        case "lomax":
+            return stats.lomax(p["shape"], scale=p["scale"])
+        case "gumbel":
+            return stats.gumbel_r(p["loc"], p["scale"])
     raise AssertionError(dist)
 
 
@@ -48,8 +54,10 @@ def _target(dist: str, rng: np.random.Generator, x: np.ndarray) -> np.ndarray:
             return rng.beta(1 + 2 * x[:, 0], 2)
         case "poisson" | "negative_binomial":
             return rng.poisson(2 * base).astype(float)
-        case "normal" | "laplace" | "student_t" | "logistic":
+        case "normal" | "laplace" | "student_t" | "logistic" | "gumbel":
             return base + rng.normal(size=len(x))
+        case "lomax":
+            return base * rng.pareto(3.0, size=len(x))
     return base * rng.gamma(2.0, size=len(x))
 
 
@@ -66,6 +74,9 @@ DISTS = [
     "beta",
     "poisson",
     "negative_binomial",
+    "inverse_gaussian",
+    "lomax",
+    "gumbel",
 ]
 
 

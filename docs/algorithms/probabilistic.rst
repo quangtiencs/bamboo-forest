@@ -77,6 +77,15 @@ Distributions
    * - loglogistic
      - :math:`\mu, \log s` of :math:`\log y`
      - survival with non-monotone hazard, incomes
+   * - inverse_gaussian
+     - :math:`\log\mu, \log\lambda`
+     - severities with variance :math:`\mu^3/\lambda` (insurance GLMs), repair times
+   * - lomax
+     - :math:`\log\alpha, \log\sigma` (Pareto II)
+     - heavy power-law tails: large losses, operational risk
+   * - gumbel
+     - :math:`\mu, \log\beta`
+     - extremes: annual maxima, demand peaks
 
 Fisher information is analytic for all of them except the dispersion of the
 negative binomial (empirical Fisher). For the zero-inflated Poisson it is the exact

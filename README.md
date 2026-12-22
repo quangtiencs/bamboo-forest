@@ -32,7 +32,7 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
   monotone constraints.
 - Quantile (scikit-learn HGB) or greedy log-sum (CatBoost) binning; ordered target statistics for
   high-cardinality categoricals.
-- 13 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles and intervals.
+- 16 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles and intervals.
 - Right-censored targets (survival analysis) for probabilistic regression; interaction constraints (GAM-style
   models); leaf indices (`apply`) for supervised embeddings.
 - Exact SHAP values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
