@@ -72,6 +72,21 @@ fn gather(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
     out
 }
 
+/// Single-output histogram of a u8 column: a 256-bin table indexed by the bin
+/// byte needs no bounds checks in the hot loop.
+fn accumulate_u8_k1(bins: &[u8], rows: &[u32], gh: &[f64], out: &mut [f64]) {
+    let mut table = [[0.0f64; 3]; 256];
+    for (&r, p) in rows.iter().zip(gh.chunks_exact(2)) {
+        let cell = &mut table[usize::from(bins[r as usize])];
+        cell[0] += p[0];
+        cell[1] += p[1];
+        cell[2] += 1.0;
+    }
+    for (dst, src) in out.chunks_exact_mut(3).zip(&table) {
+        dst.copy_from_slice(src);
+    }
+}
+
 fn accumulate<T: Copy + Into<usize>>(
     bins: &[T],
     rows: &[u32],
@@ -107,6 +122,7 @@ fn feature_hist(
 ) -> Vec<f64> {
     let mut out = vec![0.0; bins.n_bins[feature] * (2 * k + 1)];
     match &bins.columns[feature] {
+        BinColumn::U8(v) if k == 1 => accumulate_u8_k1(v, rows, gh, &mut out),
         BinColumn::U8(v) => accumulate(v, rows, gh, k, &mut out),
         BinColumn::U16(v) => accumulate(v, rows, gh, k, &mut out),
     }
