@@ -190,6 +190,14 @@ for new data:
    >>> enc.transform(codes[:3]).shape
    (3, 1)
 
+:class:`~bamboo.FrequencyEncoder` needs no target: each category becomes its
+share of the training rows.
+
+.. doctest::
+
+   >>> bamboo.FrequencyEncoder().fit(codes).transform(codes[:2]).shape
+   (2, 1)
+
 Density estimation, anomalies, embeddings
 -----------------------------------------
 

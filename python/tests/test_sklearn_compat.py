@@ -23,6 +23,7 @@ ESTIMATORS: list[Any] = [
     bamboo.IsolationForest(n_estimators=5),
     bamboo.RandomTreesEmbedding(n_estimators=5),
     bamboo.OrderedTargetEncoder(),
+    bamboo.FrequencyEncoder(),
 ]
 
 

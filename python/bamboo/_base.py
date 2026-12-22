@@ -140,6 +140,8 @@ class BambooEstimator:
     _estimator_type: ClassVar[str | None] = None
     #: Whether ``fit`` needs ``y``.
     _requires_y: ClassVar[bool] = False
+    #: Whether the core model takes a ``seed`` (deterministic models do not).
+    _seeded: ClassVar[bool] = True
     #: ``score`` is not R² / accuracy (scikit-learn's ``poor_score`` tag).
     _poor_score: ClassVar[bool] = False
 
@@ -236,7 +238,8 @@ class BambooEstimator:
             elif k == "interaction_constraints":
                 v = self._interaction_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)
-        out["seed"] = _seed(getattr(self, "random_state", 0))
+        if self._seeded:
+            out["seed"] = _seed(getattr(self, "random_state", 0))
         return out
 
     def _interaction_param(self, value: Any) -> str | None:

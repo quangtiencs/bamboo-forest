@@ -24,6 +24,7 @@ Encoders
 --------
 
 .. autoclass:: OrderedTargetEncoder
+.. autoclass:: FrequencyEncoder
 
 Utilities
 ---------

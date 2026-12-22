@@ -15,7 +15,7 @@ use crate::models::boosting::{BoostConfig, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::DensityConfig;
 use crate::models::embedding::EmbeddingConfig;
-use crate::models::encoder::TargetEncoderConfig;
+use crate::models::encoder::{FrequencyEncoderConfig, TargetEncoderConfig};
 use crate::models::forest::{ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
@@ -409,6 +409,14 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
     })
 }
 
+/// Frequency encoder configuration.
+pub fn frequency_encoder_config(p: &mut Params) -> Result<FrequencyEncoderConfig> {
+    let d = FrequencyEncoderConfig::default();
+    Ok(FrequencyEncoderConfig {
+        normalize: p.bool("normalize", d.normalize)?,
+    })
+}
+
 /// Target encoder configuration.
 pub fn target_encoder_config(p: &mut Params) -> Result<TargetEncoderConfig> {
     let d = TargetEncoderConfig::default();
@@ -439,7 +447,7 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 7] = [
+pub const MODEL_KINDS: [&str; 8] = [
     "forest",
     "boost",
     "isolation",
@@ -447,6 +455,7 @@ pub const MODEL_KINDS: [&str; 7] = [
     "density",
     "probreg",
     "target_encoder",
+    "frequency_encoder",
 ];
 
 /// Every parameter key accepted by a model kind, sorted.
@@ -476,6 +485,9 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "target_encoder" => {
             target_encoder_config(&mut p)?;
+        }
+        "frequency_encoder" => {
+            frequency_encoder_config(&mut p)?;
         }
         _ => {
             return Err(BambooError::InvalidParameter(format!(
@@ -667,7 +679,8 @@ mod tests {
     fn names_cover_all_kinds() {
         for k in MODEL_KINDS {
             let names = param_names(k).unwrap();
-            assert!(names.contains(&"seed"), "{k}");
+            // The frequency encoder is deterministic and takes no seed.
+            assert_eq!(names.contains(&"seed"), k != "frequency_encoder", "{k}");
         }
         assert!(param_names("boost").unwrap().contains(&"growth"));
     }

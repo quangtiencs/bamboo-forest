@@ -108,6 +108,74 @@ impl TargetEncoderModel {
     }
 }
 
+/// Hyper-parameters of [`FrequencyEncoderModel`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrequencyEncoderConfig {
+    /// Relative frequencies (`true`) or raw counts.
+    pub normalize: bool,
+}
+
+impl Default for FrequencyEncoderConfig {
+    fn default() -> Self {
+        Self { normalize: true }
+    }
+}
+
+/// Fitted frequency encoder: per column, the training frequency of every
+/// category; the last entry is the frequency of missing (and unseen) values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrequencyEncoderModel {
+    pub specs: Vec<FeatureSpec>,
+    pub tables: Vec<Vec<f64>>,
+}
+
+impl FrequencyEncoderModel {
+    /// Count the categories of every (categorical) column.
+    pub fn fit(ds: &Dataset<'_>, cfg: &FrequencyEncoderConfig) -> Result<Self> {
+        let n = ds.n_rows();
+        ensure_data!(n > 0, "empty dataset");
+        let mut tables = Vec::with_capacity(ds.n_features());
+        for j in 0..ds.n_features() {
+            let ColumnData::Categorical(view) = ds.column(j) else {
+                return Err(crate::error::BambooError::InvalidData(format!(
+                    "frequency encoding needs categorical columns; feature {j} ('{}') is numerical",
+                    ds.names()[j]
+                )));
+            };
+            let card = view.cardinality as usize;
+            let mut t = vec![0.0; card + 1];
+            for i in 0..n {
+                t[view.get(i).map_or(card, |c| c as usize)] += 1.0;
+            }
+            if cfg.normalize {
+                t.iter_mut().for_each(|v| *v /= n as f64);
+            }
+            tables.push(t);
+        }
+        Ok(Self {
+            specs: ds.specs(),
+            tables,
+        })
+    }
+
+    /// Encode every column; row-major `n x n_features`.
+    pub fn transform(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        let threads = parallel::resolve_threads(n_jobs);
+        let columns = parallel::map_indexed(self.tables.len(), threads, |j| {
+            let t = &self.tables[j];
+            let missing = t.len() - 1;
+            match ds.column(j) {
+                ColumnData::Categorical(view) => (0..ds.n_rows())
+                    .map(|i| t[view.get(i).map_or(missing, |c| (c as usize).min(missing))])
+                    .collect(),
+                ColumnData::Numerical(_) => vec![f64::NAN; ds.n_rows()],
+            }
+        });
+        Ok(row_major(&columns, ds.n_rows()))
+    }
+}
+
 fn row_major(columns: &[Vec<f64>], n: usize) -> Vec<f64> {
     let p = columns.len();
     let mut out = vec![0.0; n * p];

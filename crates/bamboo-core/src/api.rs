@@ -10,7 +10,7 @@ use crate::io::Model;
 use crate::models::boosting::{Booster, EvalSet};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
-use crate::models::encoder::TargetEncoderModel;
+use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
@@ -49,7 +49,13 @@ pub fn fit(
             "'{kind}' does not support censored targets"
         )));
     }
-    if matches!(kind, "embedding" | "density" | "target_encoder") && sample_weight.is_some() {
+    let unweighted = [
+        "embedding",
+        "density",
+        "target_encoder",
+        "frequency_encoder",
+    ];
+    if unweighted.contains(&kind) && sample_weight.is_some() {
         return Err(BambooError::InvalidData(format!(
             "'{kind}' does not support sample weights"
         )));
@@ -114,6 +120,11 @@ pub fn fit(
             p.finish()?;
             Model::TargetEncoder(TargetEncoderModel::fit(data, need_y()?, &cfg)?)
         }
+        "frequency_encoder" => {
+            let cfg = params::frequency_encoder_config(&mut p)?;
+            p.finish()?;
+            Model::FrequencyEncoder(FrequencyEncoderModel::fit(data, &cfg)?)
+        }
         _ => {
             return Err(BambooError::InvalidParameter(format!(
                 "unknown model kind '{kind}'"
@@ -132,6 +143,7 @@ pub fn kind(model: &Model) -> &'static str {
         Model::Embedding(_) => "embedding",
         Model::Density(_) => "density",
         Model::TargetEncoder(_) => "target_encoder",
+        Model::FrequencyEncoder(_) => "frequency_encoder",
         Model::ProbReg(_) => "probreg",
     }
 }
@@ -206,6 +218,7 @@ pub fn predict(
         (Model::Density(m), "density") => (m.density(data, n_jobs)?, 1),
         (Model::Density(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
         (Model::TargetEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
+        (Model::FrequencyEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::TargetEncoder(m), "ordered") => {
             let y =
                 y.ok_or_else(|| BambooError::InvalidData("the 'ordered' view requires y".into()))?;
@@ -287,6 +300,7 @@ pub fn summary_json(model: &Model) -> String {
         Model::Density(m) => (&m.specs, m.trees.len()),
         Model::ProbReg(m) => (&m.specs, m.trees.len()),
         Model::TargetEncoder(m) => (&m.specs, 0),
+        Model::FrequencyEncoder(m) => (&m.specs, 0),
     };
     let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
     fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
@@ -321,7 +335,7 @@ pub fn summary_json(model: &Model) -> String {
         Model::Embedding(m) => {
             fields.push(("n_output_features".into(), m.n_output_features.to_string()));
         }
-        Model::Density(_) => {}
+        Model::Density(_) | Model::FrequencyEncoder(_) => {}
         Model::TargetEncoder(m) => {
             let priors: Vec<f64> = m.encoders.iter().map(|e| e.prior).collect();
             fields.push(("priors".into(), json_list(&priors)));

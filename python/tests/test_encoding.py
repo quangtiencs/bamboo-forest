@@ -72,3 +72,18 @@ def test_numeric_labels_that_are_not_codes():
     enc = bamboo.OrderedTargetEncoder(prior_weight=1e-9).fit(x, y)
     np.testing.assert_allclose(enc.transform(x[:5]).ravel(), [0, 1, 2, 3, 4], atol=1e-6)
     assert enc.transform(np.array([[7.25]]))[0, 0] == pytest.approx(2.0)  # unseen: prior
+
+
+def test_frequency_encoder() -> None:
+    x = np.array([["a"], ["a"], ["a"], ["b"]])
+    enc = bamboo.FrequencyEncoder().fit(x)
+    np.testing.assert_allclose(
+        enc.transform(np.array([["b"], ["a"], ["z"]]))[:, 0], [0.25, 0.75, 0.0]
+    )
+    counts = bamboo.FrequencyEncoder(normalize=False).fit_transform(x)[:, 0]
+    np.testing.assert_array_equal(counts, [3.0, 3.0, 3.0, 1.0])
+    again = bamboo.FrequencyEncoder.from_bytes(enc.to_bytes())
+    assert isinstance(again, bamboo.FrequencyEncoder)
+    np.testing.assert_array_equal(again.transform(x), enc.transform(x))
+    with pytest.raises(ValueError, match="sample weights"):
+        enc._fit_core(enc._prepare_fit(x, None)[0], None, np.ones(4))

@@ -8,7 +8,7 @@ use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
-use crate::models::encoder::TargetEncoderModel;
+use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::{ForestTask, LeafTargets, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
@@ -614,6 +614,27 @@ pub(super) fn decode_target_encoder(r: &mut Reader<'_>) -> Result<TargetEncoderM
         seed,
         encoders,
     })
+}
+
+pub(super) fn encode_frequency_encoder(w: &mut Writer, m: &FrequencyEncoderModel) {
+    encode_specs(w, &m.specs);
+    w.len(m.tables.len());
+    m.tables.iter().for_each(|t| w.f64s(t));
+}
+
+pub(super) fn decode_frequency_encoder(r: &mut Reader<'_>) -> Result<FrequencyEncoderModel> {
+    let specs = decode_specs(r)?;
+    let n = r.len(8)?;
+    let tables = (0..n).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+    let consistent = tables.len() == specs.len()
+        && specs.iter().zip(&tables).all(|(s, t)| match s.kind {
+            FeatureKind::Categorical { cardinality } => t.len() == cardinality as usize + 1,
+            FeatureKind::Numerical => false,
+        });
+    if !consistent {
+        return Err(bad("frequency encoder"));
+    }
+    Ok(FrequencyEncoderModel { specs, tables })
 }
 
 fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<TargetEncoding> {

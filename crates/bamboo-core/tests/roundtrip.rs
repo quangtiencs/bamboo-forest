@@ -180,6 +180,29 @@ fn target_encoder_roundtrips() {
 }
 
 #[test]
+fn frequency_encoder_counts_and_roundtrips() {
+    use bamboo_core::models::encoder::{FrequencyEncoderConfig, FrequencyEncoderModel};
+    let codes: Vec<i32> = vec![0, 0, 0, 1, -1, 2, 2, 0];
+    let mut ds = Dataset::new();
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&codes, 3)),
+    )
+    .unwrap();
+    let m = FrequencyEncoderModel::fit(&ds, &FrequencyEncoderConfig::default()).unwrap();
+    let out = m.transform(&ds, 1).unwrap();
+    assert_eq!(out, vec![0.5, 0.5, 0.5, 0.125, 0.125, 0.25, 0.25, 0.5]);
+    let counts = FrequencyEncoderModel::fit(&ds, &FrequencyEncoderConfig { normalize: false })
+        .unwrap()
+        .transform(&ds, 1)
+        .unwrap();
+    assert_eq!(counts[0], 4.0);
+    let back = Model::from_bytes(&Model::FrequencyEncoder(m.clone()).to_bytes()).unwrap();
+    assert_eq!(back, Model::FrequencyEncoder(m));
+    roundtrip(back);
+}
+
+#[test]
 fn quantile_forest_roundtrips_and_version_4_forests_load() {
     let x: Vec<f64> = (0..400).map(|i| ((i * 37) % 101) as f64 / 7.0).collect();
     let y: Vec<f64> = (0..400).map(|i| x[i] + ((i * 13) % 7) as f64).collect();

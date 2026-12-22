@@ -117,3 +117,87 @@ class OrderedTargetEncoder(BambooEstimator):
         if hasattr(self, "feature_names_in_"):
             return np.asarray(self.feature_names_in_, dtype=object)
         return np.asarray([f"x{i}" for i in range(self.n_features_in_)], dtype=object)
+
+
+@document(
+    "Frequency encoder: replaces each category by its share of the training rows.",
+    extra="""
+    Notes
+    -----
+    Every column is treated as categorical. ``transform`` maps each category to
+    its relative frequency in the training data (or its count with
+    ``normalize=False``); missing and unseen categories get the frequency of
+    missing values in training (0 when there were none). Unlike target
+    statistics the encoding uses no target, so ``fit_transform`` equals
+    ``fit(X).transform(X)``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from bamboo import FrequencyEncoder
+    >>> X = np.array([["a"], ["a"], ["a"], ["b"]])
+    >>> FrequencyEncoder().fit(X).transform(np.array([["a"], ["b"], ["z"]])).ravel().tolist()
+    [0.75, 0.25, 0.0]
+    """,
+)
+class FrequencyEncoder(BambooEstimator):
+    _estimator_type: ClassVar[str | None] = "transformer"
+    _kind: ClassVar[str] = "frequency_encoder"
+    _seeded: ClassVar[bool] = False
+    #: Every column is encoded (read by the schema inference).
+    categorical_features: ClassVar[str] = "all"
+
+    def __init__(self, *, normalize: bool = True) -> None:
+        self.normalize = normalize
+
+    def fit(self, X: Any, y: Any = None) -> FrequencyEncoder:
+        """Count the categories of every column.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame of shape (n_samples, n_features)
+            Categorical columns (labels or integer codes).
+        y : None
+            Ignored.
+
+        Returns
+        -------
+        self
+        """
+        columns, _ = self._prepare_fit(X, None)
+        self._fit_core(columns, None, None)
+        return self
+
+    def transform(self, X: Any) -> np.ndarray:
+        """Encode every column by its training frequencies.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame of shape (n_samples, n_features)
+            Categorical columns.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_features)
+            Encoded values.
+        """
+        return self._predict_view(X, "transform")
+
+    def fit_transform(self, X: Any, y: Any = None) -> np.ndarray:
+        """Fit, then encode ``X``.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame of shape (n_samples, n_features)
+            Categorical columns.
+        y : None
+            Ignored.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_features)
+            Encoded values.
+        """
+        return self.fit(X).transform(X)
+
+    get_feature_names_out = OrderedTargetEncoder.get_feature_names_out

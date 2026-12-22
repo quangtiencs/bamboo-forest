@@ -21,7 +21,7 @@ use crate::error::{BambooError, Result};
 use crate::models::boosting::Booster;
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
-use crate::models::encoder::TargetEncoderModel;
+use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
@@ -45,6 +45,7 @@ pub enum Model {
     Density(DensityModel),
     ProbReg(ProbabilisticRegressor),
     TargetEncoder(TargetEncoderModel),
+    FrequencyEncoder(FrequencyEncoderModel),
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -101,6 +102,10 @@ impl Model {
                 w.u8(7);
                 codec::encode_target_encoder(&mut w, m);
             }
+            Self::FrequencyEncoder(m) => {
+                w.u8(8);
+                codec::encode_frequency_encoder(&mut w, m);
+            }
         }
         w.str(metadata);
         let sum = fnv1a(&w.buf);
@@ -135,6 +140,7 @@ impl Model {
             5 => Self::Density(codec::decode_density(&mut r, version)?),
             6 => Self::ProbReg(codec::decode_probreg(&mut r)?),
             7 => Self::TargetEncoder(codec::decode_target_encoder(&mut r)?),
+            8 => Self::FrequencyEncoder(codec::decode_frequency_encoder(&mut r)?),
             k => return Err(BambooError::Format(format!("unknown model kind {k}"))),
         };
         let metadata = r.str()?;

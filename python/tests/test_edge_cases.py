@@ -44,8 +44,9 @@ ESTIMATORS: dict[str, Callable[[], Any]] = {
     "density_tree": lambda: bamboo.DensityTree(),
     "density_forest": lambda: bamboo.DensityForest(n_estimators=5),
     "target_encoder": lambda: bamboo.OrderedTargetEncoder(),
+    "frequency_encoder": lambda: bamboo.FrequencyEncoder(),
 }
-_UNSUPERVISED = {"isolation", "embedding", "density_tree", "density_forest"}
+_UNSUPERVISED = {"isolation", "embedding", "density_tree", "density_forest", "frequency_encoder"}
 
 
 @pytest.mark.parametrize("case", CASES)

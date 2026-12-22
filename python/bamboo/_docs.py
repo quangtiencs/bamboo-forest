@@ -101,6 +101,7 @@ PARAMS: dict[str, tuple[str, str]] = {
         "polars ``Categorical``/``Enum`` columns. Integer columns listed here are used "
         "as category codes (negative = missing).",
     ),
+    "normalize": ("bool", "Relative frequencies (``True``) or raw counts."),
     "prior_weight": (
         "float",
         "Weight of the prior (the target mean) in each category's smoothed average.",
