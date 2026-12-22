@@ -56,6 +56,86 @@ pub(crate) fn shap_values(
     out
 }
 
+/// Signature shared by [`shap_values`] and [`shap_interactions`].
+pub(crate) type ShapFn =
+    fn(&[TreeModel], &Dataset<'_>, usize, &[f64], f64, usize, Option<&[usize]>, i32) -> Vec<f64>;
+
+/// SHAP values, or SHAP interaction values when `interactions`.
+pub(crate) fn shap_fn(interactions: bool) -> ShapFn {
+    if interactions {
+        shap_interactions
+    } else {
+        shap_values
+    }
+}
+
+/// SHAP interaction values, row-major `n x (n_columns + 1) x (n_columns + 1) x k`.
+/// Off-diagonal entries split each pairwise interaction in two halves (`Φ_ij =
+/// Φ_ji`), the diagonal holds the main effects `φ_i - Σ_j Φ_ij`, and the
+/// bottom-right entry the expected value: every row sums to the raw output.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shap_interactions(
+    trees: &[TreeModel],
+    ds: &Dataset<'_>,
+    k: usize,
+    init: &[f64],
+    scale: f64,
+    n_columns: usize,
+    feature_map: Option<&[usize]>,
+    n_jobs: i32,
+) -> Vec<f64> {
+    use crate::tree::shap::{ShapScratch, TreeExplainer};
+    let explainers: Vec<TreeExplainer<'_>> = trees.iter().map(TreeExplainer::new).collect();
+    let mut bias = init.to_vec();
+    for e in &explainers {
+        for (b, v) in bias.iter_mut().zip(e.expected_value()) {
+            *b += scale * v;
+        }
+    }
+    let m = n_columns + 1;
+    let width = m * m * k;
+    let mut out = vec![0.0; ds.n_rows() * width];
+    let threads = parallel::resolve_threads(n_jobs);
+    const CHUNK: usize = 16;
+    parallel::for_each_chunk_mut(&mut out, CHUNK * width, threads, |ci, chunk| {
+        let mut scratch = ShapScratch::default();
+        let mut phi = vec![0.0; n_columns * k];
+        let mut tmp = vec![0.0; n_columns * k];
+        let mut inter = vec![0.0; n_columns * n_columns * k];
+        for (r, row_out) in chunk.chunks_mut(width).enumerate() {
+            let row = ci * CHUNK + r;
+            phi.iter_mut().for_each(|v| *v = 0.0);
+            inter.iter_mut().for_each(|v| *v = 0.0);
+            for e in &explainers {
+                e.explain(ds, row, feature_map, scale, &mut phi, &mut scratch);
+                e.explain_interactions(
+                    ds,
+                    row,
+                    feature_map,
+                    scale,
+                    n_columns,
+                    &mut inter,
+                    &mut tmp,
+                    &mut scratch,
+                );
+            }
+            for i in 0..n_columns {
+                for o in 0..k {
+                    let mut off = 0.0;
+                    for j in (0..n_columns).filter(|&j| j != i) {
+                        let v = inter[(i * n_columns + j) * k + o];
+                        row_out[(i * m + j) * k + o] = v;
+                        off += v;
+                    }
+                    row_out[(i * m + i) * k + o] = phi[i * k + o] - off;
+                }
+            }
+            row_out[(n_columns * m + n_columns) * k..].copy_from_slice(&bias);
+        }
+    });
+    out
+}
+
 /// `out[i*k..] = init + Σ_trees leaf(i)` for every row of `ds`, parallel over rows.
 pub(crate) fn sum_trees(
     trees: &[TreeModel],

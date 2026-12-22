@@ -178,3 +178,17 @@ value reproduce the raw output to rounding.
 * The core test compares every attribution with a brute-force enumeration of
   all coalitions.
 
+``shap_interaction_values`` gives the SHAP interaction values of Lundberg et
+al. (Sec. 4.2). For every feature :math:`j` a tree splits on, TreeSHAP is run
+twice. In the first run :math:`j` is always present: only the row's branch is
+followed at :math:`j`'s splits. In the second it is always absent: the
+branches are cover-weighted. Then
+:math:`\Phi_{ij} = (\phi_i^{j\,\mathrm{on}} - \phi_i^{j\,\mathrm{off}})/2`
+for :math:`i \ne j`, which is half the Shapley interaction index, so the
+matrix is symmetric. The diagonal holds the main effects
+:math:`\phi_i - \sum_{j \ne i} \Phi_{ij}`, and each row sums to the SHAP
+value. A tree costs :math:`2|F_t| + 1` TreeSHAP passes, with :math:`F_t` its
+split features. Target-statistics columns are conditioned together with their
+source feature. The core test compares the values with an enumeration of the
+Shapley interaction index.
+

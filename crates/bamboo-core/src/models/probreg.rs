@@ -408,8 +408,18 @@ impl ProbabilisticRegressor {
     /// SHAP values of the raw parameters ([`Self::predict_raw`]),
     /// `n x (n_features + 1) x n_params` (last column: expected raw parameters).
     pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, false)
+    }
+
+    /// SHAP interaction values, `n x (n_features + 1) x (n_features + 1) x k`
+    /// (see `models::shap_interactions`).
+    pub fn shap_interaction_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, true)
+    }
+
+    fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
-        Ok(super::shap_values(
+        Ok(super::shap_fn(interactions)(
             &self.trees,
             ds,
             self.distribution.n_params(),

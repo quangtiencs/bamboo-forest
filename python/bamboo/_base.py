@@ -561,6 +561,34 @@ class ShapMixin:
         values = values.reshape(values.shape[0], n_columns, k)
         return values[:, :, 0] if k == 1 else values
 
+    def shap_interaction_values(self, X: Any) -> np.ndarray:
+        """Exact SHAP interaction values (path-dependent TreeSHAP, Lundberg 2018).
+
+        Entry ``[i, j]`` (``i != j``) is half the Shapley interaction index of
+        features ``i`` and ``j`` (the matrix is symmetric), the diagonal holds
+        main effects, and the last row / column the expected value (at
+        ``[-1, -1]``). Row ``i`` sums to ``shap_values(X)[:, i]`` and the whole
+        matrix to the raw output. Costs about ``2 x (features per tree)`` times
+        ``shap_values``.
+
+        Parameters
+        ----------
+        X : array-like or dataframe of shape (n_samples, n_features)
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_features + 1, n_features + 1[, n_outputs])
+            Interaction values; the last axis is present when the raw output has
+            several values.
+        """
+        est: Any = self
+        values = est._predict_view(X, "shap_interactions")
+        m = len(est._schema.features) + 1
+        k = values.shape[1] // (m * m)
+        values = values.reshape(values.shape[0], m, m, k)
+        return values[..., 0] if k == 1 else values
+
 
 class QuantileMixin:
     """Conditional quantiles and prediction intervals (``quantile`` core view)."""

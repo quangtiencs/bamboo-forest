@@ -84,3 +84,56 @@ def test_probabilistic_regressor_shap_explains_raw_parameters(data):
 def test_models_without_shap_values():
     assert not hasattr(bamboo.IsolationForest(), "shap_values")
     assert not hasattr(bamboo.DensityForest(), "shap_values")
+
+
+@pytest.mark.parametrize(
+    "est",
+    [
+        bamboo.BoostRegressor(n_estimators=30),
+        bamboo.RandomForestRegressor(n_estimators=5, max_depth=6),
+        bamboo.BoostClassifier(n_estimators=10),
+        bamboo.ProbabilisticRegressor(n_estimators=10),
+    ],
+    ids=repr,
+)
+def test_interaction_values_add_up(est):
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(300, 3))
+    y = x[:, 0] * x[:, 1] + x[:, 2]
+    if isinstance(est, bamboo.BoostClassifier):
+        y = (y > 0).astype(int)
+    est.fit(x, y)
+    inter = est.shap_interaction_values(x[:20])
+    shap = est.shap_values(x[:20])
+    if inter.ndim == 3:
+        assert inter.shape == (20, 4, 4)
+        np.testing.assert_allclose(inter[:, :3, :3].sum(axis=2), shap[:, :3], atol=1e-9)
+        np.testing.assert_allclose(inter, inter.transpose(0, 2, 1), atol=1e-9)
+        np.testing.assert_allclose(inter[:, 3, 3], shap[:, 3], atol=1e-9)
+    else:
+        assert inter.shape == (20, 4, 4, 2)
+        np.testing.assert_allclose(inter[:, :3, :3].sum(axis=2), shap[:, :3], atol=1e-9)
+
+
+def test_interactions_find_the_product_term():
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=(2000, 3))
+    y = x[:, 0] * x[:, 1] + x[:, 2]
+    m = bamboo.BoostRegressor(n_estimators=200).fit(x, y)
+    strength = np.abs(m.shap_interaction_values(x[:200])).mean(axis=0)
+    assert strength[0, 1] > 5 * max(strength[0, 2], strength[1, 2])
+
+
+def test_interactions_with_target_statistics_columns():
+    pd = pytest.importorskip("pandas")
+    rng = np.random.default_rng(2)
+    codes = rng.integers(0, 40, size=1500)  # target statistics, one column per class
+    x = rng.normal(size=1500)
+    y = (codes % 3 + (x > 0)) % 3
+    df = pd.DataFrame({"c": pd.Categorical(codes), "x": x})
+    clf = bamboo.BoostClassifier(n_estimators=20).fit(df, y)
+    inter = clf.shap_interaction_values(df[:30])
+    shap = clf.shap_values(df[:30])
+    assert inter.shape == (30, 3, 3, 3)
+    np.testing.assert_allclose(inter[:, :2, :2].sum(axis=2), shap[:, :2], atol=1e-9)
+    np.testing.assert_allclose(inter, inter.transpose(0, 2, 1, 3), atol=1e-9)

@@ -18,8 +18,8 @@ Implemented
   prediction intervals); isolation forest
   (standard and extended);
   random trees embedding; density estimation trees and forests.
-* Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
-  regression; monotone and interaction constraints for every growth policy; quantile
+* Exact SHAP values and SHAP interaction values (TreeSHAP) for forests, boosters
+  and probabilistic regression; monotone and interaction constraints for every growth policy; quantile
   regression forests; right-censored
   targets (survival) in probabilistic regression; density forests with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
@@ -44,8 +44,7 @@ Trees / boosting
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
-   boosting, so the default stays 0.08); SHAP interaction values and
-   interventional SHAP; faster oblivious levels
+   boosting, so the default stays 0.08); interventional SHAP; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
    Zero-inflated NB, hurdle models, Tweedie, left / interval censoring, mixtures,

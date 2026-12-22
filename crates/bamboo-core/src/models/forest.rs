@@ -399,10 +399,20 @@ impl RandomForest {
     /// SHAP values of [`Self::predict`], `n x (n_features + 1) x n_outputs`
     /// (last column: expected value).
     pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, false)
+    }
+
+    /// SHAP interaction values, `n x (n_features + 1) x (n_features + 1) x k`
+    /// (see `models::shap_interactions`).
+    pub fn shap_interaction_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, true)
+    }
+
+    fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let k = self.n_outputs();
         let scale = 1.0 / self.trees.len() as f64;
-        Ok(super::shap_values(
+        Ok(super::shap_fn(interactions)(
             &self.trees,
             ds,
             k,

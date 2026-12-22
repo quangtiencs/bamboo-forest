@@ -141,7 +141,8 @@ pub fn kind(model: &Model) -> &'static str {
 /// column per tree); density — `density`, `log_density`; probreg — `predict`
 /// (mean), `params`, `raw`, `variance`, `leaves`, `shap`. `leaves` is the leaf
 /// index of each row in each tree (`n x n_trees`). `shap` is row-major
-/// `n x (n_features + 1) x k` SHAP values of the raw output (forest: prediction;
+/// `n x (n_features + 1) x k` SHAP values of the raw output (`shap_interactions`:
+/// `n x (n_features + 1) x (n_features + 1) x k` interaction values) (forest: prediction;
 /// boost: raw score; probreg: raw parameters), the last column holding the
 /// expected value. `n_iter` limits boosting iterations. `y` is required by the
 /// probreg `nll` and `cdf` views (outcomes) and `quantile` view (one level in
@@ -168,6 +169,18 @@ pub fn predict(
         (Model::ProbReg(m), "shap") => (
             m.shap_values(data, n_jobs)?,
             (m.specs.len() + 1) * m.distribution.n_params(),
+        ),
+        (Model::Forest(m), "shap_interactions") => (
+            m.shap_interaction_values(data, n_jobs)?,
+            (m.specs.len() + 1).pow(2) * m.n_outputs(),
+        ),
+        (Model::Boost(m), "shap_interactions") => (
+            m.shap_interaction_values(data, n_jobs)?,
+            (m.specs.len() + 1).pow(2) * m.n_outputs(),
+        ),
+        (Model::ProbReg(m), "shap_interactions") => (
+            m.shap_interaction_values(data, n_jobs)?,
+            (m.specs.len() + 1).pow(2) * m.distribution.n_params(),
         ),
         (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::Forest(m), "quantile") => {

@@ -184,9 +184,18 @@ struct Walk<'a, 'd> {
     /// Model feature -> output column (lets derived columns add to their source).
     feature_map: Option<&'a [usize]>,
     scale: f64,
+    /// Interaction conditioning (Lundberg et al. 2018, Sec. 4.2): `1` keeps the
+    /// column `cond_col` always present, `-1` always absent, `0` none.
+    condition: i8,
+    cond_col: usize,
 }
 
 impl Walk<'_, '_> {
+    #[inline]
+    fn col(&self, feature: usize) -> usize {
+        self.feature_map.map_or(feature, |m| m[feature])
+    }
+
     /// `path` holds the parent's path in `path[..=depth]`; this call works in the
     /// region after it, so the parent's copy is never modified.
     #[allow(clippy::too_many_arguments)]
@@ -199,25 +208,31 @@ impl Walk<'_, '_> {
         zero: f64,
         one: f64,
         feature: usize,
+        cond_fraction: f64,
     ) {
         // A branch that no coalition reaches (no training samples and not on the
         // row's path) has weight zero everywhere, and would divide 0 by 0 when
         // unwound: skip it.
-        if zero == 0.0 && one == 0.0 {
+        if (zero == 0.0 && one == 0.0) || cond_fraction == 0.0 {
             return;
         }
         let (parent, own) = path.split_at_mut(depth + 1);
         own[..=depth].copy_from_slice(parent);
         let path = own;
-        extend(path, depth, zero, one, feature);
+        // A conditioned feature never joins the path (callers compensate depth).
+        let conditioned =
+            self.condition != 0 && feature != usize::MAX && self.col(feature) == self.cond_col;
+        if !conditioned {
+            extend(path, depth, zero, one, feature);
+        }
         let node = &self.nodes[i];
         let Some(split) = node.split else {
             let values = self.tree.leaf_value(node.leaf);
             for p in 1..=depth {
                 let w = unwound_sum(path, depth, p);
                 let el = path[p];
-                let col = self.feature_map.map_or(el.feature, |m| m[el.feature]);
-                let c = w * (el.one_fraction - el.zero_fraction) * self.scale;
+                let col = self.col(el.feature);
+                let c = w * (el.one_fraction - el.zero_fraction) * self.scale * cond_fraction;
                 for (j, v) in values.iter().enumerate().take(self.k) {
                     phi[col * self.k + j] += c * v;
                 }
@@ -235,30 +250,43 @@ impl Walk<'_, '_> {
         let (hot_zero, cold_zero) = if goes_left { (fl, fr) } else { (fr, fl) };
         let mut incoming_zero = 1.0;
         let mut incoming_one = 1.0;
-        let mut depth = depth;
+        // `depth + 1` is the children's depth; a conditioned split adds no element.
+        let mut next = depth + 1;
         if let Some(p) = (1..=depth).find(|&p| path[p].feature == f) {
             incoming_zero = path[p].zero_fraction;
             incoming_one = path[p].one_fraction;
             unwind(path, depth, p);
-            depth -= 1;
+            next -= 1;
+        }
+        let (mut hot_cond, mut cold_cond) = (cond_fraction, cond_fraction);
+        if self.condition != 0 && self.col(f) == self.cond_col {
+            if self.condition > 0 {
+                cold_cond = 0.0;
+            } else {
+                hot_cond *= hot_zero;
+                cold_cond *= cold_zero;
+            }
+            next -= 1;
         }
         self.recurse(
             hot,
             phi,
             path,
-            depth + 1,
+            next,
             hot_zero * incoming_zero,
             incoming_one,
             f,
+            hot_cond,
         );
         self.recurse(
             cold,
             phi,
             path,
-            depth + 1,
+            next,
             cold_zero * incoming_zero,
             0.0,
             f,
+            cold_cond,
         );
     }
 }
@@ -330,9 +358,73 @@ impl<'a> TreeExplainer<'a> {
             k: self.tree.n_outputs(),
             feature_map,
             scale,
+            condition: 0,
+            cond_col: usize::MAX,
         };
         // The root is extended with a placeholder feature that never gets credit.
-        walk.recurse(0, phi, &mut scratch.0, 0, 1.0, 1.0, usize::MAX);
+        walk.recurse(0, phi, &mut scratch.0, 0, 1.0, 1.0, usize::MAX, 1.0);
+    }
+
+    /// Output columns split on by this tree (after `feature_map`), sorted.
+    pub fn columns(&self, feature_map: Option<&[usize]>) -> Vec<usize> {
+        let mut cols: Vec<usize> = self
+            .nodes
+            .iter()
+            .filter_map(|n| n.split)
+            .map(|s| feature_map.map_or(s.feature as usize, |m| m[s.feature as usize]))
+            .collect();
+        cols.sort_unstable();
+        cols.dedup();
+        cols
+    }
+
+    /// Add `scale x` the off-diagonal SHAP interaction values of row `row` to
+    /// `inter`, laid out `inter[(i * n_columns + j) * k + output]`:
+    /// `Φ_ij = (φ_i | j present - φ_i | j absent) / 2` for every column `j` the
+    /// tree splits on (other columns interact with nothing). `phi` is scratch of
+    /// `n_columns * k` values.
+    #[allow(clippy::too_many_arguments)]
+    pub fn explain_interactions(
+        &self,
+        ds: &Dataset<'_>,
+        row: usize,
+        feature_map: Option<&[usize]>,
+        scale: f64,
+        n_columns: usize,
+        inter: &mut [f64],
+        phi: &mut [f64],
+        scratch: &mut ShapScratch,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let need = (self.depth + 2) * (self.depth + 3) / 2;
+        if scratch.0.len() < need {
+            scratch.0.resize(need, PathElement::default());
+        }
+        let k = self.tree.n_outputs();
+        for j in self.columns(feature_map) {
+            for condition in [1i8, -1] {
+                phi.iter_mut().for_each(|v| *v = 0.0);
+                let walk = Walk {
+                    nodes: &self.nodes,
+                    tree: self.tree,
+                    ds,
+                    row,
+                    k,
+                    feature_map,
+                    scale: 0.5 * scale * f64::from(condition),
+                    condition,
+                    cond_col: j,
+                };
+                walk.recurse(0, phi, &mut scratch.0, 0, 1.0, 1.0, usize::MAX, 1.0);
+                for i in (0..n_columns).filter(|&i| i != j) {
+                    for o in 0..k {
+                        inter[(i * n_columns + j) * k + o] += phi[i * k + o];
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -392,6 +484,84 @@ mod tests {
             }
         }
         phi
+    }
+
+    /// Shapley interaction values (halved off the diagonal) by enumeration.
+    fn brute_force_interactions(
+        tree: &TreeModel,
+        ds: &Dataset<'_>,
+        row: usize,
+        p: usize,
+    ) -> Vec<f64> {
+        let nodes = nodes_of(tree);
+        let fact = |n: usize| (1..=n).product::<usize>() as f64;
+        let v = |s: u32| conditional(&nodes, tree, ds, row, s, 0);
+        let mut out = vec![0.0; p * p];
+        for i in 0..p {
+            for j in (0..p).filter(|&j| j != i) {
+                let mut total = 0.0;
+                for s in 0u32..(1 << p) {
+                    if s & (1 << i) != 0 || s & (1 << j) != 0 {
+                        continue;
+                    }
+                    let size = s.count_ones() as usize;
+                    let w = fact(size) * fact(p - size - 2) / (2.0 * fact(p - 1));
+                    let (a, b) = (1u32 << i, 1u32 << j);
+                    total += w * (v(s | a | b) - v(s | a) - v(s | b) + v(s));
+                }
+                out[i * p + j] = total;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn interactions_match_brute_force_and_add_up() {
+        let (n, p) = (400, 4);
+        let (x, y) = data(n, p);
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        for growth in [GrowthPolicy::DepthWise, GrowthPolicy::Oblivious] {
+            let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+            cfg.n_iter = 5;
+            cfg.tree.growth = growth;
+            cfg.tree.max_depth = Some(4);
+            let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            for row in [0usize, 3, 17, 101] {
+                let tree = &m.trees[2];
+                let e = TreeExplainer::new(tree);
+                let mut inter = vec![0.0; p * p];
+                let mut tmp = vec![0.0; p];
+                let mut scratch = ShapScratch::default();
+                e.explain_interactions(&ds, row, None, 1.0, p, &mut inter, &mut tmp, &mut scratch);
+                let bf = brute_force_interactions(tree, &ds, row, p);
+                for (a, b) in inter.iter().zip(&bf) {
+                    assert!(
+                        (a - b).abs() < 1e-10,
+                        "{growth:?} row {row}: {inter:?} vs {bf:?}"
+                    );
+                }
+            }
+            // Rows of the interaction matrix sum to the SHAP values; all entries to
+            // the raw prediction; the matrix is symmetric.
+            let inter =
+                crate::models::shap_interactions(&m.trees, &ds, 1, &m.base_score, 1.0, p, None, 2);
+            let shap = m.shap_values(&ds, 2).unwrap();
+            let raw = m.predict_raw(&ds, None, 1).unwrap();
+            let w = (p + 1) * (p + 1);
+            for r in 0..n {
+                let mat = &inter[r * w..(r + 1) * w];
+                for i in 0..p {
+                    let row_sum: f64 = mat[i * (p + 1)..i * (p + 1) + p].iter().sum();
+                    assert!((row_sum - shap[r * (p + 1) + i]).abs() < 1e-9);
+                    for j in 0..p {
+                        let (a, b) = (mat[i * (p + 1) + j], mat[j * (p + 1) + i]);
+                        assert!((a - b).abs() < 1e-9, "not symmetric");
+                    }
+                }
+                let total: f64 = mat.iter().sum();
+                assert!((total - raw[r]).abs() < 1e-9, "{total} vs {}", raw[r]);
+            }
+        }
     }
 
     fn data(n: usize, p: usize) -> (Vec<f64>, Vec<f64>) {

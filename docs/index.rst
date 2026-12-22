@@ -14,6 +14,7 @@ Bamboo Density Estimation                  :class:`~bamboo.DensityTree`, :class:
 Bamboo Probabilistic Regression            :class:`~bamboo.ProbabilisticRegressor`
 Bamboo Isolation Forest                    :class:`~bamboo.IsolationForest`
 Bamboo Random Embeddings                   :class:`~bamboo.RandomTreesEmbedding`
+Categorical encoding                       :class:`~bamboo.OrderedTargetEncoder`
 ========================================  ===========================================
 
 .. toctree::

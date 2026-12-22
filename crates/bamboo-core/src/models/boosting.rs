@@ -384,6 +384,16 @@ impl Booster {
     /// `n x (n_features + 1) x n_outputs` (last column: expected raw score).
     /// Target-statistics columns credit their source categorical feature.
     pub fn shap_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, false)
+    }
+
+    /// SHAP interaction values, `n x (n_features + 1) x (n_features + 1) x k`
+    /// (see `models::shap_interactions`).
+    pub fn shap_interaction_values(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        self.shap(ds, n_jobs, true)
+    }
+
+    fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let cols;
         let encoded;
@@ -397,7 +407,7 @@ impl Booster {
             map = self.cat_encoding.source_features(self.specs.len());
             (&encoded, Some(&map))
         };
-        Ok(super::shap_values(
+        Ok(super::shap_fn(interactions)(
             &self.trees,
             data,
             self.n_outputs(),
