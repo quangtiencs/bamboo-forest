@@ -1,0 +1,87 @@
+from typing import Any
+
+import numpy as np
+import pytest
+from sklearn.datasets import load_breast_cancer, make_classification, make_friedman1
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+from sklearn.model_selection import train_test_split
+
+from bamboo import BoostClassifier, BoostRegressor
+
+
+def test_regression_competitive_with_hgb():
+    X, y = make_friedman1(n_samples=3000, noise=1.0, random_state=0)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, random_state=0)
+    ours = BoostRegressor().fit(Xtr, ytr).score(Xte, yte)
+    ref = HistGradientBoostingRegressor(random_state=0).fit(Xtr, ytr).score(Xte, yte)
+    assert ours >= ref - 0.02, (ours, ref)
+
+
+def test_binary_classification_competitive():
+    X, y = load_breast_cancer(return_X_y=True)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, random_state=0, stratify=y)
+    ours = BoostClassifier().fit(Xtr, ytr).score(Xte, yte)
+    ref = HistGradientBoostingClassifier(random_state=0).fit(Xtr, ytr).score(Xte, yte)
+    assert ours >= ref - 0.03, (ours, ref)
+
+
+def test_multiclass_and_decision_function():
+    X, y = make_classification(n_samples=900, n_classes=3, n_informative=6, random_state=0)
+    clf = BoostClassifier(n_estimators=100).fit(X, y)
+    assert clf.predict_proba(X).shape == (900, 3)
+    assert clf.decision_function(X).shape == (900, 3)
+    assert clf.score(X, y) > 0.9
+
+
+@pytest.mark.parametrize("growth", ["oblivious", "depthwise", "leafwise"])
+def test_early_stopping(growth):
+    X, y = make_friedman1(n_samples=1500, noise=1.0, random_state=1)
+    Xtr, Xva, ytr, yva = train_test_split(X, y, random_state=1)
+    kw: dict[str, Any] = {"max_leaf_nodes": 31} if growth == "leafwise" else {}
+    reg = BoostRegressor(
+        n_estimators=3000, learning_rate=0.3, early_stopping_rounds=30, growth=growth, **kw
+    ).fit(Xtr, ytr, eval_set=(Xva, yva))
+    assert reg.best_iteration_ is not None
+    assert reg.n_trees_ == reg.best_iteration_ + 1 < 3000
+    assert len(reg.evals_result_) >= reg.n_trees_
+
+
+def test_validation_fraction():
+    X, y = make_friedman1(n_samples=800, random_state=2)
+    reg = BoostRegressor(
+        n_estimators=2000, learning_rate=0.3, early_stopping_rounds=20, validation_fraction=0.2
+    )
+    reg.fit(X, y)
+    assert reg.n_trees_ < 2000
+    with pytest.raises(ValueError, match="early_stopping_rounds"):
+        BoostRegressor(early_stopping_rounds=5).fit(X, y)
+
+
+@pytest.mark.parametrize(
+    "loss", ["absolute_error", "huber", "quantile", "poisson", "gamma", "tweedie"]
+)
+def test_regression_losses(loss, rng):
+    X = rng.uniform(size=(1000, 3))
+    mu = np.exp(1 + X[:, 0])
+    y = rng.poisson(mu).astype(float) + (0.5 if loss == "gamma" else 0.0)
+    reg = BoostRegressor(loss=loss, n_estimators=100).fit(X, y)
+    pred = reg.predict(X)
+    assert np.all(np.isfinite(pred))
+    assert np.corrcoef(pred, mu)[0, 1] > 0.8
+
+
+def test_quantile_loss_coverage(rng):
+    X = rng.uniform(size=(3000, 1))
+    y = X[:, 0] + rng.normal(size=3000)
+    q90 = BoostRegressor(loss="quantile", alpha=0.9, n_estimators=200).fit(X, y)
+    coverage = np.mean(y <= q90.predict(X))
+    assert 0.85 < coverage < 0.95
+
+
+def test_sample_weight_changes_model(rng):
+    X = rng.normal(size=(400, 2))
+    y = X[:, 0] + rng.normal(scale=0.1, size=400)
+    w = np.where(X[:, 0] > 0, 10.0, 0.1)
+    a = BoostRegressor(n_estimators=20).fit(X, y).predict(X)
+    b = BoostRegressor(n_estimators=20).fit(X, y, sample_weight=w).predict(X)
+    assert not np.allclose(a, b)

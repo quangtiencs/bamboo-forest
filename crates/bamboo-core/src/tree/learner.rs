@@ -364,7 +364,7 @@ fn grow_standard(
 }
 
 /// Gain contributed by one segment for a left entry (0 when constraints fail).
-fn segment_gain(left: &[f64], total: &[f64], k: usize, cfg: &TreeConfig) -> f64 {
+fn segment_gain(left: &[f64], total: &[f64], parent_score: f64, k: usize, cfg: &TreeConfig) -> f64 {
     let n = total[2 * k];
     if n == 0.0 {
         return 0.0;
@@ -374,7 +374,7 @@ fn segment_gain(left: &[f64], total: &[f64], k: usize, cfg: &TreeConfig) -> f64 
     if nl < cfg.min_samples_leaf as f64 || nr < cfg.min_samples_leaf as f64 {
         return 0.0;
     }
-    let mut gain = score(left, k, cfg.l1, cfg.l2) - score(total, k, cfg.l1, cfg.l2);
+    let mut gain = score(left, k, cfg.l1, cfg.l2) - parent_score;
     for j in 0..k {
         let h = total[k + j] - left[k + j] + cfg.l2;
         if h > 0.0 {
@@ -411,6 +411,10 @@ fn grow_oblivious(
 
     for _level in 0..depth {
         let features = candidate_features(n_features, cfg, rng);
+        let parent_scores: Vec<f64> = seg_totals
+            .iter()
+            .map(|t| score(t, k, cfg.l1, cfg.l2))
+            .collect();
         let mut best: Option<Candidate> = None;
         for &f in &features {
             let nb = bins.n_bins[f];
@@ -427,6 +431,60 @@ fn grow_oblivious(
                 continue;
             }
             let has_missing = agg[m * s + 2 * k] > 0.0;
+            if !bins.is_categorical[f] && cfg.splitter == super::config::Splitter::Best {
+                // Within a segment the gain is constant between its non-empty bins:
+                // accumulate per-segment gains into a difference array over
+                // thresholds, so the cost is O(segments x bins) cheap checks plus
+                // one gain evaluation per non-empty (segment, bin).
+                let last = present[present.len() - 1];
+                let directions: &[bool] = if has_missing { &[false, true] } else { &[true] };
+                let mut left = vec![0.0; s];
+                for &default_left in directions {
+                    let mut diff = vec![0.0; m + 1];
+                    for (si, (h, t)) in hists.iter().zip(&seg_totals).enumerate() {
+                        if t[2 * k] == 0.0 {
+                            continue;
+                        }
+                        let hf = h.feature(f).expect("full histograms");
+                        left.iter_mut().for_each(|x| *x = 0.0);
+                        if default_left && has_missing {
+                            left.copy_from_slice(&hf[m * s..(m + 1) * s]);
+                        }
+                        let mut start = 0usize;
+                        let mut cur = segment_gain(&left, t, parent_scores[si], k, cfg);
+                        for b in 0..m {
+                            if hf[b * s + 2 * k] == 0.0 {
+                                continue;
+                            }
+                            diff[start] += cur;
+                            diff[b] -= cur;
+                            for i in 0..s {
+                                left[i] += hf[b * s + i];
+                            }
+                            start = b;
+                            cur = segment_gain(&left, t, parent_scores[si], k, cfg);
+                        }
+                        diff[start] += cur;
+                        diff[m] -= cur;
+                    }
+                    let mut acc = 0.0;
+                    for b in 0..last {
+                        acc += diff[b];
+                        if agg[b * s + 2 * k] == 0.0 {
+                            continue;
+                        }
+                        if acc > cfg.min_gain && best.as_ref().is_none_or(|c| acc > c.gain) {
+                            best = Some(Candidate {
+                                feature: f,
+                                kind: CandidateKind::Numerical { bin: b },
+                                default_left,
+                                gain: acc,
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
             let mut kinds: Vec<CandidateKind> = Vec::new();
             if bins.is_categorical[f] {
                 let mut order = present.clone();
@@ -507,7 +565,7 @@ fn grow_oblivious(
                                 }
                             }
                         }
-                        gain += segment_gain(&left, t, k, cfg);
+                        gain += segment_gain(&left, t, parent_scores[si], k, cfg);
                     }
                     if gain > cfg.min_gain && best.as_ref().is_none_or(|c| gain > c.gain) {
                         best = Some(Candidate { gain, ..cand });

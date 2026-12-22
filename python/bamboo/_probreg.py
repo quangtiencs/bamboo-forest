@@ -1,0 +1,204 @@
+"""Bamboo Probabilistic Regression."""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+import numpy as np
+
+from bamboo._base import BambooEstimator, _seed
+from bamboo._data import to_core_columns
+from bamboo._docs import document
+
+
+@document(
+    "Probabilistic regression by natural gradient boosting (NGBoost, Duan et al. 2020).",
+    overrides={"max_depth": ("int or None", "Depth of the base trees.")},
+    extra="""
+    Notes
+    -----
+    The model predicts a full conditional distribution ``y | x ~ D(θ(x))``. Choose
+    the distribution from the data: ``poisson`` / ``negative_binomial`` for claim
+    counts, ``gamma`` / ``lognormal`` for severities and prices, ``weibull`` for
+    durations, ``beta`` for rates, ``student_t`` / ``laplace`` for heavy tails.
+    Each iteration fits one multi-output tree to the natural gradients of all
+    parameters, followed by a line search.
+    """,
+)
+class ProbabilisticRegressor(BambooEstimator):
+    _kind: ClassVar[str] = "probreg"
+    _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
+    _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {"validation_fraction"}
+
+    def __init__(
+        self,
+        distribution: str = "normal",
+        *,
+        n_estimators: int = 500,
+        learning_rate: float = 0.05,
+        growth: str = "depthwise",
+        max_depth: int | None = 3,
+        max_leaf_nodes: int | None = None,
+        min_samples_leaf: int = 1,
+        l2_reg: float = 0.0,
+        natural_gradient: bool = True,
+        subsample: float = 1.0,
+        max_bins: int = 255,
+        binning: str = "quantile",
+        early_stopping_rounds: int | None = None,
+        validation_fraction: float | None = None,
+        df: float = 3.0,
+        categorical_features: Any = "auto",
+        n_jobs: int = -1,
+        random_state: Any = 0,
+    ) -> None:
+        self.distribution = distribution
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.growth = growth
+        self.max_depth = max_depth
+        self.max_leaf_nodes = max_leaf_nodes
+        self.min_samples_leaf = min_samples_leaf
+        self.l2_reg = l2_reg
+        self.natural_gradient = natural_gradient
+        self.subsample = subsample
+        self.max_bins = max_bins
+        self.binning = binning
+        self.early_stopping_rounds = early_stopping_rounds
+        self.validation_fraction = validation_fraction
+        self.df = df
+        self.categorical_features = categorical_features
+        self.n_jobs = n_jobs
+        self.random_state = random_state
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None, eval_set: Any = None
+    ) -> ProbabilisticRegressor:
+        """Fit the model.
+
+        Parameters
+        ----------
+        X : array-like, pandas/polars DataFrame or mapping
+            Training data.
+        y : array-like of shape (n_samples,) or str
+            Targets (in the support of the distribution), or a column name of ``X``.
+        sample_weight : array-like of shape (n_samples,), optional
+            Sample weights.
+        eval_set : tuple, optional
+            ``(X_val, y_val)`` for early stopping on the validation NLL.
+
+        Returns
+        -------
+        self
+        """
+        columns, y = self._prepare_fit(X, y)
+        y = np.asarray(y, dtype=np.float64)
+        eval_data = None
+        if eval_set is None and self.validation_fraction is not None:
+            Xt, yt, Xv, yv, tr, _ = self._split_validation(
+                X, y, self.validation_fraction, _seed(self.random_state)
+            )
+            columns, y = to_core_columns(Xt, self._schema), yt
+            if sample_weight is not None:
+                sample_weight = np.asarray(sample_weight)[tr]
+            eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
+        elif eval_set is not None:
+            Xv, yv = eval_set[0], eval_set[1]
+            eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
+        if self.early_stopping_rounds is not None and eval_data is None:
+            raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
+        self._fit_core(columns, y, sample_weight, None, eval_data)
+        return self
+
+    @property
+    def param_names_(self) -> list[str]:
+        """Names of the distribution parameters returned by ``predict_params``."""
+        self._check_fitted()
+        return list(self._summary["param_names"])
+
+    @property
+    def best_iteration_(self) -> int | None:
+        """Best iteration on the validation set, when early stopping ran."""
+        self._check_fitted()
+        return self._summary.get("best_iteration")
+
+    def predict(self, X: Any) -> np.ndarray:
+        """Conditional mean.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            Means.
+        """
+        return self._predict_view(X, "predict")[:, 0]
+
+    def predict_params(self, X: Any) -> dict[str, np.ndarray]:
+        """Distribution parameters per sample.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        dict of str to ndarray of shape (n_samples,)
+            Natural parameters, named as in ``param_names_``.
+        """
+        p = self._predict_view(X, "params")
+        return {name: p[:, j] for j, name in enumerate(self.param_names_)}
+
+    def predict_variance(self, X: Any) -> np.ndarray:
+        """Conditional variance.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            Variances.
+        """
+        return self._predict_view(X, "variance")[:, 0]
+
+    def log_likelihood(self, X: Any, y: Any) -> np.ndarray:
+        """Log-likelihood of each observation under the predicted distribution.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        y : array-like of shape (n_samples,)
+            Observed targets.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            Log-likelihoods.
+        """
+        y = np.ascontiguousarray(y, dtype=np.float64)
+        return -self._predict_view(X, "nll", y)[:, 0]
+
+    def score(self, X: Any, y: Any) -> float:
+        """Mean log-likelihood (higher is better).
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        y : array-like
+            Observed targets.
+
+        Returns
+        -------
+        float
+            Mean log-likelihood.
+        """
+        return float(np.mean(self.log_likelihood(X, y)))

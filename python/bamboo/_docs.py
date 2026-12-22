@@ -1,0 +1,180 @@
+"""Single source of truth for hyper-parameter documentation.
+
+Every estimator's numpydoc ``Parameters`` section is generated from
+:data:`PARAMS` by :func:`document`, which fails at import time if a constructor
+argument has no entry. Defaults are read from the signature, so the text never
+disagrees with the code.
+"""
+
+from __future__ import annotations
+
+import inspect
+from collections.abc import Callable
+from typing import TypeVar
+
+T = TypeVar("T", bound=type)
+
+#: name -> (type description, explanation). Model-specific overrides go in
+#: ``document(..., overrides=...)``.
+PARAMS: dict[str, tuple[str, str]] = {
+    # ensembles
+    "n_estimators": ("int", "Number of trees (forests) or boosting iterations (boosting)."),
+    "learning_rate": ("float", "Shrinkage applied to every tree's contribution."),
+    "subsample": ("float", "Fraction of rows sampled (without replacement) for each tree."),
+    "bootstrap": ("bool", "Draw rows with replacement for each tree."),
+    "max_samples": (
+        "float or None",
+        "Fraction of rows drawn per tree; ``None`` uses all rows.",
+    ),
+    "oob_score": (
+        "bool",
+        "Estimate the generalisation score on out-of-bag rows (accuracy or R²); "
+        "stored in ``oob_score_``.",
+    ),
+    # tree shape
+    "growth": (
+        "{'depthwise', 'leafwise', 'oblivious'}",
+        "Tree growth policy: level by level (scikit-learn), best-gain leaf first "
+        "(LightGBM, use with ``max_leaf_nodes``), or symmetric trees sharing one split "
+        "per level (CatBoost).",
+    ),
+    "splitter": (
+        "{'best', 'random'}",
+        "``'best'`` scans every bin; ``'random'`` draws one random threshold per "
+        "candidate feature (Extremely Randomized Trees).",
+    ),
+    "max_depth": (
+        "int or None",
+        "Maximum tree depth; ``None`` = unlimited (not for oblivious trees).",
+    ),
+    "max_leaf_nodes": ("int or None", "Maximum number of leaves per tree."),
+    "min_samples_split": ("int", "Minimum number of rows required to split a node."),
+    "min_samples_leaf": ("int", "Minimum number of rows in a leaf."),
+    "min_child_weight": ("float", "Minimum sum of hessians (sample weights) in a leaf."),
+    "min_impurity_decrease": (
+        "float",
+        "A split is made only if it decreases the weighted impurity by at least this "
+        "value (scikit-learn semantics).",
+    ),
+    "min_gain": ("float", "Minimum (unnormalised) loss reduction for a split."),
+    "l2_reg": ("float", "L2 regularisation of leaf values."),
+    "l1_reg": ("float", "L1 regularisation of leaf values."),
+    "max_features": (
+        "{'sqrt', 'log2', 'all'}, int, float or None",
+        "Candidate features per node: a rule, a count, or a fraction. ``None`` = all.",
+    ),
+    "honest": (
+        "bool",
+        "Honest trees (Wager & Athey 2018): leaf values are estimated on rows held out "
+        "from structure learning, reducing adaptivity bias.",
+    ),
+    "honest_fraction": ("float", "Fraction of the rows held out for honest leaf estimation."),
+    "max_cat_onehot": (
+        "int",
+        "Categorical features with at most this many categories in a node use "
+        "one-vs-rest splits; above it, categories are ordered by gradient statistics.",
+    ),
+    "cat_smooth": ("float", "Smoothing of gradient statistics when ordering categories."),
+    # discretisation
+    "max_bins": (
+        "int",
+        "Maximum number of bins per numerical feature (missing values get their own bin).",
+    ),
+    "binning": (
+        "{'quantile', 'greedy_logsum'}",
+        "Bin edge algorithm: quantiles like scikit-learn's HistGradientBoosting, or "
+        "CatBoost's GreedyLogSum.",
+    ),
+    "max_categorical_bins": (
+        "int",
+        "Maximum number of bins per categorical feature; rare categories are merged.",
+    ),
+    "categorical_features": (
+        "'auto', list of str/int, boolean mask or None",
+        "Columns to treat as categorical. ``'auto'``: string, pandas ``category`` and "
+        "polars ``Categorical``/``Enum`` columns. Integer columns listed here are used "
+        "as category codes (negative = missing).",
+    ),
+    # boosting
+    "loss": ("str", "Training loss."),
+    "early_stopping_rounds": (
+        "int or None",
+        "Stop when the validation metric has not improved for this many iterations "
+        "(needs ``eval_set`` in ``fit`` or ``validation_fraction``).",
+    ),
+    "validation_fraction": (
+        "float or None",
+        "If set and no ``eval_set`` is given, hold out this fraction of the training "
+        "rows for early stopping.",
+    ),
+    "eval_metric": ("str or None", "Validation metric; ``None`` = the loss's natural metric."),
+    "tolerance": ("float", "Minimum metric improvement counted by early stopping."),
+    "alpha": (
+        "float",
+        "Quantile level (``loss='quantile'``) or Huber threshold (``loss='huber'``).",
+    ),
+    "tweedie_power": ("float", "Power of the Tweedie loss, in (1, 2)."),
+    # probabilistic regression
+    "distribution": (
+        "str",
+        "Conditional distribution: 'normal', 'lognormal', 'laplace', 'student_t', "
+        "'poisson', 'negative_binomial', 'exponential', 'gamma', 'weibull' or 'beta'.",
+    ),
+    "df": ("float", "Degrees of freedom of the Student-t distribution."),
+    "natural_gradient": (
+        "bool",
+        "Use natural gradients (NGBoost); ``False`` = ordinary gradients.",
+    ),
+    # isolation forest
+    "contamination": (
+        "'auto' or float",
+        "Expected proportion of outliers; sets the ``decision_function`` threshold. "
+        "``'auto'`` uses the original paper's offset of -0.5.",
+    ),
+    # embedding
+    "sparse_output": (
+        "bool",
+        "Return a ``scipy.sparse.csr_matrix`` from ``transform`` (requires scipy); "
+        "otherwise a dense float32 array.",
+    ),
+    # density
+    "min_leaf_size": ("int", "Minimum number of points in a leaf."),
+    "max_leaf_size": ("int", "Nodes with at most this many points are not split."),
+    "sample_fraction": ("float", "Fraction of rows drawn without replacement for each tree."),
+    "prune_alpha": (
+        "float",
+        "Cost-complexity pruning strength relative to the root risk (0 = no pruning).",
+    ),
+    # runtime
+    "n_jobs": ("int", "Number of threads; ``-1`` uses all cores."),
+    "random_state": (
+        "int, numpy Generator or None",
+        "Seed for every random choice. Results are identical for the same seed, data "
+        "and parameters, regardless of ``n_jobs``. ``None`` draws a fresh seed.",
+    ),
+}
+
+
+def document(
+    summary: str, *, overrides: dict[str, tuple[str, str]] | None = None, extra: str = ""
+) -> Callable[[T], T]:
+    """Class decorator writing a numpydoc docstring from :data:`PARAMS`."""
+
+    def wrap(cls: T) -> T:
+        sig = inspect.signature(cls.__init__)
+        lines = [summary.strip(), "", "Parameters", "----------"]
+        table = {**PARAMS, **(overrides or {})}
+        for p in sig.parameters.values():
+            if p.name == "self":
+                continue
+            if p.name not in table:
+                raise RuntimeError(f"{cls.__name__}: parameter {p.name!r} is undocumented")
+            typ, text = table[p.name]
+            lines.append(f"{p.name} : {typ}, default={p.default!r}")
+            lines.append(f"    {text}")
+        if extra:
+            lines += ["", inspect.cleandoc(extra)]
+        cls.__doc__ = "\n".join(lines)
+        return cls
+
+    return wrap

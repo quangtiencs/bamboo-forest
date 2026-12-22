@@ -1,0 +1,364 @@
+"""Conversion of user data into core columns, without copying when possible.
+
+Supported inputs: 2-D numpy arrays, pandas and polars DataFrames, and mappings of
+column name to array (a 2-D array value is a *vector* feature, expanded into one
+numerical feature per dimension). pandas and polars are never imported: objects are
+recognised by duck typing.
+
+Numerical columns of dtype float32/float64/int32/int64/uint8 (and bool, viewed as
+uint8) are passed to the core as strided views of the caller's memory. Categorical
+columns given as strings are encoded with a vocabulary learned at fit time.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal
+
+import numpy as np
+
+Kind = Literal["numerical", "categorical"]
+CoreColumn = tuple[str, str, np.ndarray, int]
+
+_ZERO_COPY_DTYPES = (np.float32, np.float64, np.int32, np.int64, np.uint8)
+
+
+@dataclass
+class FeatureInfo:
+    """How one core feature is produced from the input."""
+
+    name: str
+    kind: Kind
+    source: str
+    vector_index: int | None = None
+    categories: list[Any] | None = None
+    cardinality: int = 0
+
+
+@dataclass
+class Schema:
+    """Feature layout learned at fit time and reused at prediction time."""
+
+    input_kind: str
+    features: list[FeatureInfo] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-serialisable representation."""
+        return {"input_kind": self.input_kind, "features": [asdict(f) for f in self.features]}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Schema:
+        """Inverse of :meth:`to_dict`."""
+        return cls(d["input_kind"], [FeatureInfo(**f) for f in d["features"]])
+
+    @property
+    def feature_names(self) -> list[str]:
+        """Names of the core features."""
+        return [f.name for f in self.features]
+
+
+def _module_root(obj: object) -> str:
+    return type(obj).__module__.split(".")[0]
+
+
+def input_kind(x: Any) -> str:
+    """Classify an input container."""
+    root = _module_root(x)
+    if root == "pandas" and hasattr(x, "columns"):
+        return "pandas"
+    if root == "polars" and hasattr(x, "columns"):
+        return "polars"
+    if isinstance(x, Mapping):
+        return "mapping"
+    return "numpy"
+
+
+def n_rows(x: Any) -> int:
+    """Count the rows of any supported input."""
+    kind = input_kind(x)
+    if kind in ("pandas", "polars"):
+        return int(x.shape[0])
+    if kind == "mapping":
+        first = next(iter(x.values()))
+        return len(first)
+    return int(np.asarray(x).shape[0])
+
+
+def _raw_columns(x: Any) -> list[tuple[str, Any]]:
+    """List ``(name, column)`` pairs of the input, in order."""
+    kind = input_kind(x)
+    if kind == "pandas":
+        return [(str(c), x[c]) for c in x.columns]
+    if kind == "polars":
+        return [(str(c), x.get_column(c)) for c in x.columns]
+    if kind == "mapping":
+        return [(str(k), v) for k, v in x.items()]
+    arr = np.asarray(x)
+    if arr.ndim != 2:
+        raise ValueError(f"expected a 2-D array, got shape {arr.shape}")
+    return [(f"f{j}", arr[:, j]) for j in range(arr.shape[1])]
+
+
+def get_column(x: Any, name: str, position: int) -> Any:
+    """Column ``name`` of a named input, or column ``position`` of a matrix."""
+    kind = input_kind(x)
+    if kind == "pandas":
+        return x[name]
+    if kind == "polars":
+        return x.get_column(name)
+    if kind == "mapping":
+        return x[name]
+    return np.asarray(x)[:, position]
+
+
+def _dtype_name(col: Any) -> str:
+    """Normalised dtype name: polars class name, pandas/numpy dtype string."""
+    if _module_root(col) == "polars":
+        return type(col.dtype).__name__
+    return str(getattr(col, "dtype", np.asarray(col).dtype))
+
+
+def _is_missing(v: Any) -> bool:
+    return v is None or (isinstance(v, float) and math.isnan(v)) or v is getattr(np, "nan", None)
+
+
+def _to_numpy(col: Any) -> np.ndarray:
+    root = _module_root(col)
+    if root == "pandas":
+        return col.to_numpy()
+    if root == "polars":
+        return col.to_numpy()
+    return np.asarray(col)
+
+
+def _detect_kind(col: Any, categorical: bool | None) -> tuple[Kind | Literal["vector"], str]:
+    """Decide the feature kind of a raw column."""
+    dt = _dtype_name(col)
+    if dt in ("category", "Categorical", "Enum"):
+        return "categorical", dt
+    if dt in ("Array", "List"):
+        return "vector", dt
+    arr_dt = None if _module_root(col) == "polars" else np.dtype(getattr(col, "dtype", "O"))
+    if isinstance(col, np.ndarray) and col.ndim == 2:
+        return "vector", dt
+    if dt in ("String", "Utf8", "object", "string", "str") or (
+        arr_dt is not None and arr_dt.kind in "OUS"
+    ):
+        if categorical is False:
+            raise TypeError("string columns can only be categorical")
+        if dt == "object":
+            values = _to_numpy(col)
+            first = next((v for v in values if not _is_missing(v)), None)
+            if isinstance(first, (np.ndarray, list, tuple)):
+                return "vector", dt
+        return "categorical", dt
+    if categorical:
+        return "categorical", dt
+    return "numerical", dt
+
+
+def _numerical_array(col: Any) -> np.ndarray:
+    """1-D array for a numerical column, zero-copy for supported dtypes."""
+    root = _module_root(col)
+    if root == "pandas":
+        dt = col.dtype
+        if isinstance(dt, np.dtype) and dt.kind in "fiub":
+            arr = col.to_numpy()
+        else:  # nullable extension dtypes
+            arr = col.to_numpy(dtype="float64", na_value=np.nan)
+    elif root == "polars":
+        arr = col.to_numpy()
+    else:
+        arr = np.asarray(col)
+    if arr.ndim != 1:
+        raise ValueError(f"expected a 1-D column, got shape {arr.shape}")
+    if arr.dtype == np.bool_:
+        return arr.view(np.uint8)
+    if arr.dtype.type in _ZERO_COPY_DTYPES:
+        if any(s < 0 for s in arr.strides):
+            return np.ascontiguousarray(arr)
+        return arr
+    if arr.dtype.kind in "iuf":
+        return arr.astype(np.float64)
+    try:
+        return arr.astype(np.float64)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"cannot convert column of dtype {arr.dtype} to numbers") from exc
+
+
+def _vector_matrix(col: Any) -> np.ndarray:
+    root = _module_root(col)
+    if root == "polars":
+        arr = col.to_numpy()
+        if arr.dtype == object:
+            arr = np.stack([np.asarray(v, dtype=np.float64) for v in arr])
+    elif isinstance(col, np.ndarray) and col.ndim == 2:
+        arr = col
+    else:
+        arr = np.stack([np.asarray(v, dtype=np.float64) for v in _to_numpy(col)])
+    if arr.ndim != 2:
+        raise ValueError("vector columns must be 2-D")
+    if arr.dtype.type not in _ZERO_COPY_DTYPES:
+        arr = arr.astype(np.float64)
+    return arr
+
+
+_VOCAB_DTYPES = ("category", "Categorical", "Enum", "String", "Utf8", "object", "string", "str")
+
+
+def _uses_vocabulary(col: Any, dt: str) -> bool:
+    """Tell whether categories are labels (strings, categorical dtypes), not integer codes."""
+    if dt in _VOCAB_DTYPES:
+        return True
+    if _module_root(col) == "polars":
+        return False
+    return np.dtype(getattr(col, "dtype", "O")).kind in "OUS"
+
+
+def _vocabulary(col: Any, dt: str) -> list[Any]:
+    """Category vocabulary of a column (declared categories, else sorted uniques)."""
+    root = _module_root(col)
+    if root == "pandas" and dt == "category":
+        return list(col.cat.categories)
+    if root == "polars" and dt == "Enum":
+        return list(col.dtype.categories.to_list())
+    if root == "polars" and dt == "Categorical":
+        col = col.cast(str)
+    values = _to_numpy(col)
+    uniques = {v for v in values.tolist() if not _is_missing(v)}
+    return sorted(uniques, key=lambda v: (str(type(v)), v))
+
+
+def _encode(col: Any, info: FeatureInfo) -> np.ndarray:
+    """Integer codes (-1 = missing/unknown) for a categorical column."""
+    cats = info.categories
+    root = _module_root(col)
+    if cats is None:
+        # Integer (or float with NaN) codes given directly.
+        arr = _numerical_array(col)
+        if arr.dtype.kind == "f" or arr.dtype.type in (np.int32, np.int64, np.uint8):
+            return arr
+        return arr.astype(np.int64)
+    if root == "pandas" and str(col.dtype) == "category":
+        if list(col.cat.categories) == cats:
+            return col.cat.codes.to_numpy().astype(np.int32, copy=False)
+        import pandas as pd  # only reached when pandas data is given
+
+        return pd.Categorical(col, categories=cats).codes.astype(np.int32, copy=False)
+    if root == "polars" and _dtype_name(col) in ("Categorical", "Enum"):
+        col = col.cast(str)
+    mapping = {c: i for i, c in enumerate(cats)}
+    values = _to_numpy(col)
+    return np.fromiter(
+        (mapping.get(v, -1) for v in values.tolist()), dtype=np.int32, count=len(values)
+    )
+
+
+def infer_schema(
+    x: Any,
+    *,
+    categorical_features: str | Sequence[Any] | None = "auto",
+    exclude: Sequence[str] = (),
+) -> Schema:
+    """Learn the feature layout of ``x``.
+
+    ``categorical_features``: ``"auto"`` (strings / categorical dtypes), ``None``
+    (same as "auto"), or a list of column names, indices, or a boolean mask that
+    forces columns to be categorical.
+    """
+    kind = input_kind(x)
+    raw = [(n, c) for n, c in _raw_columns(x) if n not in exclude]
+    forced: set[str] = set()
+    if categorical_features not in (None, "auto"):
+        assert not isinstance(categorical_features, str)
+        items = list(categorical_features)
+        if items and all(isinstance(v, (bool, np.bool_)) for v in items):
+            if len(items) != len(raw):
+                raise ValueError(
+                    "categorical_features mask length must equal the number of columns"
+                )
+            forced = {raw[i][0] for i, flag in enumerate(items) if flag}
+        else:
+            for v in items:
+                forced.add(raw[int(v)][0] if isinstance(v, (int, np.integer)) else str(v))
+            unknown = forced - {n for n, _ in raw}
+            if unknown:
+                raise ValueError(f"unknown categorical_features: {sorted(unknown)}")
+    schema = Schema(kind)
+    for name, col in raw:
+        fkind, dt = _detect_kind(col, True if name in forced else None)
+        if fkind == "vector":
+            dim = _vector_matrix(col).shape[1]
+            for i in range(dim):
+                schema.features.append(FeatureInfo(f"{name}[{i}]", "numerical", name, i))
+        elif fkind == "categorical":
+            if _uses_vocabulary(col, dt):
+                cats = _vocabulary(col, dt)
+                schema.features.append(
+                    FeatureInfo(name, "categorical", name, None, cats, len(cats))
+                )
+            else:
+                # Integer codes given directly; negative / NaN codes are missing.
+                codes = _numerical_array(col)
+                valid = codes[~np.isnan(codes)] if codes.dtype.kind == "f" else codes
+                card = int(valid.max()) + 1 if valid.size else 0
+                schema.features.append(
+                    FeatureInfo(name, "categorical", name, None, None, max(card, 0))
+                )
+        else:
+            schema.features.append(FeatureInfo(name, "numerical", name))
+    if not schema.features:
+        raise ValueError("no features to train on")
+    return schema
+
+
+def to_core_columns(x: Any, schema: Schema) -> list[CoreColumn]:
+    """Convert ``x`` into the core column list described by ``schema``."""
+    kind = input_kind(x)
+    names = [n for n, _ in _raw_columns(x)] if kind != "numpy" else None
+    if kind == "numpy":
+        arr = np.asarray(x)
+        if arr.ndim != 2:
+            raise ValueError(f"expected a 2-D array, got shape {arr.shape}")
+        n_sources = len({f.source for f in schema.features})
+        if arr.shape[1] != n_sources:
+            raise ValueError(f"X has {arr.shape[1]} features, but the model expects {n_sources}")
+    elif names is not None:
+        missing = {f.source for f in schema.features} - set(names)
+        if missing:
+            raise ValueError(f"missing columns: {sorted(missing)}")
+    out: list[CoreColumn] = []
+    vector_cache: dict[str, np.ndarray] = {}
+    positions = {s: i for i, s in enumerate(dict.fromkeys(f.source for f in schema.features))}
+    for f in schema.features:
+        col = get_column(x, f.source, positions[f.source])
+        if f.vector_index is not None:
+            if f.source not in vector_cache:
+                vector_cache[f.source] = _vector_matrix(col)
+            out.append((f.name, "numerical", vector_cache[f.source][:, f.vector_index], 0))
+        elif f.kind == "categorical":
+            out.append((f.name, "categorical", _encode(col, f), f.cardinality))
+        else:
+            out.append((f.name, "numerical", _numerical_array(col), 0))
+    return out
+
+
+def take_rows(x: Any, idx: np.ndarray) -> Any:
+    """Rows ``idx`` of any supported input (copies)."""
+    kind = input_kind(x)
+    if kind == "pandas":
+        return x.iloc[idx]
+    if kind == "polars":
+        return x[idx]
+    if kind == "mapping":
+        return {k: np.asarray(v)[idx] for k, v in x.items()}
+    return np.asarray(x)[idx]
+
+
+def column_as_array(x: Any, name: str) -> np.ndarray:
+    """Return a named column of a DataFrame / mapping as a numpy array."""
+    if input_kind(x) == "numpy":
+        raise TypeError("a label column name requires a DataFrame or a mapping input")
+    return np.asarray(_to_numpy(get_column(x, name, -1)))

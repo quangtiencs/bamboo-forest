@@ -1,0 +1,118 @@
+import numpy as np
+import pytest
+from sklearn.ensemble import IsolationForest as SkIF
+from sklearn.ensemble import RandomTreesEmbedding as SkRTE
+
+import bamboo
+from bamboo import (
+    DensityForest,
+    DensityTree,
+    IsolationForest,
+    ProbabilisticRegressor,
+    RandomTreesEmbedding,
+)
+
+
+def _auc(scores, labels):
+    order = np.argsort(scores)
+    ranks = np.empty(len(scores))
+    ranks[order] = np.arange(1, len(scores) + 1)
+    pos = labels == 1
+    return (ranks[pos].sum() - pos.sum() * (pos.sum() + 1) / 2) / (pos.sum() * (~pos).sum())
+
+
+def test_isolation_forest_matches_sklearn(rng):
+    inliers = rng.normal(size=(1000, 4))
+    outliers = rng.uniform(-6, 6, size=(50, 4))
+    X = np.vstack([inliers, outliers])
+    labels = np.r_[np.zeros(1000), np.ones(50)]
+    ours = IsolationForest(random_state=0).fit(X)
+    ref = SkIF(random_state=0).fit(X)
+    auc_ours = _auc(-ours.score_samples(X), labels)
+    auc_ref = _auc(-ref.score_samples(X), labels)
+    assert auc_ours >= auc_ref - 0.02, (auc_ours, auc_ref)
+    assert ours.offset_ == -0.5
+    # Same scale as scikit-learn's scores.
+    assert abs(np.median(ours.score_samples(X)) - np.median(ref.score_samples(X))) < 0.05
+    c = IsolationForest(contamination=0.05).fit(X)
+    assert abs(np.mean(c.predict(X) == -1) - 0.05) < 0.01
+
+
+def test_random_trees_embedding(rng):
+    X = rng.normal(size=(200, 3))
+    emb = RandomTreesEmbedding(n_estimators=10, max_depth=3).fit(X)
+    Z = emb.transform(X)
+    assert Z.shape == (200, emb.n_output_features_)
+    np.testing.assert_array_equal(Z.sum(axis=1), 10)
+    assert emb.n_output_features_ <= 10 * 8
+    ref = SkRTE(n_estimators=10, max_depth=3, random_state=0).fit(X)
+    assert ref.transform(X).shape[1] <= 80
+
+
+def test_density_tree_and_forest(rng):
+    X = rng.normal(size=(3000, 2))
+    tree = DensityTree().fit(X)
+    forest = DensityForest(n_estimators=50).fit(X)
+    probe = np.array([[0.0, 0.0], [2.5, 2.5], [50.0, 50.0]])
+    true = np.exp(-0.5 * (probe**2).sum(axis=1)) / (2 * np.pi)
+    d = forest.density(probe)
+    assert abs(d[0] - true[0]) / true[0] < 0.25
+    assert d[1] < d[0]
+    assert d[2] == 0.0
+    assert np.isneginf(tree.score_samples(probe)[2])
+    # Held-out log-likelihood: the forest beats the single tree.
+    Xt = rng.normal(size=(2000, 2))
+    inside = np.all(np.abs(Xt) < 3, axis=1)
+    assert forest.score(Xt[inside]) > tree.score(Xt[inside])
+
+
+@pytest.mark.parametrize(
+    ("dist", "make_y"),
+    [
+        ("normal", lambda rng, x: 2 * x + (0.1 + x) * rng.normal(size=x.shape)),
+        ("lognormal", lambda rng, x: np.exp(x + 0.3 * rng.normal(size=x.shape))),
+        ("gamma", lambda rng, x: rng.gamma(2.0, (1 + x) / 2.0)),
+        ("poisson", lambda rng, x: rng.poisson(1 + 5 * x).astype(float)),
+        (
+            "negative_binomial",
+            lambda rng, x: rng.negative_binomial(2, 2 / (2 + 1 + 5 * x)).astype(float),
+        ),
+        ("weibull", lambda rng, x: (1 + x) * rng.weibull(1.5, size=x.shape)),
+        ("exponential", lambda rng, x: rng.exponential(1 + x)),
+        ("laplace", lambda rng, x: x + rng.laplace(size=x.shape)),
+        ("student_t", lambda rng, x: x + rng.standard_t(3, size=x.shape)),
+        ("beta", lambda rng, x: rng.beta(1 + 4 * x, 2)),
+    ],
+)
+def test_probabilistic_regression_beats_marginal(dist, make_y, rng):
+    x = rng.uniform(size=3000)
+    y = make_y(rng, x)
+    X = x[:, None]
+    model = ProbabilisticRegressor(dist, n_estimators=200).fit(X[:2000], y[:2000])
+    marginal = ProbabilisticRegressor(dist, n_estimators=1, learning_rate=1e-9).fit(
+        X[:2000], y[:2000]
+    )
+    assert model.score(X[2000:], y[2000:]) > marginal.score(X[2000:], y[2000:])
+    params = model.predict_params(X[:5])
+    assert set(params) == set(model.param_names_)
+    assert np.all(np.isfinite(model.predict(X[:5])))
+
+
+def test_probreg_early_stopping_and_persistence(rng, tmp_path):
+    x = rng.uniform(size=(1500, 1))
+    y = x[:, 0] + rng.normal(size=1500)
+    m = ProbabilisticRegressor(
+        n_estimators=2000, learning_rate=0.2, early_stopping_rounds=20, validation_fraction=0.2
+    )
+    m.fit(x, y)
+    assert m.best_iteration_ is not None
+    path = tmp_path / "m.bamboo"
+    m.save(path)
+    loaded = bamboo.load(path)
+    assert isinstance(loaded, ProbabilisticRegressor)
+    np.testing.assert_array_equal(loaded.predict_variance(x), m.predict_variance(x))
+
+
+def test_probreg_rejects_invalid_targets(rng):
+    with pytest.raises(ValueError, match="must be > 0"):
+        ProbabilisticRegressor("gamma").fit(rng.normal(size=(10, 1)), -np.ones(10))

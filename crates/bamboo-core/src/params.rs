@@ -1,0 +1,575 @@
+//! Hyper-parameter parsing shared by all bindings.
+//!
+//! Bindings send a **flat JSON object** (`{"n_trees": 100, "max_depth": null}`).
+//! This module is the single source of truth for parameter names, defaults and
+//! validation: [`param_names`] lists the keys each model accepts, and unknown keys
+//! are rejected, so a binding cannot silently drift from the core.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::binning::{BinningConfig, BinningMethod};
+use crate::distribution::Distribution;
+use crate::error::{BambooError, Result};
+use crate::metrics::Metric;
+use crate::models::boosting::BoostConfig;
+use crate::models::density::DensityConfig;
+use crate::models::embedding::EmbeddingConfig;
+use crate::models::forest::{ForestConfig, ForestTask};
+use crate::models::isolation::IsolationConfig;
+use crate::models::probreg::ProbRegConfig;
+use crate::objective::Loss;
+use crate::tree::{GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
+
+/// A JSON scalar.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+}
+
+/// A set of named parameters that tracks which keys were read.
+#[derive(Debug, Default)]
+pub struct Params {
+    map: BTreeMap<String, Value>,
+    read: BTreeSet<&'static str>,
+}
+
+fn invalid(key: &str, expected: &str, got: &Value) -> BambooError {
+    BambooError::InvalidParameter(format!("'{key}' must be {expected}, got {got:?}"))
+}
+
+impl Params {
+    /// Parse a flat JSON object.
+    pub fn from_json(text: &str) -> Result<Self> {
+        Ok(Self {
+            map: json::parse_flat_object(text)?,
+            read: BTreeSet::new(),
+        })
+    }
+
+    fn get(&mut self, key: &'static str) -> Option<&Value> {
+        self.read.insert(key);
+        match self.map.get(key) {
+            None | Some(Value::Null) => None,
+            v => v,
+        }
+    }
+
+    pub fn f64(&mut self, key: &'static str, default: f64) -> Result<f64> {
+        Ok(self.opt_f64(key)?.unwrap_or(default))
+    }
+
+    pub fn opt_f64(&mut self, key: &'static str) -> Result<Option<f64>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Value::Float(v)) => Ok(Some(*v)),
+            Some(Value::Int(v)) => Ok(Some(*v as f64)),
+            Some(v) => Err(invalid(key, "a number", v)),
+        }
+    }
+
+    pub fn usize(&mut self, key: &'static str, default: usize) -> Result<usize> {
+        Ok(self.opt_usize(key)?.unwrap_or(default))
+    }
+
+    pub fn opt_usize(&mut self, key: &'static str) -> Result<Option<usize>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Value::Int(v)) if *v >= 0 => Ok(Some(*v as usize)),
+            Some(v) => Err(invalid(key, "a non-negative integer", v)),
+        }
+    }
+
+    pub fn i64(&mut self, key: &'static str, default: i64) -> Result<i64> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(Value::Int(v)) => Ok(*v),
+            Some(v) => Err(invalid(key, "an integer", v)),
+        }
+    }
+
+    pub fn bool(&mut self, key: &'static str, default: bool) -> Result<bool> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(Value::Bool(v)) => Ok(*v),
+            Some(v) => Err(invalid(key, "a boolean", v)),
+        }
+    }
+
+    pub fn opt_str(&mut self, key: &'static str) -> Result<Option<String>> {
+        match self.get(key) {
+            None => Ok(None),
+            Some(Value::Str(s)) => Ok(Some(s.clone())),
+            Some(v) => Err(invalid(key, "a string", v)),
+        }
+    }
+
+    pub fn str(&mut self, key: &'static str, default: &str) -> Result<String> {
+        Ok(self.opt_str(key)?.unwrap_or_else(|| default.to_string()))
+    }
+
+    /// `null` / "all" / "sqrt" / "log2" / float fraction / int count.
+    pub fn max_features(&mut self, key: &'static str, default: MaxFeatures) -> Result<MaxFeatures> {
+        Ok(match self.get(key) {
+            None => default,
+            Some(Value::Str(s)) => match s.as_str() {
+                "all" => MaxFeatures::All,
+                "sqrt" => MaxFeatures::Sqrt,
+                "log2" => MaxFeatures::Log2,
+                _ => {
+                    return Err(invalid(
+                        key,
+                        "'all', 'sqrt', 'log2', a float or an int",
+                        &Value::Str(s.clone()),
+                    ));
+                }
+            },
+            Some(Value::Float(f)) => MaxFeatures::Fraction(*f),
+            Some(Value::Int(n)) if *n >= 1 => MaxFeatures::Count(*n as usize),
+            Some(v) => return Err(invalid(key, "'all', 'sqrt', 'log2', a float or an int", v)),
+        })
+    }
+
+    /// Reject keys that no builder read.
+    pub fn finish(self) -> Result<()> {
+        let unknown: Vec<&String> = self
+            .map
+            .keys()
+            .filter(|k| !self.read.contains(k.as_str()))
+            .collect();
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            Err(BambooError::InvalidParameter(format!(
+                "unknown parameter(s): {unknown:?}"
+            )))
+        }
+    }
+
+    /// Keys read so far.
+    pub fn read_keys(&self) -> Vec<&'static str> {
+        self.read.iter().copied().collect()
+    }
+}
+
+/// Tree parameters (`defaults` provides model-specific defaults).
+pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> {
+    let growth = match p.opt_str("growth")? {
+        Some(s) => GrowthPolicy::parse(&s)?,
+        None => defaults.growth,
+    };
+    let splitter = match p.opt_str("splitter")? {
+        Some(s) => Splitter::parse(&s)?,
+        None => defaults.splitter,
+    };
+    let honest = p.bool(
+        "honest",
+        matches!(defaults.leaf_estimation, LeafEstimation::Honest(_)),
+    )?;
+    let honest_fraction = p.f64("honest_fraction", 0.5)?;
+    let max_depth = match p.get("max_depth").cloned() {
+        None => {
+            if growth == GrowthPolicy::Oblivious {
+                defaults.max_depth.or(Some(6))
+            } else {
+                defaults.max_depth
+            }
+        }
+        Some(Value::Int(d)) if d >= 1 => Some(d as usize),
+        Some(v) => return Err(invalid("max_depth", "a positive integer or null", &v)),
+    };
+    let cfg = TreeConfig {
+        growth,
+        splitter,
+        leaf_estimation: if honest {
+            LeafEstimation::Honest(honest_fraction)
+        } else {
+            LeafEstimation::Shared
+        },
+        max_depth,
+        max_leaves: p.opt_usize("max_leaves")?.or(defaults.max_leaves),
+        min_samples_leaf: p.usize("min_samples_leaf", defaults.min_samples_leaf)?,
+        min_samples_split: p.usize("min_samples_split", defaults.min_samples_split)?,
+        min_hessian_leaf: p.f64("min_child_weight", defaults.min_hessian_leaf)?,
+        min_gain: p.f64("min_gain", defaults.min_gain)?,
+        l2: p.f64("l2_reg", defaults.l2)?,
+        l1: p.f64("l1_reg", defaults.l1)?,
+        max_features: p.max_features("max_features", defaults.max_features)?,
+        max_cat_onehot: p.usize("max_cat_onehot", defaults.max_cat_onehot)?,
+        cat_smooth: p.f64("cat_smooth", defaults.cat_smooth)?,
+    };
+    cfg.validate()?;
+    Ok(cfg)
+}
+
+/// Binning parameters.
+pub fn binning_config(p: &mut Params, defaults: &BinningConfig) -> Result<BinningConfig> {
+    Ok(BinningConfig {
+        method: match p.opt_str("binning")? {
+            Some(s) => BinningMethod::parse(&s)?,
+            None => defaults.method,
+        },
+        max_bins: p.usize("max_bins", defaults.max_bins)?,
+        max_categorical_bins: p.usize("max_categorical_bins", defaults.max_categorical_bins)?,
+        subsample: p.usize("binning_subsample", defaults.subsample)?,
+        seed: defaults.seed,
+    })
+}
+
+fn seed(p: &mut Params) -> Result<u64> {
+    Ok(p.i64("seed", 0)? as u64)
+}
+
+fn n_jobs(p: &mut Params) -> Result<i32> {
+    Ok(p.i64("n_jobs", -1)? as i32)
+}
+
+/// Random forest task (`task` = "classification" | "regression", `n_outputs`).
+pub fn forest_task(p: &mut Params) -> Result<ForestTask> {
+    let k = p.usize("n_outputs", 1)?;
+    match p.str("task", "regression")?.as_str() {
+        "regression" => Ok(ForestTask::Regression {
+            n_targets: k.max(1),
+        }),
+        "classification" => Ok(ForestTask::Classification {
+            n_classes: k.max(2),
+        }),
+        t => Err(BambooError::InvalidParameter(format!("unknown task '{t}'"))),
+    }
+}
+
+/// Random forest configuration.
+pub fn forest_config(p: &mut Params, task: ForestTask) -> Result<ForestConfig> {
+    let d = ForestConfig::default_for(task);
+    Ok(ForestConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        tree: tree_config(p, &d.tree)?,
+        bootstrap: p.bool("bootstrap", d.bootstrap)?,
+        max_samples: p.f64("max_samples", d.max_samples)?,
+        oob_score: p.bool("oob_score", d.oob_score)?,
+        binning: binning_config(p, &d.binning)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Boosting configuration (`n_classes` is used by classification losses).
+pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
+    let n_classes = p.usize("n_classes", 2)?;
+    let loss_name = p.str("loss", "squared_error")?;
+    let loss_param = p.opt_f64("loss_param")?;
+    let loss = Loss::parse(&loss_name, n_classes, loss_param)?;
+    let d = BoostConfig::default_for(loss);
+    Ok(BoostConfig {
+        n_iter: p.usize("n_iter", d.n_iter)?,
+        learning_rate: p.f64("learning_rate", d.learning_rate)?,
+        loss,
+        tree: tree_config(p, &d.tree)?,
+        subsample: p.f64("subsample", d.subsample)?,
+        binning: binning_config(p, &d.binning)?,
+        early_stopping_rounds: p.opt_usize("early_stopping_rounds")?,
+        eval_metric: p
+            .opt_str("eval_metric")?
+            .map(|s| Metric::parse(&s))
+            .transpose()?,
+        tolerance: p.f64("tolerance", d.tolerance)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Isolation forest configuration.
+pub fn isolation_config(p: &mut Params) -> Result<IsolationConfig> {
+    let d = IsolationConfig::default();
+    Ok(IsolationConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        max_samples: p.opt_usize("max_samples")?,
+        contamination: p.opt_f64("contamination")?,
+        bootstrap: p.bool("bootstrap", d.bootstrap)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Random trees embedding configuration.
+pub fn embedding_config(p: &mut Params) -> Result<EmbeddingConfig> {
+    let d = EmbeddingConfig::default();
+    Ok(EmbeddingConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        max_depth: p.usize("max_depth", d.max_depth)?,
+        min_samples_split: p.usize("min_samples_split", d.min_samples_split)?,
+        min_samples_leaf: p.usize("min_samples_leaf", d.min_samples_leaf)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Density estimation configuration.
+pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
+    let d = DensityConfig::default();
+    Ok(DensityConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        min_leaf_size: p.usize("min_leaf_size", d.min_leaf_size)?,
+        max_leaf_size: p.usize("max_leaf_size", d.max_leaf_size)?,
+        max_depth: p.opt_usize("max_depth")?,
+        max_features: p.max_features("max_features", d.max_features)?,
+        sample_fraction: p.f64("sample_fraction", d.sample_fraction)?,
+        prune_alpha: p.f64("prune_alpha", d.prune_alpha)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Probabilistic regression configuration.
+pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
+    let name = p.str("distribution", "normal")?;
+    let df = p.opt_f64("df")?;
+    let dist = Distribution::parse(&name, df)?;
+    let d = ProbRegConfig::default_for(dist);
+    Ok(ProbRegConfig {
+        distribution: dist,
+        n_iter: p.usize("n_iter", d.n_iter)?,
+        learning_rate: p.f64("learning_rate", d.learning_rate)?,
+        tree: tree_config(p, &d.tree)?,
+        natural_gradient: p.bool("natural_gradient", d.natural_gradient)?,
+        subsample: p.f64("subsample", d.subsample)?,
+        binning: binning_config(p, &d.binning)?,
+        early_stopping_rounds: p.opt_usize("early_stopping_rounds")?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Model kinds accepted by [`param_names`].
+pub const MODEL_KINDS: [&str; 6] = [
+    "forest",
+    "boost",
+    "isolation",
+    "embedding",
+    "density",
+    "probreg",
+];
+
+/// Every parameter key accepted by a model kind, sorted.
+pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
+    let mut p = Params::default();
+    match kind {
+        "forest" => {
+            let task = forest_task(&mut p)?;
+            {
+                forest_config(&mut p, task)?;
+            }
+        }
+        "boost" => {
+            boost_config(&mut p)?;
+        }
+        "isolation" => {
+            isolation_config(&mut p)?;
+        }
+        "embedding" => {
+            embedding_config(&mut p)?;
+        }
+        "density" => {
+            density_config(&mut p)?;
+        }
+        "probreg" => {
+            probreg_config(&mut p)?;
+        }
+        _ => {
+            return Err(BambooError::InvalidParameter(format!(
+                "unknown model kind '{kind}'"
+            )));
+        }
+    }
+    Ok(p.read_keys())
+}
+
+/// Minimal parser for flat JSON objects of scalars.
+mod json {
+    use super::Value;
+    use crate::error::{BambooError, Result};
+    use std::collections::BTreeMap;
+
+    struct P<'a> {
+        s: &'a [u8],
+        i: usize,
+    }
+
+    fn err(msg: &str) -> BambooError {
+        BambooError::InvalidParameter(format!("invalid parameter JSON: {msg}"))
+    }
+
+    impl P<'_> {
+        fn ws(&mut self) {
+            while self.i < self.s.len() && self.s[self.i].is_ascii_whitespace() {
+                self.i += 1;
+            }
+        }
+        fn eat(&mut self, c: u8) -> Result<()> {
+            self.ws();
+            if self.s.get(self.i) == Some(&c) {
+                self.i += 1;
+                Ok(())
+            } else {
+                Err(err(&format!("expected '{}'", c as char)))
+            }
+        }
+        fn string(&mut self) -> Result<String> {
+            self.eat(b'"')?;
+            let mut out = String::new();
+            loop {
+                let c = *self
+                    .s
+                    .get(self.i)
+                    .ok_or_else(|| err("unterminated string"))?;
+                self.i += 1;
+                match c {
+                    b'"' => return Ok(out),
+                    b'\\' => {
+                        let e = *self.s.get(self.i).ok_or_else(|| err("bad escape"))?;
+                        self.i += 1;
+                        match e {
+                            b'"' => out.push('"'),
+                            b'\\' => out.push('\\'),
+                            b'/' => out.push('/'),
+                            b'n' => out.push('\n'),
+                            b't' => out.push('\t'),
+                            b'r' => out.push('\r'),
+                            b'u' => {
+                                let hex = self
+                                    .s
+                                    .get(self.i..self.i + 4)
+                                    .ok_or_else(|| err("bad \\u escape"))?;
+                                let code = u32::from_str_radix(
+                                    std::str::from_utf8(hex).map_err(|_| err("bad hex"))?,
+                                    16,
+                                )
+                                .map_err(|_| err("bad hex"))?;
+                                out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                                self.i += 4;
+                            }
+                            _ => return Err(err("bad escape")),
+                        }
+                    }
+                    _ => {
+                        // Copy a run of UTF-8 bytes.
+                        let start = self.i - 1;
+                        while self.i < self.s.len()
+                            && self.s[self.i] != b'"'
+                            && self.s[self.i] != b'\\'
+                        {
+                            self.i += 1;
+                        }
+                        out.push_str(
+                            std::str::from_utf8(&self.s[start..self.i])
+                                .map_err(|_| err("invalid utf-8"))?,
+                        );
+                    }
+                }
+            }
+        }
+        fn value(&mut self) -> Result<Value> {
+            self.ws();
+            let rest = &self.s[self.i..];
+            for (lit, v) in [
+                (&b"null"[..], Value::Null),
+                (b"true", Value::Bool(true)),
+                (b"false", Value::Bool(false)),
+            ] {
+                if rest.starts_with(lit) {
+                    self.i += lit.len();
+                    return Ok(v);
+                }
+            }
+            if rest.first() == Some(&b'"') {
+                return Ok(Value::Str(self.string()?));
+            }
+            let start = self.i;
+            while self.i < self.s.len()
+                && matches!(
+                    self.s[self.i],
+                    b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
+                )
+            {
+                self.i += 1;
+            }
+            let t = std::str::from_utf8(&self.s[start..self.i]).map_err(|_| err("bad number"))?;
+            if t.is_empty() {
+                return Err(err("expected a scalar value"));
+            }
+            if !t.contains(['.', 'e', 'E']) {
+                if let Ok(v) = t.parse::<i64>() {
+                    return Ok(Value::Int(v));
+                }
+            }
+            t.parse::<f64>()
+                .map(Value::Float)
+                .map_err(|_| err("bad number"))
+        }
+    }
+
+    pub fn parse_flat_object(text: &str) -> Result<BTreeMap<String, Value>> {
+        let mut p = P {
+            s: text.as_bytes(),
+            i: 0,
+        };
+        let mut map = BTreeMap::new();
+        p.eat(b'{')?;
+        p.ws();
+        if p.s.get(p.i) == Some(&b'}') {
+            p.i += 1;
+        } else {
+            loop {
+                let k = p.string()?;
+                p.eat(b':')?;
+                let v = p.value()?;
+                if map.insert(k.clone(), v).is_some() {
+                    return Err(err(&format!("duplicate key '{k}'")));
+                }
+                p.ws();
+                match p.s.get(p.i) {
+                    Some(b',') => p.i += 1,
+                    Some(b'}') => {
+                        p.i += 1;
+                        break;
+                    }
+                    _ => return Err(err("expected ',' or '}'")),
+                }
+            }
+        }
+        p.ws();
+        if p.i != p.s.len() {
+            return Err(err("trailing characters"));
+        }
+        Ok(map)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_and_rejects_unknown() {
+        let mut p = Params::from_json(
+            r#"{"n_trees": 10, "max_depth": null, "max_features": "sqrt", "x\u00e9": 1.5e0}"#,
+        )
+        .unwrap();
+        let cfg = forest_config(&mut p, ForestTask::Classification { n_classes: 2 }).unwrap();
+        assert_eq!(cfg.n_trees, 10);
+        assert_eq!(cfg.tree.max_features, MaxFeatures::Sqrt);
+        assert!(p.finish().is_err());
+    }
+
+    #[test]
+    fn names_cover_all_kinds() {
+        for k in MODEL_KINDS {
+            let names = param_names(k).unwrap();
+            assert!(names.contains(&"seed"), "{k}");
+        }
+        assert!(param_names("boost").unwrap().contains(&"growth"));
+    }
+}

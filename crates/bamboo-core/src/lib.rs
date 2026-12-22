@@ -11,6 +11,7 @@
 //! * [`io`] — the native binary model format.
 #![forbid(unsafe_code)]
 
+pub mod api;
 pub mod binning;
 pub mod data;
 pub mod distribution;
@@ -21,6 +22,7 @@ pub mod metrics;
 pub mod models;
 pub mod objective;
 pub mod parallel;
+pub mod params;
 pub mod rng;
 pub mod tree;
 

@@ -1,0 +1,252 @@
+//! A small, binding-friendly facade: fit any model from a JSON parameter object and
+//! compute any prediction "view" as a flat row-major `f64` matrix.
+//!
+//! Python and WebAssembly bindings call only this module, so they share
+//! parameter handling, validation and output shapes.
+
+use crate::data::Dataset;
+use crate::error::{BambooError, Result, ensure_data};
+use crate::io::Model;
+use crate::models::boosting::{Booster, EvalSet};
+use crate::models::density::DensityModel;
+use crate::models::embedding::RandomTreesEmbedding;
+use crate::models::forest::RandomForest;
+use crate::models::isolation::IsolationForest;
+use crate::models::probreg::ProbabilisticRegressor;
+use crate::params::{self, Params};
+
+/// Optional held-out data.
+#[derive(Debug, Clone, Copy)]
+pub struct Eval<'a, 'b> {
+    pub data: &'b Dataset<'a>,
+    pub y: &'b [f64],
+    pub sample_weight: Option<&'b [f64]>,
+}
+
+/// Fit a model of `kind` (see [`params::MODEL_KINDS`]).
+pub fn fit(
+    kind: &str,
+    data: &Dataset<'_>,
+    y: Option<&[f64]>,
+    sample_weight: Option<&[f64]>,
+    eval: Option<Eval<'_, '_>>,
+    params_json: &str,
+) -> Result<Model> {
+    let mut p = Params::from_json(params_json)?;
+    let need_y =
+        || y.ok_or_else(|| BambooError::InvalidData(format!("'{kind}' requires a target")));
+    let model = match kind {
+        "forest" => {
+            let task = params::forest_task(&mut p)?;
+            let cfg = params::forest_config(&mut p, task)?;
+            p.finish()?;
+            Model::Forest(RandomForest::fit(
+                data,
+                need_y()?,
+                sample_weight,
+                task,
+                &cfg,
+            )?)
+        }
+        "boost" => {
+            let cfg = params::boost_config(&mut p)?;
+            p.finish()?;
+            let ev = eval.map(|e| EvalSet {
+                data: e.data,
+                y: e.y,
+                sample_weight: e.sample_weight,
+            });
+            Model::Boost(Booster::fit(data, need_y()?, sample_weight, ev, &cfg)?)
+        }
+        "isolation" => {
+            let cfg = params::isolation_config(&mut p)?;
+            p.finish()?;
+            Model::Isolation(IsolationForest::fit(data, &cfg)?)
+        }
+        "embedding" => {
+            let cfg = params::embedding_config(&mut p)?;
+            p.finish()?;
+            Model::Embedding(RandomTreesEmbedding::fit(data, &cfg)?)
+        }
+        "density" => {
+            let cfg = params::density_config(&mut p)?;
+            p.finish()?;
+            Model::Density(DensityModel::fit(data, &cfg)?)
+        }
+        "probreg" => {
+            let cfg = params::probreg_config(&mut p)?;
+            p.finish()?;
+            let ev = eval.map(|e| (e.data, e.y));
+            Model::ProbReg(ProbabilisticRegressor::fit(
+                data,
+                need_y()?,
+                sample_weight,
+                ev,
+                &cfg,
+            )?)
+        }
+        _ => {
+            return Err(BambooError::InvalidParameter(format!(
+                "unknown model kind '{kind}'"
+            )));
+        }
+    };
+    Ok(model)
+}
+
+/// Name of the model kind.
+pub fn kind(model: &Model) -> &'static str {
+    match model {
+        Model::Forest(_) => "forest",
+        Model::Boost(_) => "boost",
+        Model::Isolation(_) => "isolation",
+        Model::Embedding(_) => "embedding",
+        Model::Density(_) => "density",
+        Model::ProbReg(_) => "probreg",
+    }
+}
+
+/// Compute a prediction view; returns `(values, n_columns)` (row-major).
+///
+/// Views: forest — `predict`, `leaves`; boost — `predict`, `raw`; isolation —
+/// `score_samples`, `decision_function`; embedding — `leaves` (global one-hot
+/// column per tree); density — `density`, `log_density`; probreg — `predict`
+/// (mean), `params`, `raw`, `variance`. `n_iter` limits boosting iterations, `y`
+/// is required by the probreg `nll` view.
+pub fn predict(
+    model: &Model,
+    data: &Dataset<'_>,
+    view: &str,
+    y: Option<&[f64]>,
+    n_jobs: i32,
+) -> Result<(Vec<f64>, usize)> {
+    let n = data.n_rows();
+    let as_f64 = |v: Vec<u32>| v.into_iter().map(f64::from).collect::<Vec<f64>>();
+    let out = match (model, view) {
+        (Model::Forest(m), "predict") => (m.predict(data, n_jobs)?, m.n_outputs()),
+        (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Boost(m), "predict") => (m.predict(data, None, n_jobs)?, m.n_outputs()),
+        (Model::Boost(m), "raw") => (m.predict_raw(data, None, n_jobs)?, m.n_outputs()),
+        (Model::Isolation(m), "score_samples") => (m.score_samples(data, n_jobs)?, 1),
+        (Model::Isolation(m), "decision_function") => (m.decision_function(data, n_jobs)?, 1),
+        (Model::Embedding(m), "leaves") => {
+            (as_f64(m.transform_indices(data, n_jobs)?), m.trees.len())
+        }
+        (Model::Density(m), "density") => (m.density(data, n_jobs)?, 1),
+        (Model::Density(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "predict") => (m.predict_mean(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "params") => {
+            (m.predict_params(data, n_jobs)?, m.distribution.n_params())
+        }
+        (Model::ProbReg(m), "raw") => (m.predict_raw(data, n_jobs)?, m.distribution.n_params()),
+        (Model::ProbReg(m), "variance") => (m.predict_variance(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "nll") => {
+            let y =
+                y.ok_or_else(|| BambooError::InvalidData("the 'nll' view requires y".into()))?;
+            (m.nll(data, y, n_jobs)?, 1)
+        }
+        _ => {
+            return Err(BambooError::InvalidParameter(format!(
+                "view '{view}' is not available for a '{}' model",
+                kind(model)
+            )));
+        }
+    };
+    ensure_data!(out.0.len() == n * out.1, "internal shape error");
+    Ok(out)
+}
+
+fn json_f64(v: f64) -> String {
+    if v.is_finite() {
+        format!("{v:?}")
+    } else {
+        "null".into()
+    }
+}
+
+fn json_list(v: &[f64]) -> String {
+    let items: Vec<String> = v.iter().map(|&x| json_f64(x)).collect();
+    format!("[{}]", items.join(","))
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Fitted attributes as a JSON object (feature names, importances, scores, ...).
+pub fn summary_json(model: &Model) -> String {
+    let mut fields: Vec<(String, String)> = vec![("kind".into(), json_str(kind(model)))];
+    let (specs, trees) = match model {
+        Model::Forest(m) => (&m.specs, &m.trees),
+        Model::Boost(m) => (&m.specs, &m.trees),
+        Model::Isolation(m) => (&m.specs, &m.trees),
+        Model::Embedding(m) => (&m.specs, &m.trees),
+        Model::Density(m) => (&m.specs, &m.trees),
+        Model::ProbReg(m) => (&m.specs, &m.trees),
+    };
+    let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
+    fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
+    fields.push(("n_trees".into(), trees.len().to_string()));
+    let opt_usize = |v: Option<usize>| v.map_or("null".to_string(), |b| b.to_string());
+    match model {
+        Model::Forest(m) => {
+            fields.push((
+                "feature_importances".into(),
+                json_list(&m.feature_importances),
+            ));
+            fields.push((
+                "oob_score".into(),
+                m.oob_score.map_or("null".into(), json_f64),
+            ));
+            fields.push(("n_outputs".into(), m.n_outputs().to_string()));
+        }
+        Model::Boost(m) => {
+            fields.push((
+                "feature_importances".into(),
+                json_list(&m.feature_importances),
+            ));
+            fields.push(("best_iteration".into(), opt_usize(m.best_iteration)));
+            fields.push(("eval_history".into(), json_list(&m.eval_history)));
+            fields.push(("base_score".into(), json_list(&m.base_score)));
+            fields.push(("n_outputs".into(), m.n_outputs().to_string()));
+        }
+        Model::Isolation(m) => {
+            fields.push(("offset".into(), json_f64(m.offset)));
+            fields.push(("max_samples".into(), m.max_samples.to_string()));
+        }
+        Model::Embedding(m) => {
+            fields.push(("n_output_features".into(), m.n_output_features.to_string()));
+        }
+        Model::Density(_) => {}
+        Model::ProbReg(m) => {
+            fields.push((
+                "feature_importances".into(),
+                json_list(&m.feature_importances),
+            ));
+            fields.push(("best_iteration".into(), opt_usize(m.best_iteration)));
+            fields.push(("eval_history".into(), json_list(&m.eval_history)));
+            let pn: Vec<String> = m
+                .distribution
+                .param_names()
+                .iter()
+                .map(|s| json_str(s))
+                .collect();
+            fields.push(("param_names".into(), format!("[{}]", pn.join(","))));
+        }
+    }
+    let body: Vec<String> = fields
+        .into_iter()
+        .map(|(k, v)| format!("{}:{}", json_str(&k), v))
+        .collect();
+    format!("{{{}}}", body.join(","))
+}

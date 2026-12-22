@@ -1,0 +1,391 @@
+"""Bamboo Boost estimators (gradient boosting with CatBoost-like defaults)."""
+
+from __future__ import annotations
+
+from typing import Any, ClassVar
+
+import numpy as np
+
+from bamboo._base import BambooEstimator, _seed
+from bamboo._data import CoreColumn, to_core_columns
+from bamboo._docs import document
+from bamboo._metrics import accuracy_score, r2_score
+
+_LOSS_OVERRIDE_REG = (
+    "{'squared_error', 'absolute_error', 'huber', 'quantile', 'poisson', 'gamma', 'tweedie'}",
+    "Training loss. Count / positive targets use a log link (``poisson``, ``gamma``, ``tweedie``).",
+)
+_LOSS_OVERRIDE_CLF = ("{'log_loss'}", "Training loss: binary or multinomial cross-entropy.")
+
+
+class _BaseBoost(BambooEstimator):
+    _kind: ClassVar[str] = "boost"
+    _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
+    _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {
+        "validation_fraction",
+        "alpha",
+        "tweedie_power",
+    }
+    loss: str
+    alpha: float
+    tweedie_power: float
+    validation_fraction: float | None
+    early_stopping_rounds: int | None
+    random_state: Any
+
+    def _loss_param(self) -> float | None:
+        loss = self.loss
+        if loss in ("quantile", "huber"):
+            return float(self.alpha)
+        if loss == "tweedie":
+            return float(self.tweedie_power)
+        return None
+
+    def _boost_fit(self, X: Any, y: Any, sample_weight: Any, eval_set: Any, encode_y: Any) -> None:
+        columns, y = self._prepare_fit(X, y)
+        y = encode_y(np.asarray(y), fitting=True)
+        eval_data: tuple[list[CoreColumn], np.ndarray, np.ndarray | None] | None = None
+        if eval_set is None and self.validation_fraction is not None:
+            seed = _seed(self.random_state)
+            Xt, yt, Xv, yv, tr, _ = self._split_validation(X, y, self.validation_fraction, seed)
+            columns = to_core_columns(Xt, self._schema)
+            if sample_weight is not None:
+                sample_weight = np.asarray(sample_weight)[tr]
+            y = yt
+            eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
+        elif eval_set is not None:
+            if not isinstance(eval_set, (tuple, list)) or len(eval_set) not in (2, 3):
+                raise ValueError(
+                    "eval_set must be (X_val, y_val) or (X_val, y_val, sample_weight_val)"
+                )
+            Xv, yv = eval_set[0], eval_set[1]
+            wv = None if len(eval_set) == 2 else np.ascontiguousarray(eval_set[2], dtype=np.float64)
+            yv = encode_y(np.asarray(yv), fitting=False)
+            eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), wv)
+        if self.early_stopping_rounds is not None and eval_data is None:
+            raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
+        extra: dict[str, Any] = {"loss_param": self._loss_param()}
+        extra.update(self._extra_core())
+        self._fit_core(columns, np.asarray(y, dtype=np.float64), sample_weight, extra, eval_data)
+
+    def _extra_core(self) -> dict[str, Any]:
+        return {}
+
+    @property
+    def best_iteration_(self) -> int | None:
+        """Best iteration on the validation set (0-based), when early stopping ran."""
+        self._check_fitted()
+        return self._summary.get("best_iteration")
+
+    @property
+    def evals_result_(self) -> list[float]:
+        """Validation metric after each iteration (empty without validation data)."""
+        self._check_fitted()
+        return [float("nan") if v is None else v for v in self._summary.get("eval_history", [])]
+
+
+@document(
+    "Gradient boosting regressor (Bamboo Boost).",
+    overrides={"loss": _LOSS_OVERRIDE_REG},
+    extra="""
+    Notes
+    -----
+    Defaults follow CatBoost: symmetric (oblivious) trees of depth 6, L2 leaf
+    regularisation 3, 254 quantile bins, 80% row subsampling.
+    """,
+)
+class BoostRegressor(_BaseBoost):
+    def __init__(
+        self,
+        loss: str = "squared_error",
+        *,
+        n_estimators: int = 500,
+        learning_rate: float = 0.08,
+        growth: str = "oblivious",
+        max_depth: int | None = 6,
+        max_leaf_nodes: int | None = None,
+        min_samples_leaf: int = 1,
+        min_child_weight: float = 0.0,
+        l2_reg: float = 3.0,
+        l1_reg: float = 0.0,
+        min_gain: float = 0.0,
+        subsample: float = 0.8,
+        max_features: str | int | float | None = None,
+        max_bins: int = 254,
+        binning: str = "quantile",
+        max_cat_onehot: int = 4,
+        cat_smooth: float = 10.0,
+        early_stopping_rounds: int | None = None,
+        validation_fraction: float | None = None,
+        eval_metric: str | None = None,
+        tolerance: float = 0.0,
+        alpha: float = 0.9,
+        tweedie_power: float = 1.5,
+        categorical_features: Any = "auto",
+        n_jobs: int = -1,
+        random_state: Any = 0,
+    ) -> None:
+        self.loss = loss
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.growth = growth
+        self.max_depth = max_depth
+        self.max_leaf_nodes = max_leaf_nodes
+        self.min_samples_leaf = min_samples_leaf
+        self.min_child_weight = min_child_weight
+        self.l2_reg = l2_reg
+        self.l1_reg = l1_reg
+        self.min_gain = min_gain
+        self.subsample = subsample
+        self.max_features = max_features
+        self.max_bins = max_bins
+        self.binning = binning
+        self.max_cat_onehot = max_cat_onehot
+        self.cat_smooth = cat_smooth
+        self.early_stopping_rounds = early_stopping_rounds
+        self.validation_fraction = validation_fraction
+        self.eval_metric = eval_metric
+        self.tolerance = tolerance
+        self.alpha = alpha
+        self.tweedie_power = tweedie_power
+        self.categorical_features = categorical_features
+        self.n_jobs = n_jobs
+        self.random_state = random_state
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None, eval_set: Any = None
+    ) -> BoostRegressor:
+        """Fit the model.
+
+        Parameters
+        ----------
+        X : array-like, pandas/polars DataFrame or mapping
+            Training data.
+        y : array-like of shape (n_samples,) or str
+            Targets, or the name of the target column in ``X``.
+        sample_weight : array-like of shape (n_samples,), optional
+            Sample weights.
+        eval_set : tuple, optional
+            ``(X_val, y_val)`` or ``(X_val, y_val, sample_weight_val)`` used for
+            early stopping and ``evals_result_``.
+
+        Returns
+        -------
+        self
+        """
+        self._boost_fit(X, y, sample_weight, eval_set, lambda v, fitting: v.astype(np.float64))
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        """Predicted mean (inverse link applied).
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            Predictions.
+        """
+        return self._predict_view(X, "predict")[:, 0]
+
+    def score(self, X: Any, y: Any) -> float:
+        """Coefficient of determination R².
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        y : array-like
+            True targets.
+
+        Returns
+        -------
+        float
+            R².
+        """
+        return r2_score(np.asarray(y, dtype=np.float64), self.predict(X))
+
+
+@document(
+    "Gradient boosting classifier (Bamboo Boost); binary and multiclass.",
+    overrides={"loss": _LOSS_OVERRIDE_CLF},
+    extra="""
+    Notes
+    -----
+    Multiclass problems grow one multi-output tree per iteration (softmax), like
+    CatBoost's ``MultiClass`` loss.
+    """,
+)
+class BoostClassifier(_BaseBoost):
+    def __init__(
+        self,
+        loss: str = "log_loss",
+        *,
+        n_estimators: int = 500,
+        learning_rate: float = 0.08,
+        growth: str = "oblivious",
+        max_depth: int | None = 6,
+        max_leaf_nodes: int | None = None,
+        min_samples_leaf: int = 1,
+        min_child_weight: float = 0.0,
+        l2_reg: float = 3.0,
+        l1_reg: float = 0.0,
+        min_gain: float = 0.0,
+        subsample: float = 0.8,
+        max_features: str | int | float | None = None,
+        max_bins: int = 254,
+        binning: str = "quantile",
+        max_cat_onehot: int = 4,
+        cat_smooth: float = 10.0,
+        early_stopping_rounds: int | None = None,
+        validation_fraction: float | None = None,
+        eval_metric: str | None = None,
+        tolerance: float = 0.0,
+        categorical_features: Any = "auto",
+        n_jobs: int = -1,
+        random_state: Any = 0,
+    ) -> None:
+        self.loss = loss
+        self.n_estimators = n_estimators
+        self.learning_rate = learning_rate
+        self.growth = growth
+        self.max_depth = max_depth
+        self.max_leaf_nodes = max_leaf_nodes
+        self.min_samples_leaf = min_samples_leaf
+        self.min_child_weight = min_child_weight
+        self.l2_reg = l2_reg
+        self.l1_reg = l1_reg
+        self.min_gain = min_gain
+        self.subsample = subsample
+        self.max_features = max_features
+        self.max_bins = max_bins
+        self.binning = binning
+        self.max_cat_onehot = max_cat_onehot
+        self.cat_smooth = cat_smooth
+        self.early_stopping_rounds = early_stopping_rounds
+        self.validation_fraction = validation_fraction
+        self.eval_metric = eval_metric
+        self.tolerance = tolerance
+        self.categorical_features = categorical_features
+        self.n_jobs = n_jobs
+        self.random_state = random_state
+
+    def _encode_y(self, y: np.ndarray, *, fitting: bool) -> np.ndarray:
+        if fitting:
+            self.classes_, codes = np.unique(y, return_inverse=True)
+            if len(self.classes_) < 2:
+                raise ValueError("classification needs at least two classes")
+            return codes.astype(np.float64)
+        idx = np.searchsorted(self.classes_, y)
+        idx = np.clip(idx, 0, len(self.classes_) - 1)
+        if not np.all(self.classes_[idx] == y):
+            raise ValueError("eval_set contains labels not seen in training")
+        return idx.astype(np.float64)
+
+    def _extra_core(self) -> dict[str, Any]:
+        return {"n_classes": len(self.classes_)}
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None, eval_set: Any = None
+    ) -> BoostClassifier:
+        """Fit the model.
+
+        Parameters
+        ----------
+        X : array-like, pandas/polars DataFrame or mapping
+            Training data.
+        y : array-like of shape (n_samples,) or str
+            Class labels, or the name of the label column in ``X``.
+        sample_weight : array-like of shape (n_samples,), optional
+            Sample weights.
+        eval_set : tuple, optional
+            ``(X_val, y_val)`` or ``(X_val, y_val, sample_weight_val)`` used for
+            early stopping and ``evals_result_``.
+
+        Returns
+        -------
+        self
+        """
+        self._boost_fit(X, y, sample_weight, eval_set, self._encode_y)
+        return self
+
+    @property
+    def n_classes_(self) -> int:
+        """Number of classes."""
+        return len(self.classes_)
+
+    def decision_function(self, X: Any) -> np.ndarray:
+        """Raw scores (log-odds / softmax logits).
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,) for binary, (n_samples, n_classes) otherwise
+            Raw scores.
+        """
+        raw = self._predict_view(X, "raw")
+        return raw[:, 0] if raw.shape[1] == 1 else raw
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """Class probabilities.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_classes)
+            Probabilities, columns ordered as ``classes_``.
+        """
+        p = self._predict_view(X, "predict")
+        if p.shape[1] == 1:
+            return np.column_stack([1.0 - p[:, 0], p[:, 0]])
+        return p
+
+    def predict(self, X: Any) -> np.ndarray:
+        """Most probable class.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples,)
+            Predicted labels.
+        """
+        proba = self.predict_proba(X)
+        return self.classes_[np.argmax(proba, axis=1)]
+
+    def score(self, X: Any, y: Any) -> float:
+        """Accuracy.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        y : array-like
+            True labels.
+
+        Returns
+        -------
+        float
+            Accuracy.
+        """
+        return accuracy_score(np.asarray(y), self.predict(X))
+
+    def _extra_state(self) -> dict[str, Any]:
+        return {"classes": self.classes_.tolist()}
+
+    def _restore_extra_state(self, state: dict[str, Any]) -> None:
+        self.classes_ = np.asarray(state["classes"])

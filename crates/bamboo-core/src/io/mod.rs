@@ -7,6 +7,7 @@
 //! version  u32      FORMAT_VERSION
 //! kind     u8       ModelKind
 //! payload  ...      model specific (see the `encode_*` functions)
+//! metadata str      free-form UTF-8 (bindings store JSON: labels, vocabularies, params)
 //! checksum u64      FNV-1a 64 of every preceding byte
 //! ```
 //!
@@ -49,8 +50,18 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 impl Model {
-    /// Serialise to bytes.
+    /// Serialise to bytes without metadata.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.to_bytes_with_metadata("")
+    }
+
+    /// Deserialise from bytes, discarding metadata.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        Ok(Self::from_bytes_with_metadata(bytes)?.0)
+    }
+
+    /// Serialise to bytes with a binding-defined metadata string.
+    pub fn to_bytes_with_metadata(&self, metadata: &str) -> Vec<u8> {
         let mut w = Writer::default();
         w.bytes(MAGIC);
         w.u32(FORMAT_VERSION);
@@ -80,13 +91,14 @@ impl Model {
                 codec::encode_probreg(&mut w, m);
             }
         }
+        w.str(metadata);
         let sum = fnv1a(&w.buf);
         w.u64(sum);
         w.buf
     }
 
-    /// Deserialise from bytes.
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+    /// Deserialise from bytes, returning the model and its metadata string.
+    pub fn from_bytes_with_metadata(bytes: &[u8]) -> Result<(Self, String)> {
         if bytes.len() < 8 + 4 + 1 + 8 || &bytes[..8] != MAGIC {
             return Err(BambooError::Format("not a Bamboo model (bad magic)".into()));
         }
@@ -113,9 +125,10 @@ impl Model {
             6 => Self::ProbReg(codec::decode_probreg(&mut r)?),
             k => return Err(BambooError::Format(format!("unknown model kind {k}"))),
         };
+        let metadata = r.str()?;
         if !r.is_empty() {
             return Err(BambooError::Format("trailing bytes after model".into()));
         }
-        Ok(model)
+        Ok((model, metadata))
     }
 }

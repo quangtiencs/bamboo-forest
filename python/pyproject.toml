@@ -1,0 +1,57 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "bamboo-ml"
+description = "Fast, accurate tree ensembles: random forests, boosting, density estimation, probabilistic regression, isolation forests and embeddings."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = ["numpy>=1.23"]
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+pandas = ["pandas>=1.5"]
+polars = ["polars>=0.20"]
+
+[dependency-groups]
+dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1"]
+
+[tool.maturin]
+manifest-path = "../crates/bamboo-python/Cargo.toml"
+python-source = "."
+module-name = "bamboo._core"
+features = ["pyo3/extension-module"]
+include = ["bamboo/py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["../docs/_build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "RUF", "D", "PT", "NPY", "PERF"]
+# N803/N806: `X` is the scikit-learn convention for feature matrices.
+ignore = ["D105", "D107", "D203", "D213", "D413", "N803", "N806"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ty.environment]
+python = "../.venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --doctest-modules --import-mode=importlib"
