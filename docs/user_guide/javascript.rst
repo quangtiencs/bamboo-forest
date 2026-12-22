@@ -20,5 +20,16 @@ Parameters use the core names (``n_trees``, ``n_iter``, ``max_depth``...); see
 :doc:`../api/parameters`. Integer-coded categorical columns are declared with a
 ``{columnIndex: cardinality}`` map.
 
+Every model exposes the core's prediction views through
+``model.predict(x, view, y?)``. For example ``"shap"`` gives SHAP values, and the
+probabilistic-regression views ``"quantile"`` and ``"cdf"`` take one level or
+outcome per row:
+
+.. code-block:: ts
+
+   const m = bb.fit("probreg", rows, { y, params: { distribution: "gamma" } });
+   const p90 = m.predict(rows, "quantile", new Float64Array(rows.length).fill(0.9));
+   const shap = bb.load(bytesFromPython).predict(rows, "shap");
+
 ``make test-interop`` saves a model from Python and checks that JavaScript
 reproduces its predictions exactly.

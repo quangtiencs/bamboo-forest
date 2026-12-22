@@ -32,6 +32,8 @@ export interface BambooExports {
     nCols: number,
     kindsPtr: number,
     cardsPtr: number,
+    yPtr: number,
+    yLen: number,
     outCols: number,
   ): number;
   bb_summary(handle: number, outLen: number): number;

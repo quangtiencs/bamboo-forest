@@ -82,6 +82,27 @@ test("boosting regression and binary round trip", () => {
   assert.throws(() => loaded.predict(x), BambooError);
 });
 
+test("probabilistic regression quantiles and cdf", () => {
+  const r = lcg(5);
+  const x: number[][] = [];
+  const y: number[] = [];
+  for (let i = 0; i < 400; i++) {
+    const a = r();
+    x.push([a]);
+    y.push(1 + 2 * a + (r() - 0.5));
+  }
+  const m = bb.fit("probreg", x, { y, params: { distribution: "normal", n_iter: 50 } });
+  const probe = x.slice(0, 5);
+  const median = m.predict(probe, "quantile", [0.5, 0.5, 0.5, 0.5, 0.5]).values;
+  const mean = m.predict(probe, "predict").values;
+  for (let i = 0; i < 5; i++) assert.ok(Math.abs((median[i] ?? 0) - (mean[i] ?? 0)) < 1e-9);
+  const q9 = m.predict(probe, "quantile", new Float64Array(5).fill(0.9)).values;
+  const cdf = m.predict(probe, "cdf", q9).values;
+  for (const c of cdf) assert.ok(Math.abs(c - 0.9) < 1e-9);
+  assert.throws(() => m.predict(probe, "cdf"), BambooError);
+  m.free();
+});
+
 test("isolation forest flags an outlier", () => {
   const r = lcg(5);
   const x: number[][] = Array.from({ length: 300 }, () => [r(), r()]);

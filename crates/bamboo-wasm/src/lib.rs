@@ -185,7 +185,9 @@ pub unsafe extern "C" fn bb_fit(
 }
 
 /// Compute a prediction view. Returns an f64 buffer of `n_rows * out_cols` values
-/// (free it with `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error.
+/// (free it with `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error. `y`
+/// (`y_len = n_rows`, or 0 for none) feeds the probreg `nll` / `cdf` (outcomes)
+/// and `quantile` (levels) views.
 ///
 /// # Safety
 /// Same buffer contract as [`bb_fit`]; `out_cols` must be writable.
@@ -199,6 +201,8 @@ pub unsafe extern "C" fn bb_predict(
     n_cols: usize,
     kinds_ptr: *const u8,
     cards_ptr: *const u32,
+    y_ptr: *const f64,
+    y_len: usize,
     out_cols: *mut usize,
 ) -> *mut f64 {
     // SAFETY: forwarded caller contract.
@@ -214,7 +218,8 @@ pub unsafe extern "C" fn bb_predict(
             }
         };
         let ds = dataset(&m)?;
-        let (values, k) = with_model(handle, |(model, _)| api::predict(model, &ds, view, None, 1))?;
+        let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
+        let (values, k) = with_model(handle, |(model, _)| api::predict(model, &ds, view, y, 1))?;
         let p = bb_alloc(values.len() * 8) as *mut f64;
         unsafe {
             std::ptr::copy_nonoverlapping(values.as_ptr(), p, values.len());
@@ -410,6 +415,8 @@ mod tests {
                 2,
                 kinds.as_ptr(),
                 cards.as_ptr(),
+                std::ptr::null(),
+                0,
                 &mut k,
             )
         };

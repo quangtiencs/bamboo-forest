@@ -122,15 +122,18 @@ export class Model {
   /**
    * Compute a prediction view (`predict`, `raw`, `leaves`, `score_samples`, ...).
    * `shap` gives exact SHAP values of the raw output: `nCols = (features + 1) * outputs`,
-   * the last feature slot holding the expected value.
+   * the last feature slot holding the expected value. `y` (one value per row) feeds
+   * the probabilistic-regression views `nll` and `cdf` (outcomes) and `quantile`
+   * (levels in [0, 1]).
    */
-  predict(x: FeatureMatrix, view = "predict"): Prediction {
+  predict(x: FeatureMatrix, view = "predict", y?: ArrayLike<number>): Prediction {
     const d = toDense(x);
     const [kinds, cards] = columnMeta(d.nCols, this.categorical);
     const arena = new Arena(this.wasm);
     try {
       const [xp] = arena.f64(d.data);
       const [vp, vl] = arena.str(view);
+      const [yp, yl] = y ? arena.f64(y) : [0, 0];
       const out = arena.slot();
       const ptr = this.wasm.bb_predict(
         this.live(),
@@ -141,6 +144,8 @@ export class Model {
         d.nCols,
         arena.u8(kinds),
         arena.u32(cards),
+        yp,
+        yl,
         out,
       );
       if (ptr === 0) raiseLastError(this.wasm);
