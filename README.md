@@ -39,7 +39,7 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
 - Deterministic: the same seed gives bit-identical models whatever the number of threads.
 - One portable binary model format shared by Python and JavaScript; exact ONNX export of forests and boosters.
 
-`benchmarks/compare.py` (100 000 rows, 25% held out, 8-core laptop; more in the algorithm pages of the docs):
+`benchmarks/compare.py` (100 000 rows, 25% held out, Apple M2 with 8 cores; more in the algorithm pages of the docs):
 
 | Model | Classification (accuracy, fit) | Regression (R², fit) |
 |---|---|---|
