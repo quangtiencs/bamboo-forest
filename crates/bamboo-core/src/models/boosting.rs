@@ -6,7 +6,7 @@
 
 use super::cat_encoding::{CatEncoding, TargetEncoding};
 use crate::binning::{BinnedMatrix, Binner, BinningConfig};
-use crate::data::{Dataset, FeatureSpec};
+use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
 use crate::metrics::{EarlyStopping, Metric};
 use crate::objective::Loss;
@@ -143,6 +143,11 @@ impl Booster {
         if let Some(e) = &eval {
             e.data.check_schema(&ds.specs())?;
         }
+        let is_categorical: Vec<bool> = (0..ds.n_features())
+            .map(|j| matches!(ds.column(j), ColumnData::Categorical(_)))
+            .collect();
+        cfg.tree
+            .check_monotone(ds.n_features(), &is_categorical, k)?;
 
         // Replace high-cardinality categorical features by target statistics.
         let (encoding, train_cols) = TargetEncoding::fit(
@@ -161,6 +166,15 @@ impl Booster {
             encoded_ds = encoding.dataset(input_ds, &train_cols)?;
             &encoded_ds
         };
+        // Constraints follow their features into the encoded column order.
+        let mut tree_cfg = cfg.tree.clone();
+        if !tree_cfg.monotone.is_empty() && !encoding.is_empty() {
+            tree_cfg.monotone = encoding
+                .source_features(input_ds.n_features())
+                .iter()
+                .map(|&f| cfg.tree.monotone[f])
+                .collect();
+        }
         let eval_cols = eval.as_ref().map(|e| encoding.transform(e.data));
         let encoded_eval = match (&eval, &eval_cols) {
             (Some(e), Some(c)) if !encoding.is_empty() => Some(encoding.dataset(e.data, c)?),
@@ -246,7 +260,7 @@ impl Booster {
                 (0..n as u32).collect()
             };
             let mut tree_rng = rng.fork(it as u64);
-            let mut tree = grow_tree(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
+            let mut tree = grow_tree(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
             tree.scale(cfg.learning_rate);
             add_tree_binned(&tree, &bins, &mut raw, k, threads);
             if let Some((eb, er)) = eval_state.as_mut() {
@@ -448,5 +462,79 @@ mod tests {
         let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
         let p = m.predict(&ds, None, 1).unwrap();
         assert!(Metric::Accuracy.evaluate(&y, &p, 3, None) > 0.97);
+    }
+
+    /// Predictions along a grid of feature `f`, other features fixed at row `r`.
+    fn profile(m: &Booster, x: &[f64], p: usize, r: usize, f: usize) -> Vec<f64> {
+        let grid: Vec<f64> = (0..=60).map(|i| -3.0 + 0.1 * i as f64).collect();
+        let mut rows = Vec::new();
+        for &v in &grid {
+            let mut row = x[r * p..(r + 1) * p].to_vec();
+            row[f] = v;
+            rows.extend(row);
+        }
+        let ds = Dataset::from_row_major_f64(&rows, grid.len(), p).unwrap();
+        m.predict_raw(&ds, None, 1).unwrap()
+    }
+
+    #[test]
+    fn monotone_constraints_hold_for_every_growth_policy() {
+        let mut rng = Rng::new(9);
+        let (n, p) = (2000, 3);
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let v: Vec<f64> = (0..p).map(|_| rng.normal()).collect();
+            // Increasing in x0 on average but locally wiggly; decreasing in x1.
+            y.push(v[0] + 0.8 * (3.0 * v[0]).sin() - v[1] + 0.5 * v[2] + 0.5 * rng.normal());
+            x.extend(v);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        for (growth, honest) in [
+            (GrowthPolicy::DepthWise, false),
+            (GrowthPolicy::LeafWise, false),
+            (GrowthPolicy::Oblivious, false),
+            (GrowthPolicy::DepthWise, true),
+        ] {
+            let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+            cfg.n_iter = 100;
+            cfg.learning_rate = 0.2;
+            cfg.tree.growth = growth;
+            cfg.tree.max_leaves = Some(31);
+            if honest {
+                cfg.tree.leaf_estimation = crate::tree::LeafEstimation::Honest(0.5);
+            }
+            cfg.tree.monotone = vec![1, -1, 0];
+            let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            for r in 0..20 {
+                let up = profile(&m, &x, p, r, 0);
+                assert!(
+                    up.windows(2).all(|w| w[1] >= w[0] - 1e-12),
+                    "{growth:?} x0 {up:?}"
+                );
+                let down = profile(&m, &x, p, r, 1);
+                assert!(
+                    down.windows(2).all(|w| w[1] <= w[0] + 1e-12),
+                    "{growth:?} x1"
+                );
+            }
+            // Without the constraint the wiggle is learned (the profile is not monotone).
+            cfg.tree.monotone.clear();
+            let free = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            let up = profile(&free, &x, p, 0, 0);
+            assert!(up.windows(2).any(|w| w[1] < w[0] - 1e-6), "{growth:?}");
+        }
+    }
+
+    #[test]
+    fn monotone_constraints_are_validated() {
+        let x = [0.0, 1.0, 2.0, 3.0];
+        let ds = Dataset::from_row_major_f64(&x, 4, 1).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.tree.monotone = vec![1, 0];
+        assert!(Booster::fit(&ds, &[0.0, 1.0, 2.0, 3.0], None, None, &cfg).is_err());
+        let mut cfg = BoostConfig::default_for(Loss::MultiLogLoss { n_classes: 3 });
+        cfg.tree.monotone = vec![1];
+        assert!(Booster::fit(&ds, &[0.0, 1.0, 2.0, 1.0], None, None, &cfg).is_err());
     }
 }

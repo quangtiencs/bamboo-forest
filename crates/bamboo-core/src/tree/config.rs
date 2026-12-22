@@ -116,6 +116,9 @@ pub struct TreeConfig {
     pub max_cat_onehot: usize,
     /// Additive smoothing of the gradient ratio used to sort categories.
     pub cat_smooth: f64,
+    /// Monotone constraint per feature (`1` increasing, `-1` decreasing, `0` none);
+    /// empty = no constraints. Single-output trees only.
+    pub monotone: Vec<i8>,
 }
 
 impl Default for TreeConfig {
@@ -135,6 +138,7 @@ impl Default for TreeConfig {
             max_features: MaxFeatures::All,
             max_cat_onehot: 4,
             cat_smooth: 10.0,
+            monotone: Vec::new(),
         }
     }
 }
@@ -169,6 +173,99 @@ impl TreeConfig {
                 "oblivious trees require max_depth in [1, 16]"
             );
         }
+        ensure_param!(
+            self.monotone.iter().all(|c| (-1..=1).contains(c)),
+            "monotone constraints must be -1, 0 or 1"
+        );
         Ok(())
+    }
+
+    /// Monotone constraint of feature `f` (0 when unconstrained).
+    #[inline]
+    pub fn monotone_of(&self, f: usize) -> i8 {
+        self.monotone.get(f).copied().unwrap_or(0)
+    }
+
+    /// Check the constraints against a training set: one per feature, none on a
+    /// categorical feature, and only for single-output trees.
+    pub fn check_monotone(
+        &self,
+        n_features: usize,
+        is_categorical: &[bool],
+        k: usize,
+    ) -> Result<()> {
+        if self.monotone.iter().all(|&c| c == 0) {
+            return Ok(());
+        }
+        ensure_param!(
+            k == 1,
+            "monotone constraints need a single output (regression, binary classification \
+             with boosting)"
+        );
+        ensure_param!(
+            self.monotone.len() == n_features,
+            "monotone constraints: expected {n_features} values (one per feature), got {}",
+            self.monotone.len()
+        );
+        for (f, &c) in self.monotone.iter().enumerate() {
+            ensure_param!(
+                c == 0 || !is_categorical[f],
+                "monotone constraint on categorical feature {f}"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Range a node's (single) output value is clamped to by monotone constraints.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bounds {
+    pub lo: f64,
+    pub hi: f64,
+}
+
+impl Bounds {
+    pub const NONE: Bounds = Bounds {
+        lo: f64::NEG_INFINITY,
+        hi: f64::INFINITY,
+    };
+
+    #[inline]
+    pub fn clamp(self, w: f64) -> f64 {
+        w.clamp(self.lo, self.hi)
+    }
+
+    #[inline]
+    pub fn is_none(self) -> bool {
+        self == Self::NONE
+    }
+
+    /// Bounds of the two children of a split with constraint `c` whose children
+    /// take the (already clamped) values `wl`, `wr`.
+    pub fn children(self, c: i8, wl: f64, wr: f64) -> (Bounds, Bounds) {
+        let mid = 0.5 * (wl + wr);
+        match c {
+            1 => (
+                Bounds {
+                    lo: self.lo,
+                    hi: mid,
+                },
+                Bounds {
+                    lo: mid,
+                    hi: self.hi,
+                },
+            ),
+            -1 => (
+                Bounds {
+                    lo: mid,
+                    hi: self.hi,
+                },
+                Bounds {
+                    lo: self.lo,
+                    hi: mid,
+                },
+            ),
+            _ => (self, self),
+        }
     }
 }

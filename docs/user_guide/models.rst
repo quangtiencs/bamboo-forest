@@ -53,6 +53,22 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
    >>> reg.n_trees_ == reg.best_iteration_ + 1
    True
 
+Monotone constraints
+~~~~~~~~~~~~~~~~~~~~
+
+Domain knowledge such as "the premium never decreases with the number of
+claims" can be enforced with ``monotone_constraints`` (one value per feature, or
+a mapping from feature names / indices); see :doc:`../algorithms/trees`:
+
+.. doctest::
+
+   >>> x = np.random.default_rng(1).uniform(size=(1000, 2))
+   >>> y = x[:, 0] + 0.3 * np.sin(12 * x[:, 0]) + x[:, 1]
+   >>> mono = bamboo.BoostRegressor(n_estimators=100, monotone_constraints=[1, 0]).fit(x, y)
+   >>> grid = np.column_stack([np.linspace(0, 1, 50), np.full(50, 0.5)])
+   >>> bool(np.all(np.diff(mono.predict(grid)) >= 0))
+   True
+
 Probabilistic regression
 ------------------------
 

@@ -6,7 +6,7 @@
 //! one-hot targets, Gini) reduction times the node size.
 
 use super::bitset::Bitset;
-use super::config::{Splitter, TreeConfig};
+use super::config::{Bounds, Splitter, TreeConfig};
 use crate::rng::Rng;
 
 /// L1 soft-threshold.
@@ -47,6 +47,51 @@ pub fn leaf_values(entry: &[f64], k: usize, l1: f64, l2: f64, out: &mut [f64]) {
             0.0
         };
     }
+}
+
+/// Newton leaf value of a single output, `-T(G) / (H + λ2)`.
+#[inline]
+pub fn leaf_value_1(g: f64, h: f64, l1: f64, l2: f64) -> f64 {
+    let h = h + l2;
+    if h > 0.0 {
+        -soft_threshold(g, l1) / h
+    } else {
+        0.0
+    }
+}
+
+/// Score of a single-output leaf forced to value `w`:
+/// `-(2 (G w + λ1 |w|) + (H + λ2) w²)`, equal to [`score`] at the optimal `w`.
+#[inline]
+pub fn score_at(g: f64, h: f64, w: f64, l1: f64, l2: f64) -> f64 {
+    -(2.0 * (g * w + l1 * w.abs()) + (h + l2) * w * w)
+}
+
+/// Monotone-constrained gain of a single-output split: children values are
+/// clamped to `bounds`; `None` when their order violates constraint `c`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub fn constrained_gain(
+    (gl, hl): (f64, f64),
+    (gr, hr): (f64, f64),
+    parent_score: f64,
+    c: i8,
+    bounds: Bounds,
+    l1: f64,
+    l2: f64,
+) -> Option<f64> {
+    let wl = bounds.clamp(leaf_value_1(gl, hl, l1, l2));
+    let wr = bounds.clamp(leaf_value_1(gr, hr, l1, l2));
+    if (c > 0 && wl > wr) || (c < 0 && wl < wr) {
+        return None;
+    }
+    Some(score_at(gl, hl, wl, l1, l2) + score_at(gr, hr, wr, l1, l2) - parent_score)
+}
+
+/// Score of a single-output node whose value is clamped to `bounds`.
+#[inline]
+pub fn bounded_score(g: f64, h: f64, bounds: Bounds, l1: f64, l2: f64) -> f64 {
+    score_at(g, h, bounds.clamp(leaf_value_1(g, h, l1, l2)), l1, l2)
 }
 
 /// Which bins go left.
@@ -94,14 +139,27 @@ impl SplitContext<'_> {
         2 * self.k + 1
     }
 
-    /// Gain of `left` vs `total` if the split satisfies the constraints.
+    /// Parent score: [`score`], or the clamped single-output score under bounds.
+    fn parent_score(&self, total: &[f64], bounds: Bounds) -> f64 {
+        if self.k == 1 && !bounds.is_none() {
+            bounded_score(total[0], total[1], bounds, self.cfg.l1, self.cfg.l2)
+        } else {
+            score(total, self.k, self.cfg.l1, self.cfg.l2)
+        }
+    }
+
+    /// Gain of `left` vs `total` if the split satisfies the constraints
+    /// (`c`: monotone constraint of the feature, `bounds`: the node's value range).
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     fn eval(
         &self,
         left: &[f64],
         total: &[f64],
         parent_score: f64,
         right: &mut [f64],
+        c: i8,
+        bounds: Bounds,
     ) -> Option<f64> {
         let k = self.k;
         let cfg = self.cfg;
@@ -115,23 +173,36 @@ impl SplitContext<'_> {
         if left[k] < cfg.min_hessian_leaf || right[k] < cfg.min_hessian_leaf {
             return None;
         }
+        if k == 1 && (c != 0 || !bounds.is_none()) {
+            return constrained_gain(
+                (left[0], left[1]),
+                (right[0], right[1]),
+                parent_score,
+                c,
+                bounds,
+                cfg.l1,
+                cfg.l2,
+            );
+        }
         let gain = score(left, k, cfg.l1, cfg.l2) + score(right, k, cfg.l1, cfg.l2) - parent_score;
         Some(gain)
     }
 
-    /// Best split of feature `f` given its histogram and the node totals.
+    /// Best split of feature `f` given its histogram, the node totals and the
+    /// range the node's value is clamped to by monotone constraints.
     pub fn best_for_feature(
         &self,
         f: usize,
         is_categorical: bool,
         hist: &[f64],
         total: &[f64],
+        bounds: Bounds,
         rng: &mut Rng,
     ) -> Option<Candidate> {
         if is_categorical {
-            self.best_categorical(f, hist, total, rng)
+            self.best_categorical(f, hist, total, bounds, rng)
         } else {
-            self.best_numerical(f, hist, total, rng)
+            self.best_numerical(f, hist, total, bounds, rng)
         }
     }
 
@@ -140,18 +211,20 @@ impl SplitContext<'_> {
         f: usize,
         hist: &[f64],
         total: &[f64],
+        bounds: Bounds,
         rng: &mut Rng,
     ) -> Option<Candidate> {
         if self.k == 1 && self.cfg.splitter == Splitter::Best {
-            return self.best_numerical_k1(f, hist, total);
+            return self.best_numerical_k1(f, hist, total, bounds);
         }
+        let c = self.cfg.monotone_of(f);
         let s = self.stride();
         let k = self.k;
         let nb = hist.len() / s;
         let m = nb - 1;
         let miss = &hist[m * s..(m + 1) * s];
         let has_missing = miss[2 * k] > 0.0;
-        let parent = score(total, k, self.cfg.l1, self.cfg.l2);
+        let parent = self.parent_score(total, bounds);
         let first = (0..m).find(|&b| hist[b * s + 2 * k] > 0.0)?;
         let last = (0..m).rev().find(|&b| hist[b * s + 2 * k] > 0.0)?;
         if first == last {
@@ -181,8 +254,8 @@ impl SplitContext<'_> {
                 continue; // same partition as the previous non-empty bin
             }
             let mut consider = |left: &[f64], default_left: bool, best: &mut Option<Candidate>| {
-                if let Some(gain) = self.eval(left, total, parent, &mut right)
-                    && best.as_ref().is_none_or(|c| gain > c.gain)
+                if let Some(gain) = self.eval(left, total, parent, &mut right, c, bounds)
+                    && best.as_ref().is_none_or(|b| gain > b.gain)
                 {
                     *best = Some(Candidate {
                         feature: f,
@@ -208,8 +281,16 @@ impl SplitContext<'_> {
     }
 
     /// Allocation-free scan for a single output (the common boosting case).
-    fn best_numerical_k1(&self, f: usize, hist: &[f64], total: &[f64]) -> Option<Candidate> {
+    fn best_numerical_k1(
+        &self,
+        f: usize,
+        hist: &[f64],
+        total: &[f64],
+        bounds: Bounds,
+    ) -> Option<Candidate> {
         let cfg = self.cfg;
+        let c = cfg.monotone_of(f);
+        let constrained = c != 0 || !bounds.is_none();
         let (l1, l2) = (cfg.l1, cfg.l2);
         let min_leaf = cfg.min_samples_leaf as f64;
         let sc = |g: f64, h: f64| {
@@ -226,7 +307,18 @@ impl SplitContext<'_> {
         let (mg, mh, mc) = (hist[3 * m], hist[3 * m + 1], hist[3 * m + 2]);
         let has_missing = mc > 0.0;
         let (tg, th, tc) = (total[0], total[1], total[2]);
-        let parent = sc(tg, th);
+        let parent = if constrained {
+            bounded_score(tg, th, bounds, l1, l2)
+        } else {
+            sc(tg, th)
+        };
+        let gain_of = |gl: f64, hl: f64, gr: f64, hr: f64| -> Option<f64> {
+            if constrained {
+                constrained_gain((gl, hl), (gr, hr), parent, c, bounds, l1, l2)
+            } else {
+                Some(sc(gl, hl) + sc(gr, hr) - parent)
+            }
+        };
         let last = (0..m).rev().find(|&b| hist[3 * b + 2] > 0.0)?;
         let (mut gl, mut hl, mut cl) = (0.0, 0.0, 0.0);
         let mut best_gain = f64::NEG_INFINITY;
@@ -248,13 +340,12 @@ impl SplitContext<'_> {
                 && cr >= min_leaf
                 && hl >= cfg.min_hessian_leaf
                 && hr >= cfg.min_hessian_leaf
+                && let Some(gain) = gain_of(gl, hl, gr, hr)
+                && gain > best_gain
             {
-                let gain = sc(gl, hl) + sc(gr, hr) - parent;
-                if gain > best_gain {
-                    best_gain = gain;
-                    best_bin = b;
-                    best_left = if has_missing { false } else { cl >= cr };
-                }
+                best_gain = gain;
+                best_bin = b;
+                best_left = if has_missing { false } else { cl >= cr };
             }
             if has_missing {
                 let (g2, h2, c2) = (gl + mg, hl + mh, cl + mc);
@@ -263,13 +354,12 @@ impl SplitContext<'_> {
                     && cr >= min_leaf
                     && h2 >= cfg.min_hessian_leaf
                     && hr >= cfg.min_hessian_leaf
+                    && let Some(gain) = gain_of(g2, h2, gr, hr)
+                    && gain > best_gain
                 {
-                    let gain = sc(g2, h2) + sc(gr, hr) - parent;
-                    if gain > best_gain {
-                        best_gain = gain;
-                        best_bin = b;
-                        best_left = true;
-                    }
+                    best_gain = gain;
+                    best_bin = b;
+                    best_left = true;
                 }
             }
         }
@@ -286,6 +376,7 @@ impl SplitContext<'_> {
         f: usize,
         hist: &[f64],
         total: &[f64],
+        bounds: Bounds,
         rng: &mut Rng,
     ) -> Option<Candidate> {
         let s = self.stride();
@@ -294,7 +385,7 @@ impl SplitContext<'_> {
         let m = nb - 1;
         let miss = &hist[m * s..(m + 1) * s];
         let has_missing = miss[2 * k] > 0.0;
-        let parent = score(total, k, self.cfg.l1, self.cfg.l2);
+        let parent = self.parent_score(total, bounds);
         let present: Vec<usize> = (0..m).filter(|&b| hist[b * s + 2 * k] > 0.0).collect();
         if present.len() < 2 {
             return None;
@@ -367,7 +458,7 @@ impl SplitContext<'_> {
                 } else {
                     l[2 * k] >= total[2 * k] - l[2 * k]
                 };
-                if let Some(gain) = self.eval(&l, total, parent, &mut right)
+                if let Some(gain) = self.eval(&l, total, parent, &mut right, 0, bounds)
                     && best.as_ref().is_none_or(|c| gain > c.gain)
                 {
                     let mut bins_left = Bitset::with_capacity(nb);
@@ -402,7 +493,7 @@ mod tests {
         let cfg = TreeConfig::default();
         let ctx = SplitContext { cfg: &cfg, k: 1 };
         let c = ctx
-            .best_for_feature(0, false, &hist, &total, &mut Rng::new(0))
+            .best_for_feature(0, false, &hist, &total, Bounds::NONE, &mut Rng::new(0))
             .unwrap();
         assert_eq!(c.kind, CandidateKind::Numerical { bin: 1 });
         assert!((c.gain - 100.0).abs() < 1e-9);

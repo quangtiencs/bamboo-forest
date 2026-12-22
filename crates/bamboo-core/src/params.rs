@@ -201,9 +201,30 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
         max_features: p.max_features("max_features", defaults.max_features)?,
         max_cat_onehot: p.usize("max_cat_onehot", defaults.max_cat_onehot)?,
         cat_smooth: p.f64("cat_smooth", defaults.cat_smooth)?,
+        monotone: match p.opt_str("monotone_constraints")? {
+            None => defaults.monotone.clone(),
+            Some(text) => parse_monotone(&text)?,
+        },
     };
     cfg.validate()?;
     Ok(cfg)
+}
+
+/// Monotone constraints as a comma-separated list of `-1`, `0`, `1` (one per feature).
+fn parse_monotone(text: &str) -> Result<Vec<i8>> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|t| match t.trim() {
+            "1" | "+1" => Ok(1),
+            "0" => Ok(0),
+            "-1" => Ok(-1),
+            other => Err(BambooError::InvalidParameter(format!(
+                "monotone_constraints: expected -1, 0 or 1, got '{other}'"
+            ))),
+        })
+        .collect()
 }
 
 /// Binning parameters.

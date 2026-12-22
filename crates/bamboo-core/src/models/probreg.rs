@@ -113,6 +113,8 @@ impl ProbabilisticRegressor {
         };
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
         let bins = binner.transform(ds, cfg.n_jobs)?;
+        cfg.tree
+            .check_monotone(ds.n_features(), &bins.is_categorical, p)?;
         let ctx = GrowContext {
             bins: &bins,
             feature_bins: &binner.features,

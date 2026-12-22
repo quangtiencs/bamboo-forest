@@ -77,6 +77,32 @@ otherwise categories are sorted by the smoothed gradient ratio
 :math:`G/(H + \text{cat\_smooth})` and the best prefix is chosen (the optimal
 binary partition for one output, Fisher 1958; LightGBM's approach).
 
+Monotone constraints
+--------------------
+
+``monotone_constraints`` forces single-output models (regression, binary
+boosting, one-parameter distributions such as Poisson) to be non-decreasing
+(``1``) or non-increasing (``-1``) in chosen numerical features, all other
+features fixed. The guarantee is structural (XGBoost's method):
+
+* every node carries a range :math:`[l, u]` for its value; leaf values and the
+  values used to score candidate splits are clamped to it, and the gain is
+  computed at the clamped values
+  (:math:`-(2(Gw + \lambda_1|w|) + (H + \lambda_2) w^2)`);
+* a split on a constrained feature whose clamped children are in the wrong
+  order is rejected; otherwise its children get the ranges :math:`[l, m]` and
+  :math:`[m, u]` (swapped for ``-1``) with :math:`m` the mean of the two
+  children values. Every leaf left of the split is then at most :math:`m` and
+  every leaf right of it at least :math:`m`, whatever happens below;
+* oblivious trees split every node of a level at once, so a node where the
+  order would be violated is not rejected. It contributes no gain and both
+  children start from the parent's value, and the ranges still guarantee
+  monotonicity;
+* honest (held-out) leaf values are clamped to the same ranges.
+
+Sums of monotone trees are monotone, so boosters and forests are too; tests
+check the predictions on grids for every growth policy.
+
 SHAP values
 -----------
 

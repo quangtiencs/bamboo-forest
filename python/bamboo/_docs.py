@@ -95,6 +95,14 @@ PARAMS: dict[str, tuple[str, str]] = {
         "polars ``Categorical``/``Enum`` columns. Integer columns listed here are used "
         "as category codes (negative = missing).",
     ),
+    "monotone_constraints": (
+        "sequence of {-1, 0, 1} or dict, default=None",
+        "Force the prediction to be non-decreasing (1) or non-increasing (-1) in a "
+        "feature, everything else fixed: one value per input feature, or a mapping "
+        "from feature names or indices to constraints (others unconstrained). "
+        "Numerical features only; single-output models only (regression, binary "
+        "boosting, one-parameter distributions).",
+    ),
     "text_features": (
         "list of str/int, boolean mask or None",
         "Columns holding free text. Each is tokenised (lower case, ``\\w+`` words) and "

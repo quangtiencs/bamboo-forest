@@ -7,10 +7,13 @@
 use std::collections::VecDeque;
 
 use super::bitset::Bitset;
-use super::config::{GrowthPolicy, LeafEstimation, TreeConfig};
+use super::config::{Bounds, GrowthPolicy, LeafEstimation, TreeConfig};
 use super::histogram::{self, Histogram};
 use super::model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
-use super::split::{Candidate, CandidateKind, SplitContext, leaf_values, score};
+use super::split::{
+    Candidate, CandidateKind, SplitContext, bounded_score, constrained_gain, leaf_value_1,
+    leaf_values, score,
+};
 use crate::binning::{BinnedMatrix, FeatureBins};
 use crate::rng::Rng;
 
@@ -189,14 +192,26 @@ pub fn grow_tree(
         }
         LeafEstimation::Honest(_) => None,
     };
+    // Value range of every leaf under monotone constraints (leaf-indexed).
+    let mut leaf_bounds = Vec::new();
     let mut model = match cfg.growth {
-        GrowthPolicy::Oblivious => TreeModel::Oblivious(grow_oblivious(cfg, ctx, g, rows, rng)),
-        _ => TreeModel::Standard(grow_standard(cfg, ctx, g, rows, rng)),
+        GrowthPolicy::Oblivious => {
+            TreeModel::Oblivious(grow_oblivious(cfg, ctx, g, rows, rng, &mut leaf_bounds))
+        }
+        _ => TreeModel::Standard(grow_standard(cfg, ctx, g, rows, rng, &mut leaf_bounds)),
     };
     if let Some(est) = estimate_rows {
-        reestimate_leaves(&mut model, cfg, ctx.bins, g, &est);
+        reestimate_leaves(&mut model, cfg, ctx.bins, g, &est, &leaf_bounds);
     }
     model
+}
+
+/// Clamp a single-output leaf value to its monotone-constraint range.
+#[inline]
+fn clamp_leaf(values: &mut [f64], bounds: Bounds) {
+    if let [v] = values {
+        *v = bounds.clamp(*v);
+    }
 }
 
 /// Recompute leaf values from held-out rows (honest estimation). Leaves without
@@ -207,6 +222,7 @@ fn reestimate_leaves(
     bins: &BinnedMatrix,
     g: &Gradients<'_>,
     rows: &[u32],
+    leaf_bounds: &[Bounds],
 ) {
     let k = g.k;
     let s = 2 * k + 1;
@@ -228,6 +244,7 @@ fn reestimate_leaves(
         let e = &acc[leaf * s..(leaf + 1) * s];
         if e[2 * k] > 0.0 {
             leaf_values(e, k, cfg.l1, cfg.l2, &mut out);
+            clamp_leaf(&mut out, leaf_bounds[leaf]);
             vals[leaf * k..(leaf + 1) * k].copy_from_slice(&out);
         }
     }
@@ -241,6 +258,7 @@ struct Open {
     total: Vec<f64>,
     hist: Option<Histogram>,
     best: Option<Candidate>,
+    bounds: Bounds,
 }
 
 fn grow_standard(
@@ -249,6 +267,7 @@ fn grow_standard(
     g: &Gradients<'_>,
     mut rows: Vec<u32>,
     rng: &mut Rng,
+    leaf_bounds: &mut Vec<Bounds>,
 ) -> Tree {
     let k = g.k;
     let bins = ctx.bins;
@@ -297,11 +316,19 @@ fn grow_standard(
         // Per-feature generators keep the result independent of the thread count.
         let seeds: Vec<u64> = features.iter().map(|_| rng.next_u64()).collect();
         let total = &open.total;
+        let bounds = open.bounds;
         let eval_feature = |i: usize| {
             let f = features[i];
             let h = hist.feature(f).expect("candidate feature histogram exists");
             let mut feature_rng = Rng::new(seeds[i]);
-            split_ctx.best_for_feature(f, bins.is_categorical[f], h, total, &mut feature_rng)
+            split_ctx.best_for_feature(
+                f,
+                bins.is_categorical[f],
+                h,
+                total,
+                bounds,
+                &mut feature_rng,
+            )
         };
         let work: usize = features.iter().map(|&f| bins.n_bins[f]).sum::<usize>() * k;
         let threads = if work < 1 << 15 { 1 } else { ctx.threads };
@@ -333,6 +360,7 @@ fn grow_standard(
         total: root_total,
         hist: None,
         best: None,
+        bounds: Bounds::NONE,
     };
     evaluate(&mut root_open, &rows, rng);
     let mut frontier: VecDeque<Open> = VecDeque::from([root_open]);
@@ -364,6 +392,8 @@ fn grow_standard(
         let can_split = n_leaves < max_leaves && open.best.is_some();
         if !can_split {
             leaf_values(&open.total, k, cfg.l1, cfg.l2, &mut leaf_buf);
+            clamp_leaf(&mut leaf_buf, open.bounds);
+            leaf_bounds.push(open.bounds);
             let node = &mut tree.nodes[open.node];
             node.leaf = (tree.leaf_values.len() / k) as u32;
             tree.leaf_values.extend_from_slice(&leaf_buf);
@@ -401,6 +431,13 @@ fn grow_standard(
             node.gain = cand.gain;
         }
         n_leaves += 1;
+        let (left_bounds, right_bounds) = match cfg.monotone_of(cand.feature) {
+            0 => (open.bounds, open.bounds),
+            c => {
+                let w = |t: &[f64]| open.bounds.clamp(leaf_value_1(t[0], t[1], cfg.l1, cfg.l2));
+                open.bounds.children(c, w(&lt), w(&rt))
+            }
+        };
         let mut lo = Open {
             node: li,
             start: open.start,
@@ -409,6 +446,7 @@ fn grow_standard(
             total: lt,
             hist: lh,
             best: None,
+            bounds: left_bounds,
         };
         let mut ro = Open {
             node: ri,
@@ -418,6 +456,7 @@ fn grow_standard(
             total: rt,
             hist: rh,
             best: None,
+            bounds: right_bounds,
         };
         evaluate(&mut lo, &rows, rng);
         evaluate(&mut ro, &rows, rng);
@@ -427,15 +466,37 @@ fn grow_standard(
     tree
 }
 
-/// Gain contributed by one segment for a left entry (0 when constraints fail).
+/// Gain contributed by one segment for a left entry (0 when constraints fail;
+/// a monotone violation leaves both children at one value, so it gains nothing).
 #[inline]
-fn segment_gain(left: &[f64], total: &[f64], parent_score: f64, k: usize, cfg: &TreeConfig) -> f64 {
+#[allow(clippy::too_many_arguments)]
+fn segment_gain(
+    left: &[f64],
+    total: &[f64],
+    parent_score: f64,
+    k: usize,
+    cfg: &TreeConfig,
+    c: i8,
+    bounds: Bounds,
+) -> f64 {
     if k == 1 {
         let (n, nl) = (total[2], left[2]);
         let nr = n - nl;
         let min_leaf = cfg.min_samples_leaf as f64;
         if n == 0.0 || nl < min_leaf || nr < min_leaf {
             return 0.0;
+        }
+        if c != 0 || !bounds.is_none() {
+            return constrained_gain(
+                (left[0], left[1]),
+                (total[0] - left[0], total[1] - left[1]),
+                parent_score,
+                c,
+                bounds,
+                cfg.l1,
+                cfg.l2,
+            )
+            .unwrap_or(0.0);
         }
         let sc = |g: f64, h: f64| {
             let h = h + cfg.l2;
@@ -474,6 +535,7 @@ fn grow_oblivious(
     g: &Gradients<'_>,
     mut rows: Vec<u32>,
     rng: &mut Rng,
+    leaf_bounds: &mut Vec<Bounds>,
 ) -> ObliviousTree {
     let k = g.k;
     let s = 2 * k + 1;
@@ -489,6 +551,7 @@ fn grow_oblivious(
     let root_hist = histogram::build(bins, &all_features, &rows, g, ctx.threads);
     let mut hists: Vec<Histogram> = vec![root_hist.clone()];
     let mut seg_totals: Vec<Vec<f64>> = vec![totals(&rows, g)];
+    let mut seg_bounds: Vec<Bounds> = vec![Bounds::NONE];
     let mut splits = Vec::new();
     let mut gains = Vec::new();
 
@@ -496,13 +559,21 @@ fn grow_oblivious(
         let features = candidate_features(n_features, cfg, rng);
         let parent_scores: Vec<f64> = seg_totals
             .iter()
-            .map(|t| score(t, k, cfg.l1, cfg.l2))
+            .zip(&seg_bounds)
+            .map(|(t, &b)| {
+                if k == 1 && !b.is_none() {
+                    bounded_score(t[0], t[1], b, cfg.l1, cfg.l2)
+                } else {
+                    score(t, k, cfg.l1, cfg.l2)
+                }
+            })
             .collect();
         // Evaluate features in parallel; per-feature generators keep results
         // independent of the number of threads.
         let seeds: Vec<u64> = features.iter().map(|_| rng.next_u64()).collect();
         let eval_feature = |idx: usize| -> Option<Candidate> {
             let f = features[idx];
+            let mono = cfg.monotone_of(f);
             let mut feature_rng = Rng::new(seeds[idx]);
             let rng = &mut feature_rng;
             let mut best: Option<Candidate> = None;
@@ -558,7 +629,10 @@ fn grow_oblivious(
                             left.copy_from_slice(&hf[m * s..(m + 1) * s]);
                         }
                         let mut start = 0usize;
-                        let mut cur = segment_gain(&left, t, parent_scores[si], k, cfg);
+                        let sg = |left: &[f64]| {
+                            segment_gain(left, t, parent_scores[si], k, cfg, mono, seg_bounds[si])
+                        };
+                        let mut cur = sg(&left);
                         for &b in &seg_bins[si] {
                             diff[start] += cur;
                             diff[b] -= cur;
@@ -566,7 +640,7 @@ fn grow_oblivious(
                                 left[i] += hf[b * s + i];
                             }
                             start = b;
-                            cur = segment_gain(&left, t, parent_scores[si], k, cfg);
+                            cur = sg(&left);
                         }
                         diff[start] += cur;
                         diff[m] -= cur;
@@ -669,7 +743,8 @@ fn grow_oblivious(
                                 }
                             }
                         }
-                        gain += segment_gain(&left, t, parent_scores[si], k, cfg);
+                        gain +=
+                            segment_gain(&left, t, parent_scores[si], k, cfg, mono, seg_bounds[si]);
                     }
                     if gain > cfg.min_gain && best.as_ref().is_none_or(|c| gain > c.gain) {
                         best = Some(Candidate { gain, ..cand });
@@ -733,10 +808,33 @@ fn grow_oblivious(
             .into_iter()
             .map(|h| h.expect("every segment has a histogram"))
             .collect();
-        seg_totals = hists
-            .iter()
-            .map(|h| totals_from_histogram(h, 0, k))
-            .collect();
+        let parent_totals = std::mem::replace(
+            &mut seg_totals,
+            hists
+                .iter()
+                .map(|h| totals_from_histogram(h, 0, k))
+                .collect(),
+        );
+        let mono = cfg.monotone_of(cand.feature);
+        let mut new_bounds = vec![Bounds::NONE; n_old * 2];
+        for i in 0..n_old {
+            let b = seg_bounds[i];
+            let (lb, rb) = if mono == 0 {
+                (b, b)
+            } else {
+                let w = |t: &[f64]| b.clamp(leaf_value_1(t[0], t[1], cfg.l1, cfg.l2));
+                let (mut wl, mut wr) = (w(&seg_totals[i]), w(&seg_totals[i + n_old]));
+                if (mono > 0 && wl > wr) || (mono < 0 && wl < wr) {
+                    // Violating segment: both children start from the parent's value.
+                    let wp = w(&parent_totals[i]);
+                    (wl, wr) = (wp, wp);
+                }
+                b.children(mono, wl, wr)
+            };
+            new_bounds[i] = lb;
+            new_bounds[i + n_old] = rb;
+        }
+        seg_bounds = new_bounds;
         gains.push(cand.gain);
         splits.push(to_split(&cand, &ctx.feature_bins[cand.feature]));
     }
@@ -749,7 +847,9 @@ fn grow_oblivious(
             cfg.l2,
             &mut leaf_values_out[i * k..(i + 1) * k],
         );
+        clamp_leaf(&mut leaf_values_out[i * k..(i + 1) * k], seg_bounds[i]);
     }
+    leaf_bounds.extend_from_slice(&seg_bounds);
     let leaf_counts = seg_totals.iter().map(|t| t[2 * k] as u32).collect();
     ObliviousTree {
         splits,

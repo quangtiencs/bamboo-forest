@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import warnings
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -230,9 +231,46 @@ class BambooEstimator:
         for k, v in self.get_params().items():
             if k in self._python_only:
                 continue
+            if k == "monotone_constraints":
+                v = self._monotone_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)
         out["seed"] = _seed(getattr(self, "random_state", 0))
         return out
+
+    def _monotone_param(self, value: Any) -> str | None:
+        """Monotone constraints per input feature -> one value per core feature."""
+        if value is None:
+            return None
+        schema = self._schema
+        sources = list(dict.fromkeys(f.source for f in schema.features))
+        if isinstance(value, Mapping):
+            by_source: dict[str, int] = {}
+            for key, c in value.items():
+                if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+                    if not 0 <= int(key) < len(sources):
+                        raise ValueError(f"monotone_constraints: no feature at index {key}")
+                    by_source[sources[int(key)]] = c
+                elif str(key) in sources:
+                    by_source[str(key)] = c
+                else:
+                    raise ValueError(f"monotone_constraints: unknown feature {key!r}")
+        else:
+            values = list(value)
+            if len(values) != len(sources):
+                raise ValueError(
+                    f"monotone_constraints has {len(values)} values, "
+                    f"expected one per feature ({len(sources)})"
+                )
+            by_source = dict(zip(sources, values, strict=True))
+        out = []
+        for f in schema.features:
+            c = by_source.get(f.source, 0)
+            if c not in (-1, 0, 1):
+                raise ValueError(f"monotone_constraints must be -1, 0 or 1, got {c!r}")
+            if c != 0 and f.kind == "categorical":
+                raise ValueError(f"monotone constraint on categorical feature {f.source!r}")
+            out.append(str(int(c)))
+        return ",".join(out)
 
     # -- data -----------------------------------------------------------------------
 
