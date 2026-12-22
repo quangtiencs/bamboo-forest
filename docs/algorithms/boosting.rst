@@ -62,6 +62,25 @@ CatBoost's: oblivious trees of depth 6, ``l2_reg=3``, 254 bins, 80% row
 subsampling, learning rate 0.08 for 500 iterations. ``growth="leafwise"`` with
 ``max_leaf_nodes=31`` gives a LightGBM-like model.
 
+CatBoost picks its learning rate from the data size. We compared both choices
+over 500 iterations (``benchmarks/compare.py`` problems, 25% held out):
+
+=========================  =========  ===============  =========
+Problem (rows)             CatBoost   Bamboo, 0.08     Bamboo, CatBoost's rate
+=========================  =========  ===============  =========
+classification 5 000       0.9408     0.9432           0.9336 (0.034)
+classification 20 000      0.9822     0.9828           0.9824 (0.062)
+classification 100 000     0.9777     0.9733           0.9776 (0.123)
+regression 5 000 (R²)      0.9494     0.9482           0.9471 (0.089)
+regression 20 000 (R²)     0.9543     0.9540           0.9534 (0.110)
+regression 100 000 (R²)    0.9587     0.9594           0.9585 (0.142)
+=========================  =========  ===============  =========
+
+Given the same rate, the two libraries match. The size-dependent rate only
+pays off on the largest classification problem, so the fixed default stays.
+For large data, raise ``learning_rate`` or ``n_estimators`` (with early
+stopping).
+
 Categorical features
 --------------------
 

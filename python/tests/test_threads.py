@@ -1,0 +1,76 @@
+"""ADR-6 / rule 5: results never depend on the number of threads."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pytest
+
+import bamboo
+
+# Large enough for the chunked parallel paths (gradients, NLL, partitions).
+N = 40_000
+
+
+@pytest.fixture(scope="module")
+def data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(N, 5))
+    x[rng.uniform(size=x.shape) < 0.02] = np.nan
+    y = np.exp(0.3 * np.nan_to_num(x[:, 0]) + 0.2 * np.nan_to_num(x[:, 1])) * rng.gamma(2.0, 0.5, N)
+    censored = rng.uniform(size=N) < 0.2
+    return x, y, censored
+
+
+CASES: list[tuple[str, Any, str]] = [
+    (
+        "rf",
+        lambda j: bamboo.RandomForestRegressor(n_estimators=8, max_depth=10, n_jobs=j),
+        "predict",
+    ),
+    ("rf-clf", lambda j: bamboo.RandomForestClassifier(n_estimators=8, n_jobs=j), "predict_proba"),
+    ("boost", lambda j: bamboo.BoostRegressor(n_estimators=30, n_jobs=j), "predict"),
+    (
+        "boost-depthwise",
+        lambda j: bamboo.BoostClassifier(n_estimators=20, growth="depthwise", n_jobs=j),
+        "predict_proba",
+    ),
+    (
+        "probreg",
+        lambda j: bamboo.ProbabilisticRegressor("gamma", n_estimators=30, n_jobs=j),
+        "predict",
+    ),
+    ("isolation", lambda j: bamboo.IsolationForest(n_estimators=20, n_jobs=j), "score_samples"),
+    ("embedding", lambda j: bamboo.RandomTreesEmbedding(n_estimators=10, n_jobs=j), "transform"),
+    ("density", lambda j: bamboo.DensityForest(n_estimators=10, n_jobs=j), "score_samples"),
+]
+
+
+@pytest.mark.parametrize(("name", "make", "method"), CASES, ids=[c[0] for c in CASES])
+def test_predictions_do_not_depend_on_threads(data, name, make, method):
+    x, y, _ = data
+    target = (y > np.median(y)).astype(int) if name.endswith("clf") or "depthwise" in name else y
+    out = []
+    for jobs in (1, 4):
+        est = make(jobs)
+        if name == "density":  # densities need complete rows
+            est.fit(np.nan_to_num(x))
+        elif name in ("isolation", "embedding"):
+            est.fit(x)
+        else:
+            est.fit(x, target)
+        probe = np.nan_to_num(x[:2000]) if name == "density" else x[:2000]
+        out.append(getattr(est, method)(probe))
+    np.testing.assert_array_equal(out[0], out[1])
+
+
+def test_censored_probreg_and_shap_do_not_depend_on_threads(data):
+    x, y, censored = data
+    out = []
+    for jobs in (1, 4):
+        m = bamboo.ProbabilisticRegressor("weibull", n_estimators=20, n_jobs=jobs)
+        m.fit(x, y, censored=censored)
+        out.append((m.predict(x[:500]), m.shap_values(x[:200])))
+    np.testing.assert_array_equal(out[0][0], out[1][0])
+    np.testing.assert_array_equal(out[0][1], out[1][1])
