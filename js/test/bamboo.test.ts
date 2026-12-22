@@ -103,6 +103,36 @@ test("probabilistic regression quantiles and cdf", () => {
   m.free();
 });
 
+test("censored survival times and the target encoder", () => {
+  const r = lcg(7);
+  const x: number[][] = [];
+  const y: number[] = [];
+  const censored: boolean[] = [];
+  for (let i = 0; i < 2000; i++) {
+    const event = -2 * Math.log(1 - r()); // exponential, mean 2
+    const end = -2 * Math.log(1 - r());
+    x.push([r()]);
+    y.push(Math.min(event, end));
+    censored.push(event > end);
+  }
+  const params = { distribution: "exponential", n_iter: 30 };
+  const fit = bb.fit("probreg", x, { y, censored, params });
+  const naive = bb.fit("probreg", x, { y, params });
+  const mean = (m: typeof fit) => m.predict([[0.5]], "predict").values[0] ?? 0;
+  assert.ok(Math.abs(mean(fit) - 2) < 0.3, `censored mean ${mean(fit)}`);
+  assert.ok(mean(naive) < 1.3, `naive mean ${mean(naive)}`);
+  assert.throws(() => bb.fit("forest", x, { y, censored }), BambooError);
+  fit.free();
+  naive.free();
+
+  const codes = Array.from({ length: 300 }, (_, i) => [i % 3]);
+  const target = codes.map(([c]) => (c ?? 0) * 10);
+  const enc = bb.fit("target_encoder", codes, { y: target, categorical: { 0: 3 } });
+  const full = enc.predict([[0], [1], [2]], "transform").values;
+  assert.ok(Math.abs((full[2] ?? 0) - 20) < 0.2 && (full[0] ?? 1) < 0.2);
+  enc.free();
+});
+
 test("isolation forest flags an outlier", () => {
   const r = lcg(5);
   const x: number[][] = Array.from({ length: 300 }, () => [r(), r()]);

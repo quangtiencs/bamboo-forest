@@ -103,6 +103,9 @@ other rows contribute the usual :math:`-\log p(y \mid \theta)`.
   the Fisher information of the *uncensored* distribution. The censored Fisher
   information has no closed form. The line search on the censored NLL keeps
   every step a descent step.
+* The constant starting point, the uncensored moment estimate, is biased towards
+  short durations. With censoring present, it is first moved to the censored
+  maximum-likelihood constant by natural-gradient steps with step halving.
 * Count distributions reject censoring.
 
 In a simulated Weibull study (20 000 rows, 56 % censored by an exponential

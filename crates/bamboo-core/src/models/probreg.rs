@@ -76,6 +76,60 @@ fn chunk_threads(n: usize, threads: usize) -> usize {
     if n >= 4 * CHUNK { threads } else { 1 }
 }
 
+/// Constant parameters maximising the censored likelihood, from the uncensored
+/// moment estimate `t0` (biased towards short durations): natural-gradient steps
+/// with step halving, so the NLL never increases.
+fn censored_init(
+    d: &Distribution,
+    y: &[f64],
+    censored: &[bool],
+    w: Option<&[f64]>,
+    t0: Vec<f64>,
+    threads: usize,
+) -> Vec<f64> {
+    let (n, p) = (y.len(), d.n_params());
+    let mut t = t0;
+    let nll = |t: &[f64]| {
+        let theta: Vec<f64> = (0..n).flat_map(|_| t.iter().copied()).collect();
+        mean_nll(d, y, Some(censored), &theta, None, w, threads)
+    };
+    let mut current = nll(&t);
+    for _ in 0..100 {
+        let mut step = vec![0.0; p];
+        let mut gi = vec![0.0; p];
+        let mut sw = 0.0;
+        for i in 0..n {
+            if censored[i] {
+                d.natural_grad_censored(y[i], &t, &mut gi);
+            } else {
+                d.natural_grad(y[i], &t, &mut gi);
+            }
+            let wi = w.map_or(1.0, |w| w[i]);
+            step.iter_mut().zip(&gi).for_each(|(s, g)| *s -= wi * g);
+            sw += wi;
+        }
+        step.iter_mut()
+            .for_each(|s| *s /= sw.max(f64::MIN_POSITIVE));
+        let mut scale = 1.0;
+        let mut accepted = false;
+        while scale >= 1.0 / 1024.0 {
+            let cand: Vec<f64> = t.iter().zip(&step).map(|(a, b)| a + scale * b).collect();
+            let l = nll(&cand);
+            if l.is_finite() && l < current {
+                t = cand;
+                accepted = current - l > 1e-12 * current.abs().max(1.0);
+                current = l;
+                break;
+            }
+            scale *= 0.5;
+        }
+        if !accepted {
+            break;
+        }
+    }
+    t
+}
+
 /// Early-stopping data: `(dataset, y, censored)`.
 pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [bool]>);
 
@@ -185,7 +239,10 @@ impl ProbabilisticRegressor {
             threads,
         };
 
-        let base_params = d.init(y);
+        let mut base_params = d.init(y);
+        if let Some(c) = censored.filter(|c| c.iter().any(|&b| b)) {
+            base_params = censored_init(&d, y, c, sample_weight, base_params, threads);
+        }
         let mut theta: Vec<f64> = (0..n).flat_map(|_| base_params.iter().copied()).collect();
         let mut eval_state = match eval {
             Some((ed, ey, ec)) => {
@@ -435,6 +492,34 @@ impl ProbabilisticRegressor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn censored_initialisation_is_the_maximum_likelihood_constant() {
+        // Exponential(mean 2) censored by an independent exponential(mean 2): the
+        // censored MLE of the mean is sum(y) / #events, the naive one about 1.
+        let mut rng = Rng::new(3);
+        let n = 4000;
+        let (mut y, mut c) = (Vec::new(), Vec::new());
+        for _ in 0..n {
+            let event = -2.0 * (1.0 - rng.next_f64()).ln();
+            let end = -2.0 * (1.0 - rng.next_f64()).ln();
+            y.push(event.min(end));
+            c.push(event > end);
+        }
+        let events = c.iter().filter(|&&b| !b).count() as f64;
+        let mle = y.iter().sum::<f64>() / events;
+        let x: Vec<f64> = (0..n).map(|i| i as f64).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Exponential);
+        cfg.n_iter = 1;
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, Some(&c), None, &cfg).unwrap();
+        assert!(
+            (m.base_params[0].exp() / mle - 1.0).abs() < 1e-6,
+            "{:?} {mle}",
+            m.base_params
+        );
+        assert!((mle - 2.0).abs() < 0.15);
+    }
 
     #[test]
     fn heteroscedastic_normal() {

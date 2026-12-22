@@ -20,6 +20,8 @@ export interface BambooExports {
     yLen: number,
     wPtr: number,
     wLen: number,
+    cPtr: number,
+    cLen: number,
     paramsPtr: number,
     paramsLen: number,
   ): number;

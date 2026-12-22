@@ -31,5 +31,10 @@ outcome per row:
    const p90 = m.predict(rows, "quantile", new Float64Array(rows.length).fill(0.9));
    const shap = bb.load(bytesFromPython).predict(rows, "shap");
 
+``fit`` options mirror Python: ``y``, ``sampleWeight``, ``categorical`` and, for
+``"probreg"``, ``censored`` (right-censoring flags for survival times). The
+``"target_encoder"`` kind gives ordered target statistics through the
+``"transform"`` and ``"ordered"`` views.
+
 ``make test-interop`` saves a model from Python and checks that JavaScript
 reproduces its predictions exactly.

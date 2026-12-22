@@ -46,6 +46,8 @@ export type Categorical = Readonly<Record<number, number>>;
 export interface FitOptions {
   y?: ArrayLike<number>;
   sampleWeight?: ArrayLike<number>;
+  /** Right-censoring flags (`probreg` only): the outcome only exceeds `y`. */
+  censored?: ArrayLike<boolean | number>;
   params?: Params;
   categorical?: Categorical;
 }
@@ -245,6 +247,9 @@ export class Bamboo {
       const [xp] = arena.f64(d.data);
       const [yp, yl] = options.y ? arena.f64(options.y) : [0, 0];
       const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
+      const [cp, cl] = options.censored
+        ? arena.f64(Array.from(options.censored, (c) => (c ? 1 : 0)))
+        : [0, 0];
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
       const handle = this.wasm.bb_fit(
         kp,
@@ -258,6 +263,8 @@ export class Bamboo {
         yl,
         wp,
         wl,
+        cp,
+        cl,
         pp,
         pl,
       );

@@ -142,7 +142,8 @@ fn store(model: Model, metadata: String) -> u32 {
 ///
 /// # Safety
 /// Every pointer must reference a readable buffer of the stated length
-/// (`x`: `n_rows * n_cols` f64, `kinds`/`cards`: `n_cols`, `y`/`w`: `y_len`/`w_len`).
+/// (`x`: `n_rows * n_cols` f64, `kinds`/`cards`: `n_cols`, `y`/`w`/`c`:
+/// `y_len`/`w_len`/`c_len`; `c` holds right-censoring flags, nonzero = censored).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_fit(
     kind_ptr: *const u8,
@@ -156,6 +157,8 @@ pub unsafe extern "C" fn bb_fit(
     y_len: usize,
     w_ptr: *const f64,
     w_len: usize,
+    c_ptr: *const f64,
+    c_len: usize,
     params_ptr: *const u8,
     params_len: usize,
 ) -> u32 {
@@ -175,7 +178,8 @@ pub unsafe extern "C" fn bb_fit(
         let ds = dataset(&m)?;
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let w = (w_len > 0).then(|| unsafe { slice(w_ptr, w_len) });
-        let model = api::fit(kind, &ds, y, w, None, None, params)?;
+        let c = (c_len > 0).then(|| unsafe { slice(c_ptr, c_len) });
+        let model = api::fit(kind, &ds, y, w, c, None, params)?;
         Ok(store(model, String::new()))
     };
     run().unwrap_or_else(|e| {
@@ -398,6 +402,8 @@ mod tests {
                 y.len(),
                 std::ptr::null(),
                 0,
+                std::ptr::null(),
+                0,
                 params.as_ptr(),
                 params.len(),
             )
@@ -442,6 +448,8 @@ mod tests {
                 cards.as_ptr(),
                 y.as_ptr(),
                 y.len(),
+                std::ptr::null(),
+                0,
                 std::ptr::null(),
                 0,
                 bad.as_ptr(),

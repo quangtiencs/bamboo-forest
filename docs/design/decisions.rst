@@ -80,3 +80,22 @@ ADR-13 — Density models mix in a background Gaussian (format version 4)
    weight ``tail_weight`` (default 1e-3) with a broad Gaussian keeps every density
    positive; the model stores the Gaussian (format version 4, older files load with
    ``tail_weight = 0``, i.e. their original behaviour).
+
+ADR-14 — Censoring is a per-row input of ``fit``, not a target encoding
+   Right-censored targets need one flag per row next to ``y``. Encoding it in
+   ``y`` (negative values, a second column) would clash with distributions on the
+   whole real line. Instead, ``api::fit`` and ``api::Eval`` take an optional
+   ``censored`` array (nonzero = censored), and kinds other than ``probreg``
+   reject it. The Python binding forwards it as a keyword (``fit(...,
+   censored=...)``). The censored likelihood is generic: ``-log S(y)`` with
+   closed-form or complementary special-function survival functions and
+   finite-difference gradients. Adding a continuous distribution therefore only
+   needs its ``log_sf``.
+
+ADR-15 — Standalone encoders are model kinds
+   ``OrderedTargetEncoder`` is the core's ``target_encoder`` kind, not Python
+   code (rule 1). It is fitted, persisted (format tag 7, an additive change: no
+   version bump) and evaluated through the same facade as the estimators, so
+   JavaScript and Python encode identically. Its ``ordered`` view recomputes the
+   leakage-free training encoding from the stored seed instead of storing it, so
+   models stay small.
