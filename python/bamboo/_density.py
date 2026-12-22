@@ -11,6 +11,7 @@ from bamboo._docs import document
 
 
 class _BaseDensity(BambooEstimator):
+    _estimator_type: ClassVar[str | None] = "density_estimator"
     _kind: ClassVar[str] = "density"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees"}
 

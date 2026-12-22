@@ -6,7 +6,12 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from bamboo._base import BambooEstimator, _seed
+from bamboo._base import (
+    BambooEstimator,
+    _seed,
+    check_classification_target,
+    check_sample_weight,
+)
 from bamboo._data import CoreColumn, to_core_columns
 from bamboo._docs import document
 from bamboo._metrics import accuracy_score, r2_score
@@ -43,6 +48,7 @@ class _BaseBoost(BambooEstimator):
 
     def _boost_fit(self, X: Any, y: Any, sample_weight: Any, eval_set: Any, encode_y: Any) -> None:
         columns, y = self._prepare_fit(X, y)
+        sample_weight = check_sample_weight(sample_weight, len(y))
         y = encode_y(np.asarray(y), fitting=True)
         eval_data: tuple[list[CoreColumn], np.ndarray, np.ndarray | None] | None = None
         if eval_set is None and self.validation_fraction is not None:
@@ -95,6 +101,9 @@ class _BaseBoost(BambooEstimator):
     """,
 )
 class BoostRegressor(_BaseBoost):
+    _estimator_type: ClassVar[str | None] = "regressor"
+    _requires_y: ClassVar[bool] = True
+
     def __init__(
         self,
         loss: str = "squared_error",
@@ -226,6 +235,9 @@ class BoostRegressor(_BaseBoost):
     """,
 )
 class BoostClassifier(_BaseBoost):
+    _estimator_type: ClassVar[str | None] = "classifier"
+    _requires_y: ClassVar[bool] = True
+
     def __init__(
         self,
         loss: str = "log_loss",
@@ -287,9 +299,13 @@ class BoostClassifier(_BaseBoost):
 
     def _encode_y(self, y: np.ndarray, *, fitting: bool) -> np.ndarray:
         if fitting:
+            check_classification_target(y)
             self.classes_, codes = np.unique(y, return_inverse=True)
             if len(self.classes_) < 2:
-                raise ValueError("classification needs at least two classes")
+                raise ValueError(
+                    "classification needs samples of at least 2 classes in the data, but "
+                    "the data contains only one class"
+                )
             return codes.astype(np.float64)
         idx = np.searchsorted(self.classes_, y)
         idx = np.clip(idx, 0, len(self.classes_) - 1)

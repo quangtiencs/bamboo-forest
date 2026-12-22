@@ -31,6 +31,7 @@ from bamboo._docs import document
     """,
 )
 class IsolationForest(BambooEstimator):
+    _estimator_type: ClassVar[str | None] = "outlier_detector"
     _kind: ClassVar[str] = "isolation"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {
@@ -63,7 +64,7 @@ class IsolationForest(BambooEstimator):
         self.n_jobs = n_jobs
         self.random_state = random_state
 
-    def fit(self, X: Any, y: Any = None, sample_weight: Any = None) -> IsolationForest:
+    def fit(self, X: Any, y: Any = None) -> IsolationForest:
         """Fit on unlabeled data.
 
         Parameters
@@ -72,17 +73,15 @@ class IsolationForest(BambooEstimator):
             Training data.
         y : None
             Ignored.
-        sample_weight : None
-            Not supported yet; must be ``None``.
 
         Returns
         -------
         self
         """
-        if sample_weight is not None:
-            raise NotImplementedError("sample_weight is not supported by IsolationForest yet")
         columns, _ = self._prepare_fit(X, None)
         n = n_rows(X)
+        if n < 2:
+            raise ValueError(f"IsolationForest needs at least 2 samples, got {n} sample")
         ms = self.max_samples
         if ms == "auto":
             max_samples = None

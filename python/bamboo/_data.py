@@ -108,15 +108,58 @@ def _raw_columns(x: Any) -> list[tuple[str, Any]]:
 
 
 def get_column(x: Any, name: str, position: int) -> Any:
-    """Column ``name`` of a named input, or column ``position`` of a matrix."""
+    """Column ``name`` of a named input, or column ``position`` of a matrix.
+
+    Names are the ``str`` of the labels, so non-string labels (e.g. the integer
+    column labels of a pandas DataFrame built from an array) are matched by text.
+    """
     kind = input_kind(x)
-    if kind == "pandas":
-        return x[name]
     if kind == "polars":
         return x.get_column(name)
-    if kind == "mapping":
-        return x[name]
+    if kind in ("pandas", "mapping"):
+        keys = x.columns if kind == "pandas" else x.keys()
+        if name in keys:
+            return x[name]
+        for key in keys:
+            if str(key) == name:
+                return x[key]
+        raise KeyError(name)
     return np.asarray(x)[:, position]
+
+
+def check_input(x: Any) -> None:
+    """Reject inputs no estimator accepts, with scikit-learn's error messages."""
+    if hasattr(x, "tocsr") or type(x).__module__.startswith("scipy.sparse"):
+        raise TypeError(
+            "Sparse data was passed, but dense data is required. Use '.toarray()' to "
+            "convert to a dense numpy array."
+        )
+    kind = input_kind(x)
+    if kind == "mapping":
+        if not x:
+            raise ValueError("Found array with 0 feature(s) while a minimum of 1 is required.")
+        return
+    if kind in ("pandas", "polars"):
+        shape = tuple(x.shape)
+    else:
+        arr = np.asarray(x)
+        if arr.dtype.kind == "c":
+            raise ValueError("Complex data not supported")
+        if arr.ndim != 2:
+            raise ValueError(
+                f"Expected 2D array, got {arr.ndim}D array instead. Reshape your data "
+                "either using array.reshape(-1, 1) if your data has a single feature or "
+                "array.reshape(1, -1) if it contains a single sample."
+            )
+        shape = arr.shape
+    if shape[0] == 0:
+        raise ValueError(
+            f"Found array with 0 sample(s) (shape={shape}) while a minimum of 1 is required."
+        )
+    if shape[1] == 0:
+        raise ValueError(
+            f"Found array with 0 feature(s) (shape={shape}) while a minimum of 1 is required."
+        )
 
 
 def _dtype_name(col: Any) -> str:
@@ -377,7 +420,7 @@ def infer_schema(
     return schema
 
 
-def to_core_columns(x: Any, schema: Schema) -> list[CoreColumn]:
+def to_core_columns(x: Any, schema: Schema, owner: str = "the model") -> list[CoreColumn]:
     """Convert ``x`` into the core column list described by ``schema``."""
     kind = input_kind(x)
     names = [n for n, _ in _raw_columns(x)] if kind != "numpy" else None
@@ -387,7 +430,10 @@ def to_core_columns(x: Any, schema: Schema) -> list[CoreColumn]:
             raise ValueError(f"expected a 2-D array, got shape {arr.shape}")
         n_sources = len({f.source for f in schema.features})
         if arr.shape[1] != n_sources:
-            raise ValueError(f"X has {arr.shape[1]} features, but the model expects {n_sources}")
+            raise ValueError(
+                f"X has {arr.shape[1]} features, but {owner} is expecting {n_sources} "
+                "features as input."
+            )
     elif names is not None:
         missing = {f.source for f in schema.features} - set(names)
         if missing:

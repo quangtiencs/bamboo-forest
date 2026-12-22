@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from bamboo._base import BambooEstimator
+from bamboo._base import BambooEstimator, check_classification_target, check_sample_weight
 from bamboo._docs import document
 from bamboo._metrics import accuracy_score, r2_score
 
@@ -72,6 +72,9 @@ class _BaseForest(BambooEstimator):
     """,
 )
 class RandomForestClassifier(_BaseForest):
+    _estimator_type: ClassVar[str | None] = "classifier"
+    _requires_y: ClassVar[bool] = True
+
     def __init__(
         self,
         n_estimators: int = 100,
@@ -134,11 +137,16 @@ class RandomForestClassifier(_BaseForest):
         self
         """
         columns, y = self._prepare_fit(X, y)
-        self.classes_, codes = np.unique(np.asarray(y), return_inverse=True)
+        check_classification_target(y)
+        sample_weight = check_sample_weight(sample_weight, len(y))
+        self.classes_, codes = np.unique(y, return_inverse=True)
         if len(self.classes_) < 2:
-            raise ValueError("classification needs at least two classes")
+            raise ValueError(
+                "classification needs samples of at least 2 classes in the data, but the "
+                "data contains only one class"
+            )
         n = len(codes)
-        total = n if sample_weight is None else float(np.sum(sample_weight))
+        total = n if sample_weight is None else float(sample_weight.sum())
         extra = {
             "task": "classification",
             "n_outputs": len(self.classes_),
@@ -211,6 +219,9 @@ class RandomForestClassifier(_BaseForest):
     "A random forest regressor (Breiman 2001) on histogram trees; supports multi-output targets."
 )
 class RandomForestRegressor(_BaseForest):
+    _estimator_type: ClassVar[str | None] = "regressor"
+    _requires_y: ClassVar[bool] = True
+
     def __init__(
         self,
         n_estimators: int = 100,
@@ -277,7 +288,8 @@ class RandomForestRegressor(_BaseForest):
         self._single_output = y.ndim == 1
         y2 = y.reshape(len(y), -1)
         n = len(y2)
-        total = n if sample_weight is None else float(np.sum(sample_weight))
+        sample_weight = check_sample_weight(sample_weight, n)
+        total = n if sample_weight is None else float(sample_weight.sum())
         extra = {"task": "regression", "n_outputs": y2.shape[1], **self._forest_extra(n, total)}
         self._fit_core(columns, y2, sample_weight, extra)
         return self

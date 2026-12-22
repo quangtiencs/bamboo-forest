@@ -55,3 +55,12 @@ ADR-10 — Target statistics for high-cardinality categoricals in boosting
    categories, where set splits overfit. The encoding lives in the core
    (``models::cat_encoding``) so every binding predicts identically; format
    version 3 stores the statistics.
+
+ADR-11 — scikit-learn compatible without depending on scikit-learn
+   Estimators implement the scikit-learn protocol themselves (``get_params`` /
+   ``set_params``, ``__sklearn_tags__``, validation messages) and pass
+   ``sklearn.utils.estimator_checks`` (``python/tests/test_sklearn_compat.py``).
+   scikit-learn objects (tags, ``DataConversionWarning``, ``NotFittedError``) are
+   only used when scikit-learn itself is already loaded, so importing ``bamboo``
+   never imports it. Unsupported options are absent from signatures rather than
+   accepted and rejected (e.g. ``sample_weight`` of the isolation forest).

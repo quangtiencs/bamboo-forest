@@ -5,6 +5,8 @@ from __future__ import annotations
 import inspect
 import json
 import os
+import sys
+import warnings
 from typing import Any, ClassVar
 
 import numpy as np
@@ -13,6 +15,7 @@ from bamboo import _core
 from bamboo._data import (
     CoreColumn,
     Schema,
+    check_input,
     column_as_array,
     infer_schema,
     input_kind,
@@ -49,6 +52,71 @@ def _jsonable(v: Any) -> Any:
     return v
 
 
+_SKLEARN_NOT_FITTED: list[type[Exception]] = []
+
+
+def _not_fitted(message: str) -> Exception:
+    """Build a :class:`NotFittedError`, also scikit-learn's when that is loaded."""
+    sk = sys.modules.get("sklearn.exceptions")
+    if sk is None:
+        return NotFittedError(message)
+    if not _SKLEARN_NOT_FITTED:
+        _SKLEARN_NOT_FITTED.append(type("NotFittedError", (NotFittedError, sk.NotFittedError), {}))
+    return _SKLEARN_NOT_FITTED[0](message)
+
+
+def _check_target(y: Any, n: int, owner: str) -> np.ndarray:
+    """Validate a supervised target the way scikit-learn does."""
+    if y is None:
+        raise ValueError(f"{owner} requires y to be passed, but the target y is None.")
+    y = np.asarray(y)
+    if y.ndim == 2 and y.shape[1] == 1:
+        warnings.warn(
+            "A column-vector y was passed when a 1d array was expected. Please change "
+            "the shape of y to (n_samples,), for example using ravel().",
+            _data_conversion_warning(),
+            stacklevel=4,
+        )
+        y = y.ravel()
+    if y.shape[0] != n:
+        raise ValueError(
+            f"Found input variables with inconsistent numbers of samples: [{n}, {y.shape[0]}]"
+        )
+    return y
+
+
+def _data_conversion_warning() -> type[Warning]:
+    sk = sys.modules.get("sklearn.exceptions")
+    return sk.DataConversionWarning if sk is not None else UserWarning
+
+
+def check_classification_target(y: np.ndarray) -> None:
+    """Reject continuous targets given to a classifier."""
+    if y.ndim != 1:
+        raise ValueError(f"y must be 1-D for classification, got shape {y.shape}")
+    if y.dtype.kind == "f" and not np.all(np.isfinite(y) & (y == np.round(y))):
+        raise ValueError(
+            "Unknown label type: continuous. Maybe you are trying to fit a classifier, "
+            "which expects discrete classes on a regression target with continuous values."
+        )
+
+
+def check_sample_weight(sample_weight: Any, n: int) -> np.ndarray | None:
+    """Validate sample weights: ``None``, a scalar, or ``n`` non-negative numbers."""
+    if sample_weight is None:
+        return None
+    w = np.asarray(sample_weight, dtype=np.float64)
+    if w.ndim == 0:
+        w = np.full(n, float(w))
+    if w.shape != (n,):
+        raise ValueError(f"sample_weight.shape == {w.shape}, expected {(n,)}!")
+    if not np.all(np.isfinite(w)) or np.any(w < 0):
+        raise ValueError("Negative or non-finite values in data passed to sample_weight")
+    if not np.any(w > 0):
+        raise ValueError("Sample weights must contain at least one non-zero number.")
+    return w
+
+
 class BambooEstimator:
     """Base class of all Bamboo estimators.
 
@@ -66,9 +134,41 @@ class BambooEstimator:
         {"categorical_features", "text_features", "random_state"}
     )
 
+    #: scikit-learn estimator type ("classifier", "regressor", "outlier_detector",
+    #: "transformer", "density_estimator"); drives ``__sklearn_tags__``.
+    _estimator_type: ClassVar[str | None] = None
+    #: Whether ``fit`` needs ``y``.
+    _requires_y: ClassVar[bool] = False
+    #: ``score`` is not R² / accuracy (scikit-learn's ``poor_score`` tag).
+    _poor_score: ClassVar[bool] = False
+
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _REGISTRY[cls.__name__] = cls
+
+    def __sklearn_tags__(self) -> Any:
+        """Describe the estimator to scikit-learn (only called by scikit-learn)."""
+        from sklearn.utils import (  # imported lazily: scikit-learn is optional
+            ClassifierTags,
+            InputTags,
+            RegressorTags,
+            Tags,
+            TargetTags,
+            TransformerTags,
+        )
+
+        kind = self._estimator_type
+        return Tags(
+            estimator_type=kind,
+            target_tags=TargetTags(required=self._requires_y),
+            classifier_tags=ClassifierTags() if kind == "classifier" else None,
+            regressor_tags=RegressorTags(poor_score=self._poor_score)
+            if kind == "regressor"
+            else None,
+            # Transformers output their own dtype (e.g. float32 one-hot embeddings).
+            transformer_tags=TransformerTags(preserves_dtype=[]) if kind == "transformer" else None,
+            input_tags=InputTags(allow_nan=True, categorical=True, string=True, dict=True),
+        )
 
     # -- parameters -----------------------------------------------------------------
 
@@ -138,10 +238,13 @@ class BambooEstimator:
 
     def _prepare_fit(self, x: Any, y: Any) -> tuple[list[CoreColumn], Any]:
         """Learn the schema, resolve a label column name, return core columns + y."""
+        check_input(x)
         exclude: tuple[str, ...] = ()
         if isinstance(y, str):
             exclude = (y,)
             y = column_as_array(x, y)
+        if self._requires_y:
+            y = _check_target(y, n_rows(x), type(self).__name__)
         self._schema = infer_schema(
             x,
             categorical_features=getattr(self, "categorical_features", "auto"),
@@ -157,11 +260,12 @@ class BambooEstimator:
 
     def _columns(self, x: Any) -> list[CoreColumn]:
         self._check_fitted()
-        return to_core_columns(x, self._schema)
+        check_input(x)
+        return to_core_columns(x, self._schema, type(self).__name__)
 
     def _check_fitted(self) -> None:
         if getattr(self, "_model", None) is None:
-            raise NotFittedError(f"this {type(self).__name__} instance is not fitted yet")
+            raise _not_fitted(f"this {type(self).__name__} instance is not fitted yet")
 
     def _fit_core(
         self,

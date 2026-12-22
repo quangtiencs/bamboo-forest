@@ -6,7 +6,11 @@ from typing import Any, ClassVar
 
 import numpy as np
 
-from bamboo._base import BambooEstimator, _seed
+from bamboo._base import (
+    BambooEstimator,
+    _seed,
+    check_sample_weight,
+)
 from bamboo._data import to_core_columns
 from bamboo._docs import document
 
@@ -27,6 +31,10 @@ from bamboo._docs import document
     """,
 )
 class ProbabilisticRegressor(BambooEstimator):
+    _estimator_type: ClassVar[str | None] = "regressor"
+    _requires_y: ClassVar[bool] = True
+    #: ``score`` is the mean log-likelihood, not R².
+    _poor_score: ClassVar[bool] = True
     _kind: ClassVar[str] = "probreg"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {"validation_fraction"}
@@ -96,6 +104,7 @@ class ProbabilisticRegressor(BambooEstimator):
         """
         columns, y = self._prepare_fit(X, y)
         y = np.asarray(y, dtype=np.float64)
+        sample_weight = check_sample_weight(sample_weight, len(y))
         eval_data = None
         if eval_set is None and self.validation_fraction is not None:
             Xt, yt, Xv, yv, tr, _ = self._split_validation(

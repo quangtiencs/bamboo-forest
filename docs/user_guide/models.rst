@@ -1,6 +1,25 @@
 Models
 ======
 
+scikit-learn compatibility
+--------------------------
+
+Every estimator follows the scikit-learn API and passes scikit-learn's estimator
+checks, without importing scikit-learn: they work in pipelines, ``clone``,
+``GridSearchCV`` and ``cross_val_score``.
+
+.. doctest::
+
+   >>> from sklearn.datasets import make_classification
+   >>> from sklearn.model_selection import cross_val_score
+   >>> X, y = make_classification(n_samples=300, random_state=0)
+   >>> scores = cross_val_score(bamboo.BoostClassifier(n_estimators=50), X, y, cv=3)
+   >>> bool(scores.mean() > 0.8)
+   True
+
+``ProbabilisticRegressor.score`` is the mean log-likelihood (a proper scoring rule
+for distributions), not R².
+
 Random forests
 --------------
 
@@ -12,8 +31,6 @@ honest forests (``honest=True``) and other growth policies.
 
 .. doctest::
 
-   >>> from sklearn.datasets import make_classification
-   >>> X, y = make_classification(n_samples=300, random_state=0)
    >>> et = bamboo.RandomForestClassifier(n_estimators=30, splitter="random",
    ...                                    bootstrap=False).fit(X, y)
    >>> et.feature_importances_.shape

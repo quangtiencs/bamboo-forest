@@ -21,6 +21,7 @@ from bamboo._docs import document
     """,
 )
 class RandomTreesEmbedding(BambooEstimator):
+    _estimator_type: ClassVar[str | None] = "transformer"
     _kind: ClassVar[str] = "embedding"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees"}
     _python_only: ClassVar[frozenset[str]] = BambooEstimator._python_only | {"sparse_output"}
@@ -48,7 +49,7 @@ class RandomTreesEmbedding(BambooEstimator):
         self.n_jobs = n_jobs
         self.random_state = random_state
 
-    def fit(self, X: Any, y: Any = None, sample_weight: Any = None) -> RandomTreesEmbedding:
+    def fit(self, X: Any, y: Any = None) -> RandomTreesEmbedding:
         """Fit the random trees.
 
         Parameters
@@ -57,15 +58,11 @@ class RandomTreesEmbedding(BambooEstimator):
             Training data.
         y : None
             Ignored.
-        sample_weight : None
-            Not supported; must be ``None``.
 
         Returns
         -------
         self
         """
-        if sample_weight is not None:
-            raise NotImplementedError("sample_weight is not supported by RandomTreesEmbedding")
         columns, _ = self._prepare_fit(X, None)
         self._fit_core(columns, None, None)
         return self
@@ -118,7 +115,7 @@ class RandomTreesEmbedding(BambooEstimator):
         out[np.arange(n)[:, None], idx] = 1.0
         return out
 
-    def fit_transform(self, X: Any, y: Any = None, sample_weight: Any = None) -> Any:
+    def fit_transform(self, X: Any, y: Any = None) -> Any:
         """Fit, then transform ``X``.
 
         Parameters
@@ -127,12 +124,10 @@ class RandomTreesEmbedding(BambooEstimator):
             Training data.
         y : None
             Ignored.
-        sample_weight : None
-            Not supported.
 
         Returns
         -------
         ndarray or scipy.sparse.csr_matrix
             The embedding of ``X``.
         """
-        return self.fit(X, y, sample_weight).transform(X)
+        return self.fit(X, y).transform(X)
