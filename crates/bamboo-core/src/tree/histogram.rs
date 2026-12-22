@@ -122,7 +122,9 @@ fn feature_hist(
 ) -> Vec<f64> {
     let mut out = vec![0.0; bins.n_bins[feature] * (2 * k + 1)];
     match &bins.columns[feature] {
-        BinColumn::U8(v) if k == 1 => accumulate_u8_k1(v, rows, gh, &mut out),
+        // The table costs a 6 KiB clear and copy: only worth it on large nodes
+        // (deep forest trees are dominated by small ones).
+        BinColumn::U8(v) if k == 1 && rows.len() >= 1024 => accumulate_u8_k1(v, rows, gh, &mut out),
         BinColumn::U8(v) => accumulate(v, rows, gh, k, &mut out),
         BinColumn::U16(v) => accumulate(v, rows, gh, k, &mut out),
     }
