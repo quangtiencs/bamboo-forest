@@ -100,11 +100,8 @@ def test_onnx_rejects_inexact_models() -> None:
     data = {"x": X[:, 0], "s": labels}
     with pytest.raises(NotImplementedError, match="encoded in Python"):
         bamboo.RandomForestRegressor(n_estimators=3).fit(data, X[:, 1]).to_onnx()
-    codes = rng.integers(0, 100, 200)
-    booster = bamboo.BoostRegressor(n_estimators=3, categorical_features=[1])
-    booster.fit(np.column_stack([X[:, 0], codes]), X[:, 1])
-    with pytest.raises(NotImplementedError, match="target statistics"):
-        booster.to_onnx()
+    with pytest.raises(NotImplementedError, match="probabilistic"):
+        bamboo.ProbabilisticRegressor(n_estimators=3).fit(X, X[:, 1]).to_onnx()
 
 
 def test_onnx_isolation_decision_function() -> None:
@@ -113,3 +110,22 @@ def test_onnx_isolation_decision_function() -> None:
     sess = ort.InferenceSession(model.to_onnx(), providers=["CPUExecutionProvider"])
     out = np.asarray(sess.run(["decision_function"], {"X": X})[0])[:, 0]
     np.testing.assert_allclose(out, model.decision_function(X), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("classifier", [False, True])
+def test_onnx_boosters_with_target_statistics(classifier: bool) -> None:
+    rng = np.random.default_rng(3)
+    n = 2000
+    codes = rng.integers(0, 100, n).astype(np.float64)  # > 16 categories: statistics
+    X = np.column_stack([rng.normal(size=n), codes, rng.integers(0, 40, n)]).astype(np.float64)
+    X[rng.uniform(size=X.shape) < 0.05] = np.nan
+    y = np.nan_to_num(X[:, 0]) + rng.normal(size=100)[np.nan_to_num(X[:, 1]).astype(int)]
+    X_test = X[:50].copy()
+    X_test[:4, 1] = [150.0, -3.0, 99.0, np.nan]  # unseen, negative, last, missing
+    if classifier:
+        clf = bamboo.BoostClassifier(n_estimators=30, categorical_features=[1, 2]).fit(X, y > 0)
+        model, expected = clf, clf.predict_proba(X_test)[:, 1:]
+    else:
+        reg = bamboo.BoostRegressor(n_estimators=30, categorical_features=[1, 2]).fit(X, y)
+        model, expected = reg, reg.predict(X_test)[:, None]
+    np.testing.assert_allclose(_run(model, X_test), expected, rtol=1e-12, atol=1e-12)

@@ -14,9 +14,11 @@
 //!   (`-2^(-E[h] / c)`, from the summed path lengths with `Mul`, `Pow` and `Neg`)
 //!   and `decision_function` subtracts the offset.
 //!
+//! Boosters with categorical target statistics get a preprocessing graph: each
+//! statistic is a `Gather` from a lookup table indexed by the category code.
+//!
 //! Models whose prediction is not a plain tree ensemble (extended isolation
-//! forests, density models, embeddings, probabilistic regression, boosters with
-//! categorical target statistics) are rejected with [`BambooError::Unsupported`] rather than exported
+//! forests, density models, embeddings, probabilistic regression) are rejected with [`BambooError::Unsupported`] rather than exported
 //! approximately. A categorical code outside `[0, cardinality)` that is not NaN goes
 //! to the right branch in ONNX, while Bamboo sends it in the missing direction:
 //! encode missing categories as NaN.
@@ -24,8 +26,10 @@
 //! The protobuf encoding is written by hand (no dependency); field numbers follow
 //! `onnx.proto` (IR version 10).
 
+use crate::data::{FeatureKind, FeatureSpec};
 use crate::error::{BambooError, Result};
 use crate::io::Model;
+use crate::models::cat_encoding::TargetEncoding;
 use crate::objective::Loss;
 use crate::tree::{Split, SplitCondition, TreeModel};
 
@@ -36,6 +40,7 @@ const OPSET_ML: i64 = 5;
 // TensorProto.DataType
 const DT_UINT8: i64 = 2;
 const DT_DOUBLE: i64 = 11;
+const DT_INT64: i64 = 7;
 // AttributeProto.AttributeType
 const AT_INT: i64 = 2;
 const AT_TENSOR: i64 = 4;
@@ -96,6 +101,155 @@ fn doubles(v: &[f64]) -> Pb {
         DT_DOUBLE,
         v.iter().flat_map(|x| x.to_le_bytes()).collect(),
     )
+}
+
+fn int64s(v: &[i64]) -> Pb {
+    tensor(
+        &[v.len() as i64],
+        DT_INT64,
+        v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+    )
+}
+
+/// `Constant` node producing `value` under `name`.
+fn constant(name: &str, value: Pb) -> Pb {
+    node(
+        "Constant",
+        "",
+        &[],
+        &[name],
+        vec![attr_tensor("value", value)],
+    )
+}
+
+/// Nodes computing the booster's encoded feature matrix `encoded` from `X`:
+/// untouched features first, then one column per target statistic, looked up
+/// in a table indexed by the category code (missing / out-of-range codes use the
+/// last entry), exactly as `TargetEncoding::dataset` orders and computes them.
+fn target_statistics_nodes(
+    enc: &TargetEncoding,
+    specs: &[FeatureSpec],
+    nodes: &mut Vec<Pb>,
+) -> Result<()> {
+    let n = specs.len();
+    let mut is_encoded = vec![false; n];
+    enc.features
+        .iter()
+        .for_each(|f| is_encoded[f.feature] = true);
+    let kept: Vec<i64> = (0..n)
+        .filter(|&j| !is_encoded[j])
+        .map(|j| j as i64)
+        .collect();
+    let mut parts: Vec<String> = Vec::new();
+    if !kept.is_empty() {
+        nodes.push(constant("ts_kept_idx", int64s(&kept)));
+        nodes.push(node(
+            "Gather",
+            "",
+            &["X", "ts_kept_idx"],
+            &["ts_kept"],
+            vec![attr_int("axis", 1)],
+        ));
+        parts.push("ts_kept".into());
+    }
+    nodes.push(constant("ts_minus_one", doubles(&[-1.0])));
+    nodes.push(constant("ts_zero", int64s(&[0])));
+    for f in &enc.features {
+        let j = f.feature;
+        let FeatureKind::Categorical { cardinality } = specs[j].kind else {
+            return Err(BambooError::Unsupported(
+                "target statistics on a numerical feature".into(),
+            ));
+        };
+        let v = |what: &str| format!("ts{j}_{what}");
+        nodes.push(constant(&v("idx"), int64s(&[j as i64])));
+        nodes.push(node(
+            "Gather",
+            "",
+            &["X", &v("idx")],
+            &[&v("x")],
+            vec![attr_int("axis", 1)],
+        ));
+        // Bamboo reads a code as `x as i64` with NaN = -1 (truncation, like Cast).
+        nodes.push(node("IsNaN", "", &[&v("x")], &[&v("nan")], vec![]));
+        nodes.push(node(
+            "Where",
+            "",
+            &[&v("nan"), "ts_minus_one", &v("x")],
+            &[&v("filled")],
+            vec![],
+        ));
+        nodes.push(node(
+            "Cast",
+            "",
+            &[&v("filled")],
+            &[&v("code")],
+            vec![attr_int("to", DT_INT64)],
+        ));
+        nodes.push(constant(&v("card"), int64s(&[i64::from(cardinality)])));
+        nodes.push(node(
+            "GreaterOrEqual",
+            "",
+            &[&v("code"), "ts_zero"],
+            &[&v("ge")],
+            vec![],
+        ));
+        nodes.push(node(
+            "Less",
+            "",
+            &[&v("code"), &v("card")],
+            &[&v("lt")],
+            vec![],
+        ));
+        nodes.push(node(
+            "And",
+            "",
+            &[&v("ge"), &v("lt")],
+            &[&v("valid")],
+            vec![],
+        ));
+        for (s, e) in f.encoders.iter().enumerate() {
+            let w = |what: &str| format!("ts{j}_{s}_{what}");
+            let last = e.sums.len() - 1;
+            let a = e.prior_weight;
+            let table: Vec<f64> = (0..=last)
+                .map(|c| (e.sums[c] + a * e.prior) / (e.counts[c] + a))
+                .collect();
+            nodes.push(constant(&w("cap"), int64s(&[last as i64])));
+            nodes.push(node(
+                "Min",
+                "",
+                &[&v("code"), &w("cap")],
+                &[&w("min")],
+                vec![],
+            ));
+            nodes.push(node(
+                "Where",
+                "",
+                &[&v("valid"), &w("min"), &w("cap")],
+                &[&w("pos")],
+                vec![],
+            ));
+            nodes.push(constant(&w("table"), doubles(&table)));
+            nodes.push(node(
+                "Gather",
+                "",
+                &[&w("table"), &w("pos")],
+                &[&w("col")],
+                vec![attr_int("axis", 0)],
+            ));
+            parts.push(w("col"));
+        }
+    }
+    let inputs: Vec<&str> = parts.iter().map(String::as_str).collect();
+    nodes.push(node(
+        "Concat",
+        "",
+        &inputs,
+        &["encoded"],
+        vec![attr_int("axis", 1)],
+    ));
+    Ok(())
 }
 
 fn attr_int(name: &str, v: i64) -> Pb {
@@ -335,6 +489,10 @@ impl Ensemble {
     }
 
     fn into_node(self, n_targets: usize, output: &str) -> Pb {
+        self.into_node_on("X", n_targets, output)
+    }
+
+    fn into_node_on(self, input: &str, n_targets: usize, output: &str) -> Pb {
         let mut attrs = vec![
             attr_int("aggregate_function", 1), // SUM
             attr_int("n_targets", n_targets as i64),
@@ -357,7 +515,7 @@ impl Ensemble {
         if !self.members.is_empty() {
             attrs.push(attr_tensor("membership_values", doubles(&self.members)));
         }
-        node("TreeEnsemble", "ai.onnx.ml", &["X"], &[output], attrs)
+        node("TreeEnsemble", "ai.onnx.ml", &[input], &[output], attrs)
     }
 }
 
@@ -385,9 +543,12 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
             f.specs.len()
         }
         Model::Boost(b) => {
-            if !b.cat_encoding.is_empty() {
-                return unsupported("boosters with categorical target statistics");
-            }
+            let input = if b.cat_encoding.is_empty() {
+                "X"
+            } else {
+                target_statistics_nodes(&b.cat_encoding, &b.specs, &mut nodes)?;
+                "encoded"
+            };
             let k = b.n_outputs();
             for target in 0..k {
                 for (i, t) in b.trees.iter().enumerate() {
@@ -402,7 +563,7 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
                     ens.roots.push(id as i64);
                 }
             }
-            nodes.push(ens.into_node(k, "raw"));
+            nodes.push(ens.into_node_on(input, k, "raw"));
             let link = match b.loss {
                 Loss::BinaryLogLoss | Loss::CrossEntropy => Some(("Sigmoid", vec![])),
                 Loss::MultiLogLoss { .. } => Some(("Softmax", vec![attr_int("axis", -1)])),

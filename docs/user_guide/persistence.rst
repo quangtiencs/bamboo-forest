@@ -44,9 +44,11 @@ categorical features, NaN for missing values; codes outside the training range
 should also be NaN). Classifiers output class probabilities in the order of
 ``classes_``; boosters also output ``raw`` scores. Isolation forests output
 ``score_samples`` as ``prediction`` (the summed path lengths go through ``Mul``,
-``Pow`` and ``Neg``) and ``decision_function``.
+``Pow`` and ``Neg``) and ``decision_function``. Boosters with categorical target
+statistics get a preprocessing graph: each statistic is a ``Gather`` from a
+lookup table indexed by the category code (missing and unseen codes take the
+prior entry), as in the native model.
 
 Models ONNX cannot represent exactly raise ``NotImplementedError``: extended
-isolation forests, density models, embeddings, probabilistic regression, boosters using
-categorical target statistics, and models whose features are encoded in Python
+isolation forests, density models, embeddings, probabilistic regression, and models whose features are encoded in Python
 (string categories, text). In JavaScript, use ``model.toOnnx()``.
