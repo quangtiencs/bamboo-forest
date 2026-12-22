@@ -32,18 +32,6 @@ impl Histogram {
         features.iter().all(|&f| self.per_feature[f].is_some())
     }
 
-    /// `self - other`, reusing `self`'s buffers (features missing in either side
-    /// become `None`).
-    pub fn subtract_in_place(mut self, other: &Histogram) -> Histogram {
-        for (a, b) in self.per_feature.iter_mut().zip(&other.per_feature) {
-            match (a.as_mut(), b) {
-                (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x -= y),
-                _ => *a = None,
-            }
-        }
-        self
-    }
-
     /// `self - other` for features present in both (sibling via subtraction trick).
     pub fn subtract(&self, other: &Histogram) -> Histogram {
         let per_feature = self
@@ -168,10 +156,30 @@ pub fn build_many(
             .map(|(rows, gh)| feature_hist(bins, features[i], rows, gh, g.k))
             .collect()
     });
-    let mut out: Vec<Histogram> = (0..row_sets.len())
+    assemble(
+        bins.n_features(),
+        g.k,
+        features,
+        row_sets.len(),
+        per_feature,
+    )
+}
+
+/// Per-feature histograms of several row sets, indexed `[feature][set]`.
+type PerFeature = Vec<Vec<Vec<f64>>>;
+
+/// Gather per-feature results (`[feature][set]`) into one histogram per set.
+fn assemble(
+    n_features: usize,
+    k: usize,
+    features: &[usize],
+    n_sets: usize,
+    per_feature: PerFeature,
+) -> Vec<Histogram> {
+    let mut out: Vec<Histogram> = (0..n_sets)
         .map(|_| Histogram {
-            k: g.k,
-            per_feature: vec![None; bins.n_features()],
+            k,
+            per_feature: vec![None; n_features],
         })
         .collect();
     for (&f, sets) in features.iter().zip(per_feature) {
@@ -180,4 +188,44 @@ pub fn build_many(
         }
     }
     out
+}
+
+/// Histograms of both children of several nodes: the child holding `small_sets[i]`
+/// is accumulated from its rows, its sibling is `parents[i]` minus it. Both happen
+/// in the same parallel pass over features. Returns `(small, sibling)` per node.
+pub fn build_children(
+    bins: &BinnedMatrix,
+    features: &[usize],
+    small_sets: &[&[u32]],
+    parents: &[Histogram],
+    g: &Gradients<'_>,
+    threads: usize,
+) -> Vec<(Histogram, Histogram)> {
+    let total_rows: usize = small_sets.iter().map(|r| r.len()).sum();
+    let work = (total_rows + 256 * small_sets.len()).saturating_mul(features.len());
+    let threads = if work < 1 << 16 { 1 } else { threads };
+    let gathered: Vec<Vec<f64>> = small_sets.iter().map(|rows| gather(rows, g)).collect();
+    let per_feature: Vec<Vec<(Vec<f64>, Vec<f64>)>> =
+        parallel::map_indexed(features.len(), threads, |i| {
+            let f = features[i];
+            small_sets
+                .iter()
+                .zip(&gathered)
+                .zip(parents)
+                .map(|((rows, gh), parent)| {
+                    let small = feature_hist(bins, f, rows, gh, g.k);
+                    let p = parent.feature(f).expect("parent histogram has the feature");
+                    let big = p.iter().zip(&small).map(|(a, b)| a - b).collect();
+                    (small, big)
+                })
+                .collect()
+        });
+    let (smalls, bigs): (PerFeature, PerFeature) = per_feature
+        .into_iter()
+        .map(|sets| sets.into_iter().unzip())
+        .unzip();
+    let n = small_sets.len();
+    let smalls = assemble(bins.n_features(), g.k, features, n, smalls);
+    let bigs = assemble(bins.n_features(), g.k, features, n, bigs);
+    smalls.into_iter().zip(bigs).collect()
 }

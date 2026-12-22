@@ -714,14 +714,12 @@ fn grow_oblivious(
                 &rows[st..en]
             })
             .collect();
-        let smalls = histogram::build_many(bins, &all_features, &small_sets, g, ctx.threads);
+        let parents = std::mem::take(&mut hists);
+        let children =
+            histogram::build_children(bins, &all_features, &small_sets, &parents, g, ctx.threads);
+        drop(parents);
         let mut new_hists: Vec<Option<Histogram>> = vec![None; n_old * 2];
-        for (i, (small, parent)) in smalls
-            .into_iter()
-            .zip(std::mem::take(&mut hists))
-            .enumerate()
-        {
-            let big = parent.subtract_in_place(&small);
+        for (i, (small, big)) in children.into_iter().enumerate() {
             let (s_idx, b_idx) = if small_is_left[i] {
                 (i, i + n_old)
             } else {
