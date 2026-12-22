@@ -13,6 +13,7 @@ from bamboo._boost import BoostClassifier, BoostRegressor
 from bamboo._core import core_version, param_names
 from bamboo._density import DensityForest, DensityTree
 from bamboo._embedding import RandomTreesEmbedding
+from bamboo._encoding import OrderedTargetEncoder
 from bamboo._forest import RandomForestClassifier, RandomForestRegressor
 from bamboo._isolation import IsolationForest
 from bamboo._probreg import ProbabilisticRegressor
@@ -27,6 +28,7 @@ __all__ = [
     "DensityTree",
     "IsolationForest",
     "NotFittedError",
+    "OrderedTargetEncoder",
     "ProbabilisticRegressor",
     "RandomForestClassifier",
     "RandomForestRegressor",

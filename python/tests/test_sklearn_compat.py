@@ -22,10 +22,22 @@ ESTIMATORS: list[Any] = [
     bamboo.ProbabilisticRegressor(n_estimators=50),
     bamboo.IsolationForest(n_estimators=5),
     bamboo.RandomTreesEmbedding(n_estimators=5),
+    bamboo.OrderedTargetEncoder(),
 ]
 
 
+# fit_transform returns ordered (leakage-free) statistics, unlike transform: the
+# same design as scikit-learn's TargetEncoder.
+_ORDERED = "fit_transform returns ordered target statistics by design"
+_ENCODER = {
+    "check_transformer_general": _ORDERED,
+    "check_transformer_data_not_an_array": _ORDERED,
+}
+
+
 def _expected_failures(estimator: Any) -> dict[str, str]:
+    if isinstance(estimator, bamboo.OrderedTargetEncoder):
+        return _ENCODER
     return (
         {}
         if isinstance(estimator, (bamboo.IsolationForest, bamboo.RandomTreesEmbedding))

@@ -15,6 +15,7 @@ use crate::models::boosting::BoostConfig;
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::DensityConfig;
 use crate::models::embedding::EmbeddingConfig;
+use crate::models::encoder::TargetEncoderConfig;
 use crate::models::forest::{ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
@@ -378,6 +379,15 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
     })
 }
 
+/// Target encoder configuration.
+pub fn target_encoder_config(p: &mut Params) -> Result<TargetEncoderConfig> {
+    let d = TargetEncoderConfig::default();
+    Ok(TargetEncoderConfig {
+        prior_weight: p.f64("prior_weight", d.prior_weight)?,
+        seed: seed(p)?,
+    })
+}
+
 /// Probabilistic regression configuration.
 pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
     let name = p.str("distribution", "normal")?;
@@ -399,13 +409,14 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 6] = [
+pub const MODEL_KINDS: [&str; 7] = [
     "forest",
     "boost",
     "isolation",
     "embedding",
     "density",
     "probreg",
+    "target_encoder",
 ];
 
 /// Every parameter key accepted by a model kind, sorted.
@@ -432,6 +443,9 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "probreg" => {
             probreg_config(&mut p)?;
+        }
+        "target_encoder" => {
+            target_encoder_config(&mut p)?;
         }
         _ => {
             return Err(BambooError::InvalidParameter(format!(

@@ -376,14 +376,17 @@ def infer_schema(
     """Learn the feature layout of ``x``.
 
     ``categorical_features``: ``"auto"`` (strings / categorical dtypes), ``None``
-    (same as "auto"), or a list of column names, indices, or a boolean mask that
-    forces columns to be categorical. ``text_features``: columns to tokenise.
+    (same as "auto"), ``"all"``, or a list of column names, indices, or a boolean
+    mask that forces columns to be categorical. ``text_features``: columns to
+    tokenise.
     """
     kind = input_kind(x)
     raw = [(n, c) for n, c in _raw_columns(x) if n not in exclude]
     text = _resolve_columns(text_features, raw, "text_features") if text_features else set()
     forced: set[str] = set()
-    if categorical_features not in (None, "auto"):
+    if categorical_features == "all":
+        forced = {n for n, _ in raw} - text
+    elif categorical_features not in (None, "auto"):
         assert not isinstance(categorical_features, str)
         forced = _resolve_columns(categorical_features, raw, "categorical_features")
     if forced & text:

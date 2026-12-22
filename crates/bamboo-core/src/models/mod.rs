@@ -4,6 +4,7 @@ pub mod boosting;
 pub mod cat_encoding;
 pub mod density;
 pub mod embedding;
+pub mod encoder;
 pub mod forest;
 pub mod isolation;
 pub mod probreg;

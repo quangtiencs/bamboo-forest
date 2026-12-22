@@ -122,6 +122,25 @@ probabilities (forests); several outputs add a last axis. Categorical features
 encoded with target statistics are credited as the original feature. The same
 values are available from JavaScript as ``model.predict(x, "shap")``.
 
+Categorical encoders
+--------------------
+
+Trees split categorical features natively, and boosters switch to ordered
+target statistics for high-cardinality features on their own
+(``cat_encoding``). The same encoder is available as a transformer, e.g. in
+front of a linear model. ``fit_transform`` returns the leakage-free ordered
+statistics for the training rows, and ``transform`` returns the full statistics
+for new data:
+
+.. doctest::
+
+   >>> codes = np.random.default_rng(2).integers(0, 50, size=(1000, 1))
+   >>> target = codes[:, 0] % 7 + np.random.default_rng(3).normal(size=1000)
+   >>> enc = bamboo.OrderedTargetEncoder()
+   >>> train_features = enc.fit_transform(codes, target)
+   >>> enc.transform(codes[:3]).shape
+   (3, 1)
+
 Density estimation, anomalies, embeddings
 -----------------------------------------
 

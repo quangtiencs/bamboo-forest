@@ -95,6 +95,10 @@ PARAMS: dict[str, tuple[str, str]] = {
         "polars ``Categorical``/``Enum`` columns. Integer columns listed here are used "
         "as category codes (negative = missing).",
     ),
+    "prior_weight": (
+        "float",
+        "Weight of the prior (the target mean) in each category's smoothed average.",
+    ),
     "monotone_constraints": (
         "sequence of {-1, 0, 1} or dict, default=None",
         "Force the prediction to be non-decreasing (1) or non-increasing (-1) in a "

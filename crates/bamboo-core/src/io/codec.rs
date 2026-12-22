@@ -8,6 +8,7 @@ use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
+use crate::models::encoder::TargetEncoderModel;
 use crate::models::forest::{ForestTask, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
@@ -512,10 +513,7 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
         w.len(f.feature);
         w.len(f.encoders.len());
         for e in &f.encoders {
-            w.f64(e.prior_weight);
-            w.f64(e.prior);
-            w.f64s(&e.sums);
-            w.f64s(&e.counts);
+            encode_ordered_encoder(w, e);
         }
     }
     w.f64s(&m.base_score);
@@ -523,6 +521,57 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
     w.opt_usize(m.best_iteration);
     w.f64s(&m.eval_history);
     w.f64s(&m.feature_importances);
+}
+
+fn encode_ordered_encoder(w: &mut Writer, e: &OrderedTargetEncoder) {
+    w.f64(e.prior_weight);
+    w.f64(e.prior);
+    w.f64s(&e.sums);
+    w.f64s(&e.counts);
+}
+
+fn decode_ordered_encoder(r: &mut Reader<'_>) -> Result<OrderedTargetEncoder> {
+    let prior_weight = r.f64()?;
+    let prior = r.f64()?;
+    let sums = r.f64s()?;
+    let counts = r.f64s()?;
+    let valid_weight = prior_weight > 0.0;
+    if !valid_weight || sums.is_empty() || sums.len() != counts.len() {
+        return Err(bad("target statistics"));
+    }
+    Ok(OrderedTargetEncoder {
+        prior_weight,
+        prior,
+        sums,
+        counts,
+    })
+}
+
+pub(super) fn encode_target_encoder(w: &mut Writer, m: &TargetEncoderModel) {
+    encode_specs(w, &m.specs);
+    w.u64(m.seed);
+    w.len(m.encoders.len());
+    m.encoders.iter().for_each(|e| encode_ordered_encoder(w, e));
+}
+
+pub(super) fn decode_target_encoder(r: &mut Reader<'_>) -> Result<TargetEncoderModel> {
+    let specs = decode_specs(r)?;
+    let seed = r.u64()?;
+    let n = r.len(32)?;
+    let encoders = (0..n)
+        .map(|_| decode_ordered_encoder(r))
+        .collect::<Result<Vec<_>>>()?;
+    let all_categorical = specs
+        .iter()
+        .all(|s| matches!(s.kind, FeatureKind::Categorical { .. }));
+    if encoders.len() != specs.len() || !all_categorical {
+        return Err(bad("target encoder"));
+    }
+    Ok(TargetEncoderModel {
+        specs,
+        seed,
+        encoders,
+    })
 }
 
 fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<TargetEncoding> {
@@ -540,20 +589,7 @@ fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<T
         let n_enc = r.len(32)?;
         let mut encoders = Vec::with_capacity(n_enc);
         for _ in 0..n_enc {
-            let prior_weight = r.f64()?;
-            let prior = r.f64()?;
-            let sums = r.f64s()?;
-            let counts = r.f64s()?;
-            let valid_weight = prior_weight > 0.0;
-            if !valid_weight || sums.is_empty() || sums.len() != counts.len() {
-                return Err(bad("target statistics"));
-            }
-            encoders.push(OrderedTargetEncoder {
-                prior_weight,
-                prior,
-                sums,
-                counts,
-            });
+            encoders.push(decode_ordered_encoder(r)?);
         }
         if encoders.is_empty() {
             return Err(bad("target statistics"));

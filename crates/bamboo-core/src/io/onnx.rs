@@ -417,6 +417,7 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
         Model::Isolation(_) => return unsupported("isolation forests"),
         Model::Embedding(_) => return unsupported("random trees embeddings"),
         Model::Density(_) => return unsupported("density models"),
+        Model::TargetEncoder(_) => return unsupported("target encoders"),
         Model::ProbReg(_) => return unsupported("probabilistic regression"),
     };
 

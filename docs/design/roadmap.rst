@@ -9,7 +9,8 @@ Implemented
 * Core: strided zero-copy views; quantile and greedy-log-sum binning; histogram
   learner with depth-wise / leaf-wise / oblivious growth, best / random
   splitters, shared / honest leaves, native categorical and missing handling;
-  ordered target statistics and frequency encoders (core only).
+  ordered target statistics (``OrderedTargetEncoder`` transformer) and frequency
+  encoders (core only).
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals);
@@ -30,7 +31,7 @@ Planned
 Data
    Text: multi-token categorical-set splits in the core, n-grams, text input in
    JavaScript; Arrow C data interface input;
-   categorical encoders exposed as transformers.
+   frequency / one-hot encoders as transformers.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.

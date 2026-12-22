@@ -157,3 +157,24 @@ fn booster_with_target_statistics_roundtrips() {
     );
     roundtrip(back);
 }
+
+#[test]
+fn target_encoder_roundtrips() {
+    use bamboo_core::models::encoder::{TargetEncoderConfig, TargetEncoderModel};
+    let codes: Vec<i32> = (0..200).map(|i| (i * 7) % 30).collect();
+    let y: Vec<f64> = codes.iter().map(|&c| f64::from(c % 4)).collect();
+    let mut ds = Dataset::new();
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&codes, 30)),
+    )
+    .unwrap();
+    let m = TargetEncoderModel::fit(&ds, &y, &TargetEncoderConfig::default()).unwrap();
+    let back = Model::from_bytes(&Model::TargetEncoder(m.clone()).to_bytes()).unwrap();
+    let Model::TargetEncoder(b) = &back else {
+        panic!("kind")
+    };
+    assert_eq!(b, &m);
+    assert_eq!(b.ordered(&ds, &y).unwrap(), m.ordered(&ds, &y).unwrap());
+    roundtrip(back);
+}

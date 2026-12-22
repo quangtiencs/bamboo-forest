@@ -29,7 +29,8 @@ import {
 export { BambooError, type WasmSource } from "./wasm.ts";
 
 /** Model families. */
-export type ModelKind = "forest" | "boost" | "isolation" | "embedding" | "density" | "probreg";
+export type ModelKind =
+  "forest" | "boost" | "isolation" | "embedding" | "density" | "probreg" | "target_encoder";
 
 /** Scalar parameter values (serialised to JSON for the core). */
 export type ParamValue = number | string | boolean | null;

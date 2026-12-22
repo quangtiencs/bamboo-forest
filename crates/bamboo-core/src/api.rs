@@ -10,6 +10,7 @@ use crate::io::Model;
 use crate::models::boosting::{Booster, EvalSet};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
+use crate::models::encoder::TargetEncoderModel;
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
@@ -85,6 +86,11 @@ pub fn fit(
                 &cfg,
             )?)
         }
+        "target_encoder" => {
+            let cfg = params::target_encoder_config(&mut p)?;
+            p.finish()?;
+            Model::TargetEncoder(TargetEncoderModel::fit(data, need_y()?, &cfg)?)
+        }
         _ => {
             return Err(BambooError::InvalidParameter(format!(
                 "unknown model kind '{kind}'"
@@ -102,6 +108,7 @@ pub fn kind(model: &Model) -> &'static str {
         Model::Isolation(_) => "isolation",
         Model::Embedding(_) => "embedding",
         Model::Density(_) => "density",
+        Model::TargetEncoder(_) => "target_encoder",
         Model::ProbReg(_) => "probreg",
     }
 }
@@ -109,7 +116,8 @@ pub fn kind(model: &Model) -> &'static str {
 /// Compute a prediction view; returns `(values, n_columns)` (row-major).
 ///
 /// Views: forest — `predict`, `leaves`, `shap`; boost — `predict`, `raw`, `shap`; isolation —
-/// `score_samples`, `decision_function`; embedding — `leaves` (global one-hot
+/// `score_samples`, `decision_function`; target encoder — `transform`, `ordered`
+/// (leakage-free training encoding, needs `y`); embedding — `leaves` (global one-hot
 /// column per tree); density — `density`, `log_density`; probreg — `predict`
 /// (mean), `params`, `raw`, `variance`, `shap`. `shap` is row-major
 /// `n x (n_features + 1) x k` SHAP values of the raw output (forest: prediction;
@@ -150,6 +158,12 @@ pub fn predict(
         }
         (Model::Density(m), "density") => (m.density(data, n_jobs)?, 1),
         (Model::Density(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
+        (Model::TargetEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
+        (Model::TargetEncoder(m), "ordered") => {
+            let y =
+                y.ok_or_else(|| BambooError::InvalidData("the 'ordered' view requires y".into()))?;
+            (m.ordered(data, y)?, m.specs.len())
+        }
         (Model::ProbReg(m), "predict") => (m.predict_mean(data, n_jobs)?, 1),
         (Model::ProbReg(m), "params") => {
             (m.predict_params(data, n_jobs)?, m.distribution.n_params())
@@ -213,17 +227,18 @@ fn json_str(s: &str) -> String {
 /// Fitted attributes as a JSON object (feature names, importances, scores, ...).
 pub fn summary_json(model: &Model) -> String {
     let mut fields: Vec<(String, String)> = vec![("kind".into(), json_str(kind(model)))];
-    let (specs, trees) = match model {
-        Model::Forest(m) => (&m.specs, &m.trees),
-        Model::Boost(m) => (&m.specs, &m.trees),
-        Model::Isolation(m) => (&m.specs, &m.trees),
-        Model::Embedding(m) => (&m.specs, &m.trees),
-        Model::Density(m) => (&m.specs, &m.trees),
-        Model::ProbReg(m) => (&m.specs, &m.trees),
+    let (specs, n_trees) = match model {
+        Model::Forest(m) => (&m.specs, m.trees.len()),
+        Model::Boost(m) => (&m.specs, m.trees.len()),
+        Model::Isolation(m) => (&m.specs, m.trees.len()),
+        Model::Embedding(m) => (&m.specs, m.trees.len()),
+        Model::Density(m) => (&m.specs, m.trees.len()),
+        Model::ProbReg(m) => (&m.specs, m.trees.len()),
+        Model::TargetEncoder(m) => (&m.specs, 0),
     };
     let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
     fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
-    fields.push(("n_trees".into(), trees.len().to_string()));
+    fields.push(("n_trees".into(), n_trees.to_string()));
     let opt_usize = |v: Option<usize>| v.map_or("null".to_string(), |b| b.to_string());
     match model {
         Model::Forest(m) => {
@@ -255,6 +270,10 @@ pub fn summary_json(model: &Model) -> String {
             fields.push(("n_output_features".into(), m.n_output_features.to_string()));
         }
         Model::Density(_) => {}
+        Model::TargetEncoder(m) => {
+            let priors: Vec<f64> = m.encoders.iter().map(|e| e.prior).collect();
+            fields.push(("priors".into(), json_list(&priors)));
+        }
         Model::ProbReg(m) => {
             fields.push((
                 "feature_importances".into(),

@@ -20,6 +20,11 @@ Unsupervised
 .. autoclass:: DensityTree
 .. autoclass:: DensityForest
 
+Encoders
+--------
+
+.. autoclass:: OrderedTargetEncoder
+
 Utilities
 ---------
 

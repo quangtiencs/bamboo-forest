@@ -48,6 +48,7 @@ def test_all_estimators_exported():
         "DensityForest",
         "DensityTree",
         "IsolationForest",
+        "OrderedTargetEncoder",
         "ProbabilisticRegressor",
         "RandomForestClassifier",
         "RandomForestRegressor",
