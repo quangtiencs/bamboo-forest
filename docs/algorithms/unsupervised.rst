@@ -59,10 +59,39 @@ squared error greedily means choosing, at each node, the split maximising
 controlled by ``prune_alpha``. The root box is the data's bounding box, padded by
 0.1% of each range (constant dimensions get width 1).
 
+Outside the root box a tree has zero density, so a single test point beyond the
+training range would make the held-out log-likelihood :math:`-\infty`. The
+estimate is therefore the mixture :math:`(1-w)\,\hat p + w\,q` with a broad
+diagonal Gaussian :math:`q` (training mean, twice the training standard deviation)
+and ``tail_weight`` :math:`w = 10^{-3}` by default (0 restores the pure tree
+estimate). Inside the data the density changes by 0.1%.
+
 A single tree is discontinuous and high-variance. :class:`~bamboo.DensityForest`
 averages trees grown on random subsamples (``sample_fraction``) with optional
 random dimension subsets (``max_features``); averaging smooths the estimate and
-improves the held-out log-likelihood (tested).
+improves the held-out log-likelihood (tested). ``splitter="random"`` draws one
+random threshold per candidate dimension (keeping the best by ISE gain), in the
+spirit of random-partition forests (Wen & Hang 2022). In our benchmarks it helps
+on flat, bounded densities but loses to the greedy splitter on peaked ones, so the
+greedy splitter stays the default.
+
+Held-out mean log-likelihood on 5 000 training / 5 000 test points (higher is
+better); KDE bandwidth tuned by 3-fold cross-validation:
+
+==========================  ============  ============  =============
+Data                        KDE (CV)      DensityTree   DensityForest
+==========================  ============  ============  =============
+Gaussian, 2-D               **-2.839**    -3.006        -2.868
+Gaussian mixture, 2-D       **-2.712**    -2.906        -2.765
+Banana, 2-D                 -1.805        -1.932        **-1.793**
+Correlated Gaussian, 5-D    **-3.828**    -4.687        -4.159
+Uniform cube, 3-D           -0.166        -0.217        **-0.026**
+Fit time                    ~5.5 s        < 0.01 s      0.02-0.05 s
+==========================  ============  ============  =============
+
+Trees win where the density has sharp edges (bounded supports) and lose some
+log-likelihood to kernels on smooth, peaked densities in higher dimension, at a
+fraction of the cost.
 
 Candidate improvements, from the literature:
 

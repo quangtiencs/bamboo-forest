@@ -73,3 +73,10 @@ ADR-12 — ONNX export through ``ai.onnx.ml.TreeEnsemble`` (ML opset 5)
    the booster's base score is folded into its first tree; oblivious trees are
    expanded into complete binary trees. The protobuf is written by hand in
    ``io::onnx`` (no dependency).
+
+ADR-13 — Density models mix in a background Gaussian (format version 4)
+   Tree density estimates vanish outside the training box, which turns any
+   out-of-range test point into a log-likelihood of minus infinity. A mixture
+   weight ``tail_weight`` (default 1e-3) with a broad Gaussian keeps every density
+   positive; the model stores the Gaussian (format version 4, older files load with
+   ``tail_weight = 0``, i.e. their original behaviour).

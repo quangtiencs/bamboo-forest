@@ -5,12 +5,22 @@
 //! `n_l / (N V_l)`. Splits greedily minimise the integrated squared error, i.e.
 //! maximise `n_L²/V_L + n_R²/V_R - n²/V`. Averaging many randomised trees
 //! (`DensityForest`) gives a much smoother, lower-variance estimate than one tree.
+//!
+//! Extensions:
+//! * `splitter = Random`: one random threshold per candidate dimension (the best
+//!   of them by ISE gain is used), in the spirit of random-partition forests
+//!   (Wen & Hang, *Random Forest Density Estimation*, ICML 2022). Averaging many
+//!   such partitions is smoother than averaging greedy ones.
+//! * `tail_weight`: the estimate is the mixture `(1 - w) p_trees + w q` with a broad
+//!   diagonal Gaussian `q` (training mean, twice the training standard deviation),
+//!   so that points outside the training bounding box keep a positive density
+//!   instead of a log-likelihood of minus infinity.
 
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{BambooError, Result, ensure_data, ensure_param};
 use crate::parallel;
 use crate::rng::Rng;
-use crate::tree::{MaxFeatures, Node, Split, SplitCondition, Tree, TreeModel};
+use crate::tree::{MaxFeatures, Node, Split, SplitCondition, Splitter, Tree, TreeModel};
 
 /// Density estimation hyper-parameters (a single tree is `n_trees = 1`, no bagging).
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +37,10 @@ pub struct DensityConfig {
     pub sample_fraction: f64,
     /// Cost-complexity pruning strength (0 = no pruning), relative to the root risk.
     pub prune_alpha: f64,
+    /// Greedy ISE thresholds (`Best`) or one random threshold per dimension.
+    pub splitter: Splitter,
+    /// Weight of the background Gaussian in the mixture (0 = none).
+    pub tail_weight: f64,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -41,6 +55,8 @@ impl Default for DensityConfig {
             max_features: MaxFeatures::All,
             sample_fraction: 1.0,
             prune_alpha: 0.0,
+            splitter: Splitter::Best,
+            tail_weight: 1e-3,
             seed: 0,
             n_jobs: -1,
         }
@@ -54,6 +70,10 @@ pub struct DensityModel {
     pub trees: Vec<TreeModel>,
     /// Bounding box of each tree's root, `[lo_0, hi_0, lo_1, hi_1, ...]`.
     pub bounds: Vec<Vec<f64>>,
+    /// Background Gaussian: weight, then per-dimension mean and standard deviation.
+    pub tail_weight: f64,
+    pub tail_mean: Vec<f64>,
+    pub tail_std: Vec<f64>,
 }
 
 struct Builder<'a> {
@@ -152,27 +172,58 @@ impl Builder<'_> {
         let nf = n as f64;
         let mut best: Option<(usize, f64, f64)> = None;
         let mut vals: Vec<f64> = Vec::with_capacity(n);
+        let gain_of = |dim: usize, t: f64, nl: f64| -> Option<f64> {
+            let fl = (t - lo[dim]) / (hi[dim] - lo[dim]);
+            let fr = 1.0 - fl;
+            if fl <= 0.0 || fr <= 0.0 {
+                return None;
+            }
+            let nr = nf - nl;
+            // Gain in units of 1/V (V = node volume): nL²/fL + nR²/fR - n².
+            Some((nl * nl / fl + nr * nr / fr - nf * nf) / (nf * nf))
+        };
+        if self.cfg.splitter == Splitter::Random {
+            let m = self.cfg.min_leaf_size as f64;
+            for dim in dims {
+                let (a, b) = rows
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |acc, &r| {
+                        let x = self.cols[dim][r as usize];
+                        (acc.0.min(x), acc.1.max(x))
+                    });
+                if a >= b {
+                    continue;
+                }
+                let t = rng.uniform(a, b);
+                let nl = rows
+                    .iter()
+                    .filter(|&&r| self.cols[dim][r as usize] <= t)
+                    .count() as f64;
+                if nl < m || nf - nl < m || t >= b {
+                    continue;
+                }
+                if let Some(gain) = gain_of(dim, t, nl)
+                    && best.is_none_or(|bst| gain > bst.2)
+                {
+                    best = Some((dim, t, gain));
+                }
+            }
+            return best;
+        }
         for dim in dims {
             vals.clear();
             vals.extend(rows.iter().map(|&r| self.cols[dim][r as usize]));
             vals.sort_unstable_by(|a, b| a.total_cmp(b));
-            let width = hi[dim] - lo[dim];
             let m = self.cfg.min_leaf_size;
             for i in (m - 1)..(n - m) {
                 if vals[i] == vals[i + 1] {
                     continue;
                 }
                 let t = 0.5 * (vals[i] + vals[i + 1]);
-                let fl = (t - lo[dim]) / width;
-                let fr = 1.0 - fl;
-                if fl <= 0.0 || fr <= 0.0 {
-                    continue;
-                }
-                let nl = (i + 1) as f64;
-                let nr = nf - nl;
-                // Gain in units of 1/V (V = node volume): nL²/fL + nR²/fR - n².
-                let gain = (nl * nl / fl + nr * nr / fr - nf * nf) / (nf * nf);
-                if gain > 0.0 && best.is_none_or(|b| gain > b.2) {
+                if let Some(gain) = gain_of(dim, t, (i + 1) as f64)
+                    && gain > 0.0
+                    && best.is_none_or(|b| gain > b.2)
+                {
                     best = Some((dim, t, gain));
                 }
             }
@@ -245,6 +296,10 @@ impl DensityModel {
             "sample_fraction must be in (0, 1]"
         );
         ensure_param!(cfg.prune_alpha >= 0.0, "prune_alpha must be >= 0");
+        ensure_param!(
+            (0.0..1.0).contains(&cfg.tail_weight),
+            "tail_weight must be in [0, 1)"
+        );
         let n = ds.n_rows();
         ensure_data!(n >= 2, "need at least two rows");
         let mut cols = Vec::with_capacity(ds.n_features());
@@ -325,10 +380,23 @@ impl DensityModel {
             .into_iter()
             .map(|(t, b)| (TreeModel::Standard(t), b))
             .unzip();
+        let nf = n as f64;
+        let tail_mean: Vec<f64> = cols.iter().map(|c| c.iter().sum::<f64>() / nf).collect();
+        let tail_std: Vec<f64> = cols
+            .iter()
+            .zip(&tail_mean)
+            .map(|(c, m)| {
+                let sd = (c.iter().map(|x| (x - m).powi(2)).sum::<f64>() / nf).sqrt();
+                2.0 * if sd > 0.0 { sd } else { 1.0 }
+            })
+            .collect();
         Ok(Self {
             specs: ds.specs(),
             trees,
             bounds,
+            tail_weight: cfg.tail_weight,
+            tail_mean,
+            tail_std,
         })
     }
 
@@ -352,7 +420,19 @@ impl DensityModel {
                         acc += tree.leaf_value(tree.leaf_index(ds, row))[0].exp();
                     }
                 }
-                *o = acc / t_count;
+                let trees = acc / t_count;
+                *o = if self.tail_weight > 0.0 {
+                    let log_q: f64 = (0..ds.n_features())
+                        .map(|f| {
+                            let z =
+                                (ds.column(f).value(row) - self.tail_mean[f]) / self.tail_std[f];
+                            -0.5 * z * z - self.tail_std[f].ln() - 0.918_938_533_204_672_8
+                        })
+                        .sum();
+                    (1.0 - self.tail_weight) * trees + self.tail_weight * log_q.exp()
+                } else {
+                    trees
+                };
             }
         });
         Ok(out)
@@ -387,7 +467,18 @@ mod tests {
         let d = m.density(&dp, 1).unwrap();
         assert!((d[0] - 1.0).abs() < 0.35, "{d:?}");
         assert!((d[1] - 1.0).abs() < 0.35, "{d:?}");
-        assert_eq!(d[2], 0.0);
+        // Outside the box: only the (tiny) background Gaussian remains ...
+        assert!(d[2] > 0.0 && d[2] < 1e-6, "{d:?}");
+        // ... and nothing at all without it.
+        let bare = DensityModel::fit(
+            &ds,
+            &DensityConfig {
+                tail_weight: 0.0,
+                ..cfg
+            },
+        )
+        .unwrap();
+        assert_eq!(bare.density(&dp, 1).unwrap()[2], 0.0);
     }
 
     #[test]
@@ -404,5 +495,37 @@ mod tests {
         let dg = Dataset::from_row_major_f64(&grid, steps, 1).unwrap();
         let integral: f64 = m.density(&dg, 1).unwrap().iter().sum::<f64>() * h;
         assert!((integral - 1.0).abs() < 1e-2, "integral {integral}");
+    }
+
+    /// With the background Gaussian the density integrates to one over the real
+    /// line and stays positive far outside the training range.
+    #[test]
+    fn tail_mixture_integrates_to_one_and_is_positive_everywhere() {
+        let mut rng = Rng::new(2);
+        let n = 2000;
+        let x: Vec<f64> = (0..n).map(|_| rng.normal()).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        for splitter in [Splitter::Best, Splitter::Random] {
+            let cfg = DensityConfig {
+                n_trees: 20,
+                sample_fraction: 0.5,
+                splitter,
+                tail_weight: 0.01,
+                ..Default::default()
+            };
+            let m = DensityModel::fit(&ds, &cfg).unwrap();
+            let (lo, hi, steps) = (-30.0, 30.0, 200_000);
+            let h = (hi - lo) / steps as f64;
+            let grid: Vec<f64> = (0..steps).map(|i| lo + (i as f64 + 0.5) * h).collect();
+            let dg = Dataset::from_row_major_f64(&grid, steps, 1).unwrap();
+            let d = m.density(&dg, 2).unwrap();
+            let integral: f64 = d.iter().sum::<f64>() * h;
+            assert!(
+                (integral - 1.0).abs() < 1e-2,
+                "{splitter:?}: integral {integral}"
+            );
+            let far = Dataset::from_row_major_f64(&[25.0], 1, 1).unwrap();
+            assert!(m.log_density(&far, 1).unwrap()[0].is_finite());
+        }
     }
 }

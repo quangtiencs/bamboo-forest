@@ -682,9 +682,13 @@ pub(super) fn encode_density(w: &mut Writer, m: &DensityModel) {
     encode_trees(w, &m.trees);
     w.len(m.bounds.len());
     m.bounds.iter().for_each(|b| w.f64s(b));
+    // Since format version 4: background Gaussian.
+    w.f64(m.tail_weight);
+    w.f64s(&m.tail_mean);
+    w.f64s(&m.tail_std);
 }
 
-pub(super) fn decode_density(r: &mut Reader<'_>) -> Result<DensityModel> {
+pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<DensityModel> {
     let specs = decode_specs(r)?;
     let trees = decode_trees(r, specs.len())?;
     check_outputs(&trees, 1)?;
@@ -693,10 +697,26 @@ pub(super) fn decode_density(r: &mut Reader<'_>) -> Result<DensityModel> {
     if bounds.len() != trees.len() || bounds.iter().any(|b| b.len() != 2 * specs.len()) {
         return Err(bad("density bounds"));
     }
+    let (tail_weight, tail_mean, tail_std) = if version >= 4 {
+        (r.f64()?, r.f64s()?, r.f64s()?)
+    } else {
+        (0.0, vec![0.0; specs.len()], vec![1.0; specs.len()])
+    };
+    let valid_weight = (0.0..1.0).contains(&tail_weight);
+    if !valid_weight
+        || tail_mean.len() != specs.len()
+        || tail_std.len() != specs.len()
+        || tail_std.iter().any(|s| !(s.is_finite() && *s > 0.0))
+    {
+        return Err(bad("density tail"));
+    }
     Ok(DensityModel {
         specs,
         trees,
         bounds,
+        tail_weight,
+        tail_mean,
+        tail_std,
     })
 }
 

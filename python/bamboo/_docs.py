@@ -101,6 +101,12 @@ PARAMS: dict[str, tuple[str, str]] = {
         "the up to 1000 most frequent tokens appearing in at least two rows become 0/1 "
         "features named ``column:token``. Missing texts contain no token.",
     ),
+    # density
+    "tail_weight": (
+        "float",
+        "Density models: weight of a broad Gaussian mixed into the estimate so that "
+        "points outside the training bounding box keep a positive density. 0 disables it.",
+    ),
     # isolation
     "method": (
         "{'standard', 'extended'}",

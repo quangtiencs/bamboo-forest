@@ -347,6 +347,11 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
         max_features: p.max_features("max_features", d.max_features)?,
         sample_fraction: p.f64("sample_fraction", d.sample_fraction)?,
         prune_alpha: p.f64("prune_alpha", d.prune_alpha)?,
+        splitter: match p.opt_str("splitter")? {
+            Some(s) => Splitter::parse(&s)?,
+            None => d.splitter,
+        },
+        tail_weight: p.f64("tail_weight", d.tail_weight)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

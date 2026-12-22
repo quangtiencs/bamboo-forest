@@ -104,6 +104,8 @@ class DensityTree(_BaseDensity):
         max_leaf_size: int = 10,
         max_depth: int | None = None,
         prune_alpha: float = 0.0,
+        splitter: str = "best",
+        tail_weight: float = 1e-3,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -111,6 +113,8 @@ class DensityTree(_BaseDensity):
         self.max_leaf_size = max_leaf_size
         self.max_depth = max_depth
         self.prune_alpha = prune_alpha
+        self.splitter = splitter
+        self.tail_weight = tail_weight
         self.n_jobs = n_jobs
         self.random_state = random_state
 
@@ -140,6 +144,8 @@ class DensityForest(_BaseDensity):
         max_features: str | int | float | None = None,
         sample_fraction: float = 0.5,
         prune_alpha: float = 0.0,
+        splitter: str = "best",
+        tail_weight: float = 1e-3,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -150,5 +156,7 @@ class DensityForest(_BaseDensity):
         self.max_features = max_features
         self.sample_fraction = sample_fraction
         self.prune_alpha = prune_alpha
+        self.splitter = splitter
+        self.tail_weight = tail_weight
         self.n_jobs = n_jobs
         self.random_state = random_state

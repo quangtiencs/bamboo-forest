@@ -58,8 +58,12 @@ def test_density_tree_and_forest(rng):
     d = forest.density(probe)
     assert abs(d[0] - true[0]) / true[0] < 0.25
     assert d[1] < d[0]
-    assert d[2] == 0.0
-    assert np.isneginf(tree.score_samples(probe)[2])
+    # Far outside the data only the background Gaussian remains: tiny but positive,
+    # so log-likelihoods stay finite; without it the density is exactly zero.
+    assert 0.0 < d[2] < 1e-100
+    assert np.isfinite(tree.score_samples(probe)[2])
+    bare = DensityTree(tail_weight=0.0).fit(X)
+    assert np.isneginf(bare.score_samples(probe)[2])
     # Held-out log-likelihood: the forest beats the single tree.
     Xt = rng.normal(size=(2000, 2))
     inside = np.all(np.abs(Xt) < 3, axis=1)
