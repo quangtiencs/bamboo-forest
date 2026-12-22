@@ -65,6 +65,7 @@ make bench        # rough core training timings
 ```
 
 Run `make check` before declaring any task done. Never commit with failing checks.
+CI (`.github/workflows/check.yml`) runs `make setup dev wasm check` on Linux and macOS.
 
 ## Dependency policy
 
