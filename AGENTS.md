@@ -37,12 +37,15 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/metrics/             Evaluation metrics + early stopping
   src/models/              The six products, built from the pieces above
   src/io/                  Native binary model format (+ ONNX export, planned)
+  src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
+  src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
 crates/bamboo-python/      PyO3 extension module `bamboo._core` (deps: pyo3, numpy)
 crates/bamboo-wasm/        Raw C-ABI WebAssembly exports (no wasm-bindgen)
 python/                    Python package `bamboo` (pyproject.toml, maturin), tests
 js/                        TypeScript package `@bamboo-ml/bamboo` wrapping the wasm module (Node + browser)
-docs/                      Sphinx documentation (user guide, algorithms, design/ADRs, API)
+docs/                      Sphinx documentation (user guide, algorithms, design, API)
+scripts/                   Repo tooling (e.g. Python->JS interop check)
 Makefile                   The single entry point for every dev task
 ```
 
@@ -55,9 +58,10 @@ make check        # everything CI runs: fmt-check + lint + typecheck + tests + d
 make fmt          # format Rust, Python, TS
 make lint         # clippy -D warnings, ruff check, biome lint
 make typecheck    # ty (Python), tsc --noEmit (TS); Rust is type-checked by clippy
-make test         # cargo test, pytest, node --test
-make docs         # sphinx-build -W (warnings are errors)
-make wasm         # build crates/bamboo-wasm -> js/dist/bamboo.wasm
+make test         # cargo test, pytest (+doctests), node --test, Python->JS interop
+make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
+make wasm         # build crates/bamboo-wasm -> js/wasm/bamboo.wasm
+make bench        # rough core training timings
 ```
 
 Run `make check` before declaring any task done. Never commit with failing checks.
@@ -65,7 +69,7 @@ Run `make check` before declaring any task done. Never commit with failing check
 ## Dependency policy
 
 - `bamboo-core`: **no dependencies** (std only). Write small things yourself (RNG,
-  thread helpers, binary IO). Ask before adding one.
+  thread helpers, special functions, JSON params, binary IO). Ask before adding one.
 - `bamboo-python`: only `pyo3` and `numpy`.
 - Python runtime dependency: `numpy` only. pandas / polars / pyarrow are optional,
   detected by duck typing (never imported at module import time).
@@ -106,13 +110,19 @@ Run `make check` before declaring any task done. Never commit with failing check
 ## Conventions
 
 - Rust: edition 2024, `cargo fmt`, `cargo clippy --all-targets -- -D warnings`.
-  `unsafe` is forbidden in `bamboo-core` (`#![forbid(unsafe_code)]`); it is allowed in
-  `bamboo-wasm` only for the FFI boundary.
+  `unsafe` is forbidden in `bamboo-core` (`#![forbid(unsafe_code)]`); it is allowed only
+  at FFI boundaries (`bamboo-python` numpy buffers, `bamboo-wasm` exports), each block
+  with a `// SAFETY:` comment.
+- Adding a model parameter: add it in `params.rs` (name + default), use it in the
+  model config, then expose it in Python (`__init__` + `_docs.PARAMS`) and mention it
+  in the docs page of the algorithm. Tests will fail if a step is missing.
 - Python: PEP 8 via ruff (config in `python/pyproject.toml`), full type hints checked
   by `ty`, numpydoc docstrings, scikit-learn estimator conventions:
   hyper-parameters only in `__init__` (stored verbatim), learned attributes end with
   `_`, `fit` returns `self`, `get_params`/`set_params` work without scikit-learn.
-- TypeScript: strict mode, biome for lint + format, ESM only.
+  Defaults: `random_state=0` (deterministic, ADR-6).
+- TypeScript: strict mode + `erasableSyntaxOnly` (tests run on Node's type stripping,
+  no build step), biome for lint + format, ESM only.
 - Tests live next to the language: Rust unit tests in-module + `crates/*/tests/`,
   Python in `python/tests/`, TS in `js/test/`.
 
@@ -120,15 +130,19 @@ Run `make check` before declaring any task done. Never commit with failing check
 
 - API reference is generated from docstrings (sphinx autodoc) — never hand-copy
   signatures into `.rst` files.
-- Every hyper-parameter of every estimator must be documented in its numpydoc
-  `Parameters` section; `python/tests/test_docs_consistency.py` enforces this and
-  checks Python params against the Rust config field list (`bamboo._core.param_names`).
+- Every hyper-parameter of every estimator is documented through `bamboo/_docs.py`;
+  `python/tests/test_docs_consistency.py` checks that every Python parameter either
+  maps to a core parameter (`bamboo.param_names(kind)`, single source of truth in
+  `crates/bamboo-core/src/params.rs`) or is declared Python-only.
 - Code examples in `docs/` are executed (`sphinx.ext.doctest`) by `make docs`.
-- Algorithmic choices go into `docs/algorithms/*.rst`; architectural decisions into
-  `docs/design/adr/NNNN-title.md`. A PR that changes behavior updates the matching
-  page in the same commit.
-- `docs/design/roadmap.md` is the living status list (implemented / planned). Update
+- Algorithmic choices go into `docs/algorithms/*.rst`; architectural decisions are
+  numbered entries in `docs/design/decisions.rst` (append, never rewrite history).
+  A change in behavior updates the matching page in the same commit.
+- `docs/design/roadmap.rst` is the living status list (implemented / planned). Update
   it when you finish or start a feature.
+- `.. bamboo-params:: <kind>` (docs/_ext) renders the core's parameter names at build
+  time; Python docstring parameter sections are generated from `bamboo/_docs.py`
+  (`@document`), which raises at import time if a constructor argument is undocumented.
 
 ## Status
 

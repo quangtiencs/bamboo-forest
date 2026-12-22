@@ -35,7 +35,13 @@ def _cat_frame(rng, n=600):
 
 def test_pandas_categorical_and_strings(rng):
     color, x, y = _cat_frame(rng)
-    for col in (pd.Series(color, dtype="category"), pd.Series(color, dtype=object)):
+    variants = (
+        pd.Series(color, dtype="category"),
+        pd.Series(color, dtype=object),
+        pd.Series(color, dtype="string"),
+        pd.Series(list(color)),  # pandas' default string dtype
+    )
+    for col in variants:
         df = pd.DataFrame({"color": col, "x": x, "label": y})
         clf = RandomForestClassifier(n_estimators=20).fit(df, "label")
         assert clf.feature_names_in_.tolist() == ["color", "x"]

@@ -1,0 +1,46 @@
+Roadmap
+=======
+
+Living status list. Update it in the same change that starts or finishes an item.
+
+Implemented
+-----------
+
+* Core: strided zero-copy views; quantile and greedy-log-sum binning; histogram
+  learner with depth-wise / leaf-wise / oblivious growth, best / random
+  splitters, shared / honest leaves, native categorical and missing handling;
+  ordered target statistics and frequency encoders (core only).
+* Random forest (classification, multi-output regression, OOB score, MDI
+  importances); boosting (9 losses, multiclass, early stopping, 12 metrics);
+  NGBoost-style probabilistic regression with 10 distributions; isolation forest;
+  random trees embedding; density estimation trees and forests.
+* Native binary format (versioned, checksummed, metadata); Python ↔ JS interop.
+* Python package (numpy, pandas, polars, mappings, vector features, label by
+  column name, pickle); TypeScript package for Node and browsers.
+
+Planned
+-------
+
+Data
+   Text features (tokenised categorical sets); Arrow C data interface input;
+   categorical encoders exposed as transformers.
+Discretisation
+   Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
+   splits for small data.
+Trees / boosting
+   Monotone and interaction constraints; CatBoost ordered boosting and CTR
+   features; MVS / GOSS sampling; random split-score noise (``random_strength``);
+   leaf refitting for L1 / quantile losses; SHAP values; faster oblivious levels
+   (histogram pooling); multi-output regression boosting.
+Probabilistic regression
+   Zero-inflated Poisson / NB, Tweedie, censored survival likelihoods, mixtures,
+   CDF / quantiles / CRPS, separate trees per parameter.
+Isolation forest
+   Extended Isolation Forest (Hariri et al., TKDE 2021), SCiForest, sample weights.
+Embeddings
+   Supervised leaf embeddings from fitted forests / boosters, forest proximities.
+Density
+   Cross-validated pruning, smooth leaves, the improvements listed in
+   :doc:`../algorithms/unsupervised`.
+Distribution
+   ONNX export (ADR-4); PyPI and npm publishing (wheels via maturin, CI matrix).

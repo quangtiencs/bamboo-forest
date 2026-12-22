@@ -1,0 +1,416 @@
+/**
+ * Bamboo for JavaScript / TypeScript: tree ensembles running on the Rust core
+ * compiled to WebAssembly. Works in Node.js (>= 22.6) and browsers, with zero
+ * runtime dependencies.
+ *
+ * Parameter names are the core's (see `Bamboo.paramNames(kind)`), identical to
+ * the Python package where the Python name is not a scikit-learn alias.
+ *
+ * @example
+ * ```ts
+ * import { loadBamboo, RandomForestClassifier } from "@bamboo-ml/bamboo";
+ * const bb = await loadBamboo();
+ * const clf = new RandomForestClassifier(bb, { n_trees: 100 }).fit(X, labels);
+ * const proba = clf.predictProba(X);
+ * ```
+ */
+
+import {
+  Arena,
+  type BambooExports,
+  BambooError,
+  instantiate,
+  raiseLastError,
+  takeBytes,
+  takeString,
+  type WasmSource,
+} from "./wasm.ts";
+
+export { BambooError, type WasmSource } from "./wasm.ts";
+
+/** Model families. */
+export type ModelKind = "forest" | "boost" | "isolation" | "embedding" | "density" | "probreg";
+
+/** Scalar parameter values (serialised to JSON for the core). */
+export type ParamValue = number | string | boolean | null;
+export type Params = Record<string, ParamValue>;
+
+/** Row-major dense matrix, or an array of rows. Missing values are `NaN`. */
+export type FeatureMatrix =
+  ReadonlyArray<ReadonlyArray<number>> | { data: Float64Array; nRows: number; nCols: number };
+
+/** Column index -> number of categories, for integer-coded categorical columns. */
+export type Categorical = Readonly<Record<number, number>>;
+
+export interface FitOptions {
+  y?: ArrayLike<number>;
+  sampleWeight?: ArrayLike<number>;
+  params?: Params;
+  categorical?: Categorical;
+}
+
+/** A row-major prediction result. */
+export interface Prediction {
+  values: Float64Array;
+  nRows: number;
+  nCols: number;
+}
+
+interface Dense {
+  data: Float64Array;
+  nRows: number;
+  nCols: number;
+}
+
+function toDense(x: FeatureMatrix): Dense {
+  if ("data" in x) {
+    if (x.data.length !== x.nRows * x.nCols) throw new BambooError("data length != nRows * nCols");
+    return x;
+  }
+  const nRows = x.length;
+  const nCols = nRows > 0 ? (x[0]?.length ?? 0) : 0;
+  const data = new Float64Array(nRows * nCols);
+  x.forEach((row, i) => {
+    if (row.length !== nCols)
+      throw new BambooError(`row ${i} has ${row.length} values, expected ${nCols}`);
+    data.set(row, i * nCols);
+  });
+  return { data, nRows, nCols };
+}
+
+function columnMeta(
+  nCols: number,
+  categorical: Categorical | undefined,
+): [Uint8Array, Uint32Array] {
+  const kinds = new Uint8Array(nCols);
+  const cards = new Uint32Array(nCols);
+  for (const [k, card] of Object.entries(categorical ?? {})) {
+    const j = Number(k);
+    if (!Number.isInteger(j) || j < 0 || j >= nCols)
+      throw new BambooError(`invalid categorical column ${k}`);
+    kinds[j] = 1;
+    cards[j] = card;
+  }
+  return [kinds, cards];
+}
+
+const registry =
+  typeof FinalizationRegistry !== "undefined"
+    ? new FinalizationRegistry<{ wasm: BambooExports; handle: number }>(({ wasm, handle }) =>
+        wasm.bb_free_model(handle),
+      )
+    : undefined;
+
+/** A fitted model living in WebAssembly memory. */
+export class Model {
+  private handle: number;
+  private readonly wasm: BambooExports;
+  readonly categorical: Categorical | undefined;
+
+  constructor(wasm: BambooExports, handle: number, categorical?: Categorical) {
+    this.wasm = wasm;
+    this.handle = handle;
+    this.categorical = categorical;
+    registry?.register(this, { wasm, handle }, this);
+  }
+
+  private live(): number {
+    if (this.handle === 0) throw new BambooError("model was freed");
+    return this.handle;
+  }
+
+  /** Compute a prediction view (`predict`, `raw`, `leaves`, `score_samples`, ...). */
+  predict(x: FeatureMatrix, view = "predict"): Prediction {
+    const d = toDense(x);
+    const [kinds, cards] = columnMeta(d.nCols, this.categorical);
+    const arena = new Arena(this.wasm);
+    try {
+      const [xp] = arena.f64(d.data);
+      const [vp, vl] = arena.str(view);
+      const out = arena.slot();
+      const ptr = this.wasm.bb_predict(
+        this.live(),
+        vp,
+        vl,
+        xp,
+        d.nRows,
+        d.nCols,
+        arena.u8(kinds),
+        arena.u32(cards),
+        out,
+      );
+      if (ptr === 0) raiseLastError(this.wasm);
+      const nCols = arena.readSlot(out);
+      const len = d.nRows * nCols;
+      const values = new Float64Array(this.wasm.memory.buffer, ptr, len).slice();
+      this.wasm.bb_free(ptr, len * 8);
+      return { values, nRows: d.nRows, nCols };
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Fitted attributes (feature importances, scores, ...). */
+  summary(): Record<string, unknown> {
+    const arena = new Arena(this.wasm);
+    try {
+      const out = arena.slot();
+      const ptr = this.wasm.bb_summary(this.live(), out);
+      if (ptr === 0) raiseLastError(this.wasm);
+      return JSON.parse(takeString(this.wasm, ptr, arena.readSlot(out))) as Record<string, unknown>;
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Serialise to the native Bamboo binary format (readable from Python too). */
+  toBytes(metadata = ""): Uint8Array {
+    const arena = new Arena(this.wasm);
+    try {
+      const [mp, ml] = arena.str(metadata);
+      const out = arena.slot();
+      const ptr = this.wasm.bb_to_bytes(this.live(), mp, ml, out);
+      if (ptr === 0) raiseLastError(this.wasm);
+      return takeBytes(this.wasm, ptr, arena.readSlot(out));
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Metadata stored with the model (JSON written by the binding that saved it). */
+  metadata(): string {
+    const arena = new Arena(this.wasm);
+    try {
+      const out = arena.slot();
+      const ptr = this.wasm.bb_metadata(this.live(), out);
+      if (ptr === 0) raiseLastError(this.wasm);
+      return takeString(this.wasm, ptr, arena.readSlot(out));
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Release the native model now (otherwise done by garbage collection). */
+  free(): void {
+    if (this.handle !== 0) {
+      registry?.unregister(this);
+      this.wasm.bb_free_model(this.handle);
+      this.handle = 0;
+    }
+  }
+}
+
+/** Entry point bound to one WebAssembly instance. */
+export class Bamboo {
+  readonly wasm: BambooExports;
+
+  constructor(wasm: BambooExports) {
+    this.wasm = wasm;
+  }
+
+  /** Fit a model of `kind` on `x`. */
+  fit(kind: ModelKind, x: FeatureMatrix, options: FitOptions = {}): Model {
+    const d = toDense(x);
+    const [kinds, cards] = columnMeta(d.nCols, options.categorical);
+    const arena = new Arena(this.wasm);
+    try {
+      const [kp, kl] = arena.str(kind);
+      const [xp] = arena.f64(d.data);
+      const [yp, yl] = options.y ? arena.f64(options.y) : [0, 0];
+      const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
+      const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
+      const handle = this.wasm.bb_fit(
+        kp,
+        kl,
+        xp,
+        d.nRows,
+        d.nCols,
+        arena.u8(kinds),
+        arena.u32(cards),
+        yp,
+        yl,
+        wp,
+        wl,
+        pp,
+        pl,
+      );
+      if (handle === 0) raiseLastError(this.wasm);
+      return new Model(this.wasm, handle, options.categorical);
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Load a model saved by `Model.toBytes` or by the Python package. */
+  load(bytes: Uint8Array, categorical?: Categorical): Model {
+    const arena = new Arena(this.wasm);
+    try {
+      const [p, l] = arena.bytes(bytes);
+      const handle = this.wasm.bb_from_bytes(p, l);
+      if (handle === 0) raiseLastError(this.wasm);
+      return new Model(this.wasm, handle, categorical);
+    } finally {
+      arena.release();
+    }
+  }
+
+  /** Parameter names accepted by a model kind (the core's single source of truth). */
+  paramNames(kind: ModelKind): string[] {
+    const arena = new Arena(this.wasm);
+    try {
+      const [kp, kl] = arena.str(kind);
+      const out = arena.slot();
+      const ptr = this.wasm.bb_param_names(kp, kl, out);
+      if (ptr === 0) raiseLastError(this.wasm);
+      return JSON.parse(takeString(this.wasm, ptr, arena.readSlot(out))) as string[];
+    } finally {
+      arena.release();
+    }
+  }
+}
+
+/** Load and instantiate the WebAssembly module (defaults to the bundled file). */
+export async function loadBamboo(source?: WasmSource): Promise<Bamboo> {
+  return new Bamboo(await instantiate(source));
+}
+
+function rows(p: Prediction): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i < p.nRows; i++)
+    out.push(Array.from(p.values.subarray(i * p.nCols, (i + 1) * p.nCols)));
+  return out;
+}
+
+function encodeLabels<T extends string | number>(labels: ReadonlyArray<T>): [T[], Float64Array] {
+  const classes = Array.from(new Set(labels)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const index = new Map(classes.map((c, i) => [c, i] as const));
+  return [classes, Float64Array.from(labels, (l) => index.get(l) ?? 0)];
+}
+
+abstract class Estimator {
+  protected model: Model | undefined;
+  protected readonly bb: Bamboo;
+  readonly params: Params;
+  readonly categorical: Categorical | undefined;
+
+  /**
+   * @param bb - loaded module (`await loadBamboo()`).
+   * @param params - core parameters, e.g. `{ n_trees: 200, max_depth: 8 }`.
+   * @param categorical - integer-coded categorical columns: index -> cardinality.
+   */
+  constructor(bb: Bamboo, params: Params = {}, categorical?: Categorical) {
+    this.bb = bb;
+    this.params = params;
+    this.categorical = categorical;
+  }
+
+  protected fitted(): Model {
+    if (!this.model) throw new BambooError(`${this.constructor.name} is not fitted`);
+    return this.model;
+  }
+
+  /** Underlying model (for `toBytes`, `summary`, ...). */
+  get core(): Model {
+    return this.fitted();
+  }
+
+  protected opts(extra: FitOptions): FitOptions {
+    const o: FitOptions = { ...extra, params: { ...this.params, ...extra.params } };
+    if (this.categorical) o.categorical = this.categorical;
+    return o;
+  }
+}
+
+abstract class Classifier<T extends string | number> extends Estimator {
+  classes: T[] = [];
+  protected abstract readonly kind: "forest" | "boost";
+
+  fit(x: FeatureMatrix, labels: ReadonlyArray<T>, sampleWeight?: ArrayLike<number>): this {
+    const [classes, y] = encodeLabels(labels);
+    if (classes.length < 2) throw new BambooError("classification needs at least two classes");
+    this.classes = classes;
+    const params: Params =
+      this.kind === "forest"
+        ? { task: "classification", n_outputs: classes.length }
+        : { loss: "log_loss", n_classes: classes.length };
+    const o: FitOptions = { y, params };
+    if (sampleWeight) o.sampleWeight = sampleWeight;
+    this.model?.free();
+    this.model = this.bb.fit(this.kind, x, this.opts(o));
+    return this;
+  }
+
+  /** Class probabilities, columns ordered as `classes`. */
+  predictProba(x: FeatureMatrix): number[][] {
+    const p = this.fitted().predict(x, "predict");
+    if (p.nCols === 1) return Array.from(p.values, (v) => [1 - v, v]);
+    return rows(p);
+  }
+
+  predict(x: FeatureMatrix): T[] {
+    return this.predictProba(x).map((r) => {
+      let best = 0;
+      r.forEach((v, j) => {
+        if (v > (r[best] ?? -Infinity)) best = j;
+      });
+      return this.classes[best] as T;
+    });
+  }
+}
+
+abstract class Regressor extends Estimator {
+  protected abstract readonly kind: "forest" | "boost";
+
+  fit(x: FeatureMatrix, y: ArrayLike<number>, sampleWeight?: ArrayLike<number>): this {
+    const params: Params = this.kind === "forest" ? { task: "regression", n_outputs: 1 } : {};
+    const o: FitOptions = { y, params };
+    if (sampleWeight) o.sampleWeight = sampleWeight;
+    this.model?.free();
+    this.model = this.bb.fit(this.kind, x, this.opts(o));
+    return this;
+  }
+
+  predict(x: FeatureMatrix): Float64Array {
+    return this.fitted().predict(x, "predict").values;
+  }
+}
+
+/** Random forest classifier (Bamboo Random Forest). */
+export class RandomForestClassifier<T extends string | number = number> extends Classifier<T> {
+  protected readonly kind = "forest";
+}
+
+/** Random forest regressor (Bamboo Random Forest). */
+export class RandomForestRegressor extends Regressor {
+  protected readonly kind = "forest";
+}
+
+/** Gradient boosting classifier (Bamboo Boost). */
+export class BoostClassifier<T extends string | number = number> extends Classifier<T> {
+  protected readonly kind = "boost";
+}
+
+/** Gradient boosting regressor (Bamboo Boost). */
+export class BoostRegressor extends Regressor {
+  protected readonly kind = "boost";
+}
+
+/** Isolation forest anomaly detector (scikit-learn compatible scores). */
+export class IsolationForest extends Estimator {
+  fit(x: FeatureMatrix): this {
+    this.model?.free();
+    this.model = this.bb.fit("isolation", x, this.opts({}));
+    return this;
+  }
+
+  /** Lower is more abnormal, in [-1, 0). */
+  scoreSamples(x: FeatureMatrix): Float64Array {
+    return this.fitted().predict(x, "score_samples").values;
+  }
+
+  /** -1 for outliers, 1 for inliers. */
+  predict(x: FeatureMatrix): Int8Array {
+    const d = this.fitted().predict(x, "decision_function").values;
+    return Int8Array.from(d, (v) => (v < 0 ? -1 : 1));
+  }
+}

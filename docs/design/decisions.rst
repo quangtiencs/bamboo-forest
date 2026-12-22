@@ -1,0 +1,45 @@
+Design decisions
+================
+
+Short architecture decision records. Add a new numbered entry instead of
+rewriting an old one; mark superseded entries.
+
+ADR-1 — Rust core without dependencies
+   Speed, memory safety and one implementation for every language. No third-party
+   crates in the core keeps builds reproducible, auditable and portable to
+   ``wasm32-unknown-unknown``. RNG, thread helpers, special functions, JSON
+   parameter parsing and binary IO are small enough to own.
+
+ADR-2 — Make, not Bazel
+   Three toolchains (cargo, maturin/uv, npm) already have good native build
+   systems; a Makefile orchestrates them with almost no setup. Bazel's hermeticity
+   is not worth its cost at this size. Revisit if the build graph grows.
+
+ADR-3 — One gradient learner for all supervised trees
+   Random forests are expressed as squared error on (one-hot) targets, so forests,
+   boosting and probabilistic regression share histograms, split search, growth
+   policies, honest estimation and categorical handling.
+
+ADR-4 — Persistence: native format first, ONNX where exact
+   The native format stores everything (oblivious trees, categorical sets, missing
+   directions, distributions, metadata) and is checksummed and versioned. ONNX
+   ``ai.onnx.ml.TreeEnsemble`` will be offered only for models whose semantics it
+   represents exactly (numerical / set-membership splits with missing tracking,
+   additive leaves, supported post-transforms); isolation forests, density models
+   and probabilistic regression need custom post-processing and stay native-only.
+
+ADR-5 — Raw C ABI for WebAssembly
+   Instead of wasm-bindgen: zero build tools beyond cargo, a tiny stable protocol,
+   identical behaviour in Node and browsers, and a TypeScript wrapper we control.
+
+ADR-6 — Deterministic by default
+   ``random_state=0`` by default (scikit-learn uses ``None``) so that repeated fits
+   are identical; ``None`` remains available for fresh randomness.
+
+ADR-7 — Dense embeddings by default
+   ``RandomTreesEmbedding(sparse_output=False)`` avoids a scipy dependency;
+   ``sparse_output=True`` returns a CSR matrix when scipy is installed.
+
+ADR-8 — Quantile binning by default
+   scikit-learn HGB's quantile binning is exact for low-cardinality features and
+   robust otherwise; CatBoost's GreedyLogSum is available as ``binning``.

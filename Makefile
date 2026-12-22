@@ -1,0 +1,82 @@
+# Bamboo — single entry point for every development task. See AGENTS.md.
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+VENV      := .venv
+PY        := $(VENV)/bin/python
+UV        ?= uv
+NPM       ?= npm
+WASM_TGT  := wasm32-unknown-unknown
+WASM_OUT  := target/$(WASM_TGT)/wasm/bamboo_wasm.wasm
+PYDIR     := python
+JSDIR     := js
+
+.PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
+        test-interop docs docs-check check bench clean
+
+help: ## Show this help
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
+
+setup: ## Create .venv, install dev tools, wasm target and npm deps
+	$(UV) venv --python 3.12 $(VENV)
+	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy sphinx
+	rustup target add $(WASM_TGT)
+	cd $(JSDIR) && $(NPM) install
+
+dev: ## Build the Python extension in place (release)
+	cd $(PYDIR) && VIRTUAL_ENV=$(abspath $(VENV)) ../$(VENV)/bin/maturin develop --release -q
+
+wasm: ## Build the WebAssembly module into js/wasm/
+	cargo build -p bamboo-wasm --target $(WASM_TGT) --profile wasm
+	mkdir -p $(JSDIR)/wasm && cp $(WASM_OUT) $(JSDIR)/wasm/bamboo.wasm
+
+build: dev wasm ## Build every artifact (Python extension, wasm, JS dist)
+	cd $(JSDIR) && $(NPM) run build --silent
+
+fmt: ## Format Rust, Python and TypeScript
+	cargo fmt --all
+	cd $(PYDIR) && ../$(VENV)/bin/ruff format . && ../$(VENV)/bin/ruff check --fix -q .
+	cd $(JSDIR) && npx biome format --write .
+
+fmt-check: ## Check formatting
+	cargo fmt --all -- --check
+	cd $(PYDIR) && ../$(VENV)/bin/ruff format --check .
+	cd $(JSDIR) && npx biome format .
+
+lint: ## clippy -D warnings, ruff, biome
+	cargo clippy --workspace --all-targets -- -D warnings
+	cargo clippy -p bamboo-wasm --target $(WASM_TGT) -- -D warnings
+	cd $(PYDIR) && ../$(VENV)/bin/ruff check .
+	cd $(JSDIR) && npx biome lint .
+
+typecheck: ## ty (Python) and tsc (TypeScript)
+	cd $(PYDIR) && ../$(VENV)/bin/ty check
+	cd $(JSDIR) && npx tsc --noEmit
+
+test-rust: ## cargo test (release: some tests train real models)
+	cargo test --workspace --release
+
+test-python: dev ## pytest (includes doctests)
+	cd $(PYDIR) && ../$(VENV)/bin/python -m pytest -q
+
+test-js: wasm ## node --test
+	cd $(JSDIR) && node --test test/
+
+test-interop: dev wasm ## A model saved from Python is loaded and used from JS
+	$(PY) scripts/interop_check.py
+
+test: test-rust test-python test-js test-interop ## All test suites
+
+docs: dev ## Build Sphinx docs (warnings are errors) and run doc examples
+	$(VENV)/bin/sphinx-build -W --keep-going -b html docs docs/_build/html
+	$(VENV)/bin/sphinx-build -W --keep-going -b doctest docs docs/_build/doctest
+
+check: fmt-check lint typecheck test docs ## Everything CI runs
+
+bench: ## Rough training timings of the core
+	cargo run --release -q --example bench -p bamboo-core -- 500 30
+	cargo run --release -q --example bench -p bamboo-core -- 50000 30
+
+clean: ## Remove build outputs
+	cargo clean
+	rm -rf docs/_build $(JSDIR)/dist $(JSDIR)/wasm $(PYDIR)/bamboo/_core*.so

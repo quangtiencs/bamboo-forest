@@ -1,0 +1,34 @@
+"""Sphinx configuration for Bamboo."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent / "_ext"))
+
+import bamboo  # noqa: E402  (needs the built extension: `make dev`)
+
+project = "Bamboo"
+author = "Bamboo developers"
+release = bamboo.__version__
+version = release
+
+extensions = [
+    "sphinx.ext.autodoc",
+    "sphinx.ext.doctest",
+    "sphinx.ext.mathjax",
+    "sphinx.ext.napoleon",
+    "bamboo_params",
+]
+
+autodoc_default_options = {"members": True, "inherited-members": True, "show-inheritance": False}
+autodoc_member_order = "groupwise"
+autodoc_typehints = "none"
+napoleon_numpy_docstring = True
+napoleon_google_docstring = False
+nitpicky = False
+exclude_patterns = ["_build"]
+html_theme = "alabaster"
+html_static_path: list[str] = []
+doctest_global_setup = "import numpy as np\nimport bamboo"

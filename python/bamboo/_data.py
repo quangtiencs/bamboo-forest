@@ -133,6 +133,16 @@ def _to_numpy(col: Any) -> np.ndarray:
     return np.asarray(col)
 
 
+def _numpy_dtype(col: Any) -> np.dtype | None:
+    """Return the column's numpy dtype, or ``None`` for polars / pandas extension dtypes."""
+    if _module_root(col) == "polars":
+        return None
+    dt = getattr(col, "dtype", None)
+    if dt is None:
+        return np.asarray(col).dtype
+    return dt if isinstance(dt, np.dtype) else None
+
+
 def _detect_kind(col: Any, categorical: bool | None) -> tuple[Kind | Literal["vector"], str]:
     """Decide the feature kind of a raw column."""
     dt = _dtype_name(col)
@@ -140,7 +150,7 @@ def _detect_kind(col: Any, categorical: bool | None) -> tuple[Kind | Literal["ve
         return "categorical", dt
     if dt in ("Array", "List"):
         return "vector", dt
-    arr_dt = None if _module_root(col) == "polars" else np.dtype(getattr(col, "dtype", "O"))
+    arr_dt = _numpy_dtype(col)
     if isinstance(col, np.ndarray) and col.ndim == 2:
         return "vector", dt
     if dt in ("String", "Utf8", "object", "string", "str") or (
@@ -214,7 +224,8 @@ def _uses_vocabulary(col: Any, dt: str) -> bool:
         return True
     if _module_root(col) == "polars":
         return False
-    return np.dtype(getattr(col, "dtype", "O")).kind in "OUS"
+    arr_dt = _numpy_dtype(col)
+    return arr_dt is not None and arr_dt.kind in "OUS"
 
 
 def _vocabulary(col: Any, dt: str) -> list[Any]:

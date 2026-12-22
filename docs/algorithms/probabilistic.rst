@@ -1,0 +1,62 @@
+Probabilistic regression
+========================
+
+Bamboo ProbReg follows NGBoost (Duan et al., ICML 2020): the conditional
+distribution :math:`y \mid x \sim D(\theta(x))` has unconstrained parameters
+:math:`\theta` (e.g. :math:`(\mu, \log\sigma)`) learned by boosting with the
+**natural gradient** :math:`\mathcal I(\theta)^{-1}\nabla_\theta(-\log p)`, which
+makes the update invariant to the parameterisation.
+
+Each iteration fits one multi-output tree (shared structure, one leaf value per
+parameter) to the natural gradients by least squares, then a line search halves
+the step until the training negative log-likelihood decreases, and the step is
+shrunk by ``learning_rate``. Early stopping monitors the validation NLL.
+
+Distributions
+-------------
+
+.. list-table::
+   :header-rows: 1
+
+   * - Distribution
+     - Parameters :math:`\theta`
+     - Typical use
+   * - normal
+     - :math:`\mu, \log\sigma`
+     - generic real-valued targets
+   * - lognormal
+     - :math:`\mu, \log\sigma` of :math:`\log y`
+     - claim severity, prices, incomes
+   * - laplace
+     - :math:`\mu, \log b`
+     - robust, median-centred
+   * - student_t (df)
+     - :math:`\mu, \log\sigma`
+     - heavy tails, outliers
+   * - poisson
+     - :math:`\log\lambda`
+     - claim frequency, arrivals
+   * - negative_binomial
+     - :math:`\log\mu, \log\alpha`
+     - over-dispersed counts (NB2)
+   * - exponential
+     - :math:`\log` scale
+     - waiting times
+   * - gamma
+     - :math:`\log` shape, :math:`\log` rate
+     - severities, durations
+   * - weibull
+     - :math:`\log k, \log\lambda`
+     - survival, reliability
+   * - beta
+     - :math:`\log\alpha, \log\beta`
+     - rates and proportions
+
+Fisher information is analytic for all of them except the dispersion of the
+negative binomial (empirical Fisher). Tests check every gradient against finite
+differences and Fisher matrices against Monte-Carlo estimates of
+:math:`E[\nabla \nabla^\top]`.
+
+Planned: zero-inflated counts, Tweedie (compound Poisson–gamma), censored
+targets for survival, mixtures, quantiles / CDF and CRPS (see
+:doc:`../design/roadmap`).

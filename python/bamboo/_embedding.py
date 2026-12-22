@@ -99,7 +99,7 @@ class RandomTreesEmbedding(BambooEstimator):
 
         Returns
         -------
-        ndarray or scipy.sparse.csr_matrix of shape (n_samples, n_output_features_)
+        ndarray or scipy.sparse.csr_matrix of shape (n_samples, n_output_features)
             Binary encoding with ``n_estimators`` ones per row.
         """
         idx = self.apply(X)
