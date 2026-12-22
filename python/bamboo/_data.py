@@ -5,6 +5,10 @@ column name to array (a 2-D array value is a *vector* feature, expanded into one
 numerical feature per dimension). pandas and polars are never imported: objects are
 recognised by duck typing.
 
+Text columns (opt-in through ``text_features``) are tokenised (lower case, word
+characters) and expanded into one 0/1 feature per frequent token ("the text contains
+token t"), the single-token form of YDF's categorical-set splits.
+
 Numerical columns of dtype float32/float64/int32/int64/uint8 (and bool, viewed as
 uint8) are passed to the core as strided views of the caller's memory. Categorical
 columns given as strings are encoded with a vocabulary learned at fit time.
@@ -13,6 +17,7 @@ columns given as strings are encoded with a vocabulary learned at fit time.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
@@ -35,6 +40,7 @@ class FeatureInfo:
     vector_index: int | None = None
     categories: list[Any] | None = None
     cardinality: int = 0
+    token: str | None = None
 
 
 @dataclass
@@ -267,38 +273,84 @@ def _encode(col: Any, info: FeatureInfo) -> np.ndarray:
     )
 
 
+_TOKEN = re.compile(r"\w+")
+MAX_TEXT_TOKENS = 1000
+MIN_TOKEN_COUNT = 2
+
+
+def tokenize(text: Any) -> set[str]:
+    """Distinct lower-case word tokens of a text (missing values have none)."""
+    if _is_missing(text):
+        return set()
+    return set(_TOKEN.findall(str(text).lower()))
+
+
+def _text_vocabulary(col: Any) -> list[str]:
+    """Most frequent tokens by document frequency (ties broken alphabetically)."""
+    counts: dict[str, int] = {}
+    for text in _to_numpy(col).tolist():
+        for tok in tokenize(text):
+            counts[tok] = counts.get(tok, 0) + 1
+    kept = [t for t, c in counts.items() if c >= MIN_TOKEN_COUNT]
+    kept.sort(key=lambda t: (-counts[t], t))
+    return kept[:MAX_TEXT_TOKENS]
+
+
+def _token_matrix(col: Any, vocabulary: list[str]) -> np.ndarray:
+    """Fortran-ordered ``uint8`` matrix: entry (i, j) = text i contains token j."""
+    index = {t: j for j, t in enumerate(vocabulary)}
+    texts = _to_numpy(col).tolist()
+    out = np.zeros((len(texts), len(vocabulary)), dtype=np.uint8, order="F")
+    for i, text in enumerate(texts):
+        for tok in tokenize(text):
+            j = index.get(tok)
+            if j is not None:
+                out[i, j] = 1
+    return out
+
+
+def _resolve_columns(spec: Sequence[Any], raw: list[tuple[str, Any]], what: str) -> set[str]:
+    """Column names designated by names, indices or a boolean mask."""
+    items = list(spec)
+    if items and all(isinstance(v, (bool, np.bool_)) for v in items):
+        if len(items) != len(raw):
+            raise ValueError(f"{what} mask length must equal the number of columns")
+        return {raw[i][0] for i, flag in enumerate(items) if flag}
+    out = {raw[int(v)][0] if isinstance(v, (int, np.integer)) else str(v) for v in items}
+    unknown = out - {n for n, _ in raw}
+    if unknown:
+        raise ValueError(f"unknown {what}: {sorted(unknown)}")
+    return out
+
+
 def infer_schema(
     x: Any,
     *,
     categorical_features: str | Sequence[Any] | None = "auto",
+    text_features: Sequence[Any] | None = None,
     exclude: Sequence[str] = (),
 ) -> Schema:
     """Learn the feature layout of ``x``.
 
     ``categorical_features``: ``"auto"`` (strings / categorical dtypes), ``None``
     (same as "auto"), or a list of column names, indices, or a boolean mask that
-    forces columns to be categorical.
+    forces columns to be categorical. ``text_features``: columns to tokenise.
     """
     kind = input_kind(x)
     raw = [(n, c) for n, c in _raw_columns(x) if n not in exclude]
+    text = _resolve_columns(text_features, raw, "text_features") if text_features else set()
     forced: set[str] = set()
     if categorical_features not in (None, "auto"):
         assert not isinstance(categorical_features, str)
-        items = list(categorical_features)
-        if items and all(isinstance(v, (bool, np.bool_)) for v in items):
-            if len(items) != len(raw):
-                raise ValueError(
-                    "categorical_features mask length must equal the number of columns"
-                )
-            forced = {raw[i][0] for i, flag in enumerate(items) if flag}
-        else:
-            for v in items:
-                forced.add(raw[int(v)][0] if isinstance(v, (int, np.integer)) else str(v))
-            unknown = forced - {n for n, _ in raw}
-            if unknown:
-                raise ValueError(f"unknown categorical_features: {sorted(unknown)}")
+        forced = _resolve_columns(categorical_features, raw, "categorical_features")
+    if forced & text:
+        raise ValueError(f"columns both categorical and text: {sorted(forced & text)}")
     schema = Schema(kind)
     for name, col in raw:
+        if name in text:
+            for tok in _text_vocabulary(col):
+                schema.features.append(FeatureInfo(f"{name}:{tok}", "numerical", name, token=tok))
+            continue
         fkind, dt = _detect_kind(col, True if name in forced else None)
         if fkind == "vector":
             dim = _vector_matrix(col).shape[1]
@@ -342,10 +394,20 @@ def to_core_columns(x: Any, schema: Schema) -> list[CoreColumn]:
             raise ValueError(f"missing columns: {sorted(missing)}")
     out: list[CoreColumn] = []
     vector_cache: dict[str, np.ndarray] = {}
+    token_cache: dict[str, np.ndarray] = {}
+    token_pos: dict[str, int] = {}
     positions = {s: i for i, s in enumerate(dict.fromkeys(f.source for f in schema.features))}
     for f in schema.features:
         col = get_column(x, f.source, positions[f.source])
-        if f.vector_index is not None:
+        if f.token is not None:
+            if f.source not in token_cache:
+                vocab = [g.token for g in schema.features if g.source == f.source]
+                token_cache[f.source] = _token_matrix(col, [t for t in vocab if t is not None])
+                token_pos[f.source] = 0
+            j = token_pos[f.source]
+            token_pos[f.source] = j + 1
+            out.append((f.name, "numerical", token_cache[f.source][:, j], 0))
+        elif f.vector_index is not None:
             if f.source not in vector_cache:
                 vector_cache[f.source] = _vector_matrix(col)
             out.append((f.name, "numerical", vector_cache[f.source][:, f.vector_index], 0))

@@ -95,6 +95,12 @@ PARAMS: dict[str, tuple[str, str]] = {
         "polars ``Categorical``/``Enum`` columns. Integer columns listed here are used "
         "as category codes (negative = missing).",
     ),
+    "text_features": (
+        "list of str/int, boolean mask or None",
+        "Columns holding free text. Each is tokenised (lower case, ``\\w+`` words) and "
+        "the up to 1000 most frequent tokens appearing in at least two rows become 0/1 "
+        "features named ``column:token``. Missing texts contain no token.",
+    ),
     # boosting
     "loss": ("str", "Training loss."),
     "early_stopping_rounds": (

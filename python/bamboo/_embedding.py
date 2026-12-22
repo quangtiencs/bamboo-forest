@@ -34,6 +34,7 @@ class RandomTreesEmbedding(BambooEstimator):
         min_samples_leaf: int = 1,
         sparse_output: bool = False,
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -43,6 +44,7 @@ class RandomTreesEmbedding(BambooEstimator):
         self.min_samples_leaf = min_samples_leaf
         self.sparse_output = sparse_output
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 

@@ -43,6 +43,7 @@ class IsolationForest(BambooEstimator):
         contamination: str | float = "auto",
         bootstrap: bool = False,
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -51,6 +52,7 @@ class IsolationForest(BambooEstimator):
         self.contamination = contamination
         self.bootstrap = bootstrap
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 

@@ -49,6 +49,7 @@ class ProbabilisticRegressor(BambooEstimator):
         validation_fraction: float | None = None,
         df: float = 3.0,
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -68,6 +69,7 @@ class ProbabilisticRegressor(BambooEstimator):
         self.validation_fraction = validation_fraction
         self.df = df
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 

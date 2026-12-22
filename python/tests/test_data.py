@@ -88,3 +88,26 @@ def test_column_selection_by_name(rng):
     np.testing.assert_allclose(clf.predict(shuffled), clf.predict(df))
     with pytest.raises(ValueError, match="missing columns"):
         clf.predict(df[["a"]])
+
+
+def test_text_features_become_token_indicators() -> None:
+    texts = ["Cheap pills, buy now!", "meeting notes", "BUY cheap watches", None, "notes"] * 20
+    y = np.array([1, 0, 1, 0, 0] * 20)
+    data = {"msg": np.array(texts, dtype=object), "len": np.arange(100.0)}
+    clf = RandomForestClassifier(n_estimators=10, text_features=["msg"]).fit(data, y)
+    names = clf._schema.feature_names
+    assert {"msg:cheap", "msg:buy", "len"} <= set(names)
+    assert clf.score(data, y) == 1.0
+    # Unseen tokens are ignored; the vocabulary is reused at prediction time.
+    new = {"msg": np.array(["buy CHEAP now", "unknown words"], dtype=object), "len": np.zeros(2)}
+    assert clf.predict(new).tolist() == [1, 0]
+    # Saved with the model.
+    again = RandomForestClassifier.from_bytes(clf.to_bytes())
+    assert isinstance(again, RandomForestClassifier)
+    assert again.predict(new).tolist() == [1, 0]
+
+
+def test_text_and_categorical_conflict() -> None:
+    data = {"a": np.array(["x y", "y z"], dtype=object)}
+    with pytest.raises(ValueError, match="both categorical and text"):
+        RandomForestClassifier(categorical_features=["a"], text_features=["a"]).fit(data, [0, 1])

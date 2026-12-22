@@ -122,6 +122,7 @@ class BoostRegressor(_BaseBoost):
         alpha: float = 0.9,
         tweedie_power: float = 1.5,
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -149,6 +150,7 @@ class BoostRegressor(_BaseBoost):
         self.alpha = alpha
         self.tweedie_power = tweedie_power
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 
@@ -245,6 +247,7 @@ class BoostClassifier(_BaseBoost):
         eval_metric: str | None = None,
         tolerance: float = 0.0,
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -270,6 +273,7 @@ class BoostClassifier(_BaseBoost):
         self.eval_metric = eval_metric
         self.tolerance = tolerance
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 

@@ -53,4 +53,17 @@ Vector
    zero-copy view.
 
 Text
-   Planned: tokenised text as a categorical-set feature (see :doc:`../design/roadmap`).
+   Columns listed in ``text_features`` are tokenised (lower case, ``\w+`` words).
+   The up to 1000 tokens found in at least two training rows become 0/1 features
+   ``column:token`` ("the text contains *token*"), which is the single-token form of
+   YDF's categorical-set splits. The vocabulary is saved with the model; unseen
+   tokens are ignored at prediction time.
+
+   .. doctest::
+
+      >>> data = {"title": np.array(["cheap pills", "team meeting", "cheap watches",
+      ...                            "meeting notes"] * 10, dtype=object)}
+      >>> spam = np.array([1, 0, 1, 0] * 10)
+      >>> clf = bamboo.RandomForestClassifier(n_estimators=10, text_features=["title"])
+      >>> clf.fit(data, spam).predict({"title": np.array(["CHEAP stuff"], dtype=object)})
+      array([1])

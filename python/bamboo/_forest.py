@@ -92,6 +92,7 @@ class RandomForestClassifier(_BaseForest):
         max_bins: int = 255,
         binning: str = "quantile",
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -112,6 +113,7 @@ class RandomForestClassifier(_BaseForest):
         self.max_bins = max_bins
         self.binning = binning
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 
@@ -229,6 +231,7 @@ class RandomForestRegressor(_BaseForest):
         max_bins: int = 255,
         binning: str = "quantile",
         categorical_features: Any = "auto",
+        text_features: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -249,6 +252,7 @@ class RandomForestRegressor(_BaseForest):
         self.max_bins = max_bins
         self.binning = binning
         self.categorical_features = categorical_features
+        self.text_features = text_features
         self.n_jobs = n_jobs
         self.random_state = random_state
 

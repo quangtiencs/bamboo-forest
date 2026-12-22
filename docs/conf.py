@@ -22,7 +22,11 @@ extensions = [
     "bamboo_params",
 ]
 
-autodoc_default_options = {"members": True, "inherited-members": True, "show-inheritance": False}
+autodoc_default_options = {
+    "members": True,
+    "inherited-members": True,
+    "show-inheritance": False,
+}
 autodoc_member_order = "groupwise"
 autodoc_typehints = "none"
 napoleon_numpy_docstring = True

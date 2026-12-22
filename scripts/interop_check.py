@@ -11,9 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-import numpy as np
-
 import bamboo
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 

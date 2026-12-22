@@ -62,7 +62,9 @@ class BambooEstimator:
     #: Python parameter name -> core parameter name, when they differ.
     _rename: ClassVar[dict[str, str]] = {}
     #: Python-only parameters (handled here, not forwarded to the core).
-    _python_only: ClassVar[frozenset[str]] = frozenset({"categorical_features", "random_state"})
+    _python_only: ClassVar[frozenset[str]] = frozenset(
+        {"categorical_features", "text_features", "random_state"}
+    )
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -141,7 +143,10 @@ class BambooEstimator:
             exclude = (y,)
             y = column_as_array(x, y)
         self._schema = infer_schema(
-            x, categorical_features=getattr(self, "categorical_features", "auto"), exclude=exclude
+            x,
+            categorical_features=getattr(self, "categorical_features", "auto"),
+            text_features=getattr(self, "text_features", None),
+            exclude=exclude,
         )
         self.n_features_in_ = len({f.source for f in self._schema.features})
         if input_kind(x) != "numpy":

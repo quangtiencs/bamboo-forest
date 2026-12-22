@@ -15,14 +15,15 @@ Implemented
   NGBoost-style probabilistic regression with 10 distributions; isolation forest;
   random trees embedding; density estimation trees and forests.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop.
-* Python package (numpy, pandas, polars, mappings, vector features, label by
-  column name, pickle); TypeScript package for Node and browsers.
+* Python package (numpy, pandas, polars, mappings, vector and text features,
+  label by column name, pickle); TypeScript package for Node and browsers.
 
 Planned
 -------
 
 Data
-   Text features (tokenised categorical sets); Arrow C data interface input;
+   Text: multi-token categorical-set splits in the core, n-grams, text input in
+   JavaScript; Arrow C data interface input;
    categorical encoders exposed as transformers.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
