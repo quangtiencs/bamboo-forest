@@ -14,7 +14,7 @@ use super::split::{
     Candidate, CandidateKind, SplitContext, bounded_score, constrained_gain, leaf_value_1,
     leaf_values, score,
 };
-use crate::binning::{BinnedMatrix, FeatureBins};
+use crate::binning::{BinColumn, BinnedMatrix, FeatureBins};
 use crate::rng::Rng;
 
 /// Per-sample gradients and hessians, row-major `n_rows x k`.
@@ -90,10 +90,43 @@ fn to_split(c: &Candidate, fb: &FeatureBins) -> Split {
     }
 }
 
+/// `table[b] = 1` when bin `b` goes left, for u8 columns (at most 256 bins).
+fn left_table(c: &Candidate, missing: usize) -> [u8; 256] {
+    let mut t = [0u8; 256];
+    for (b, v) in t.iter_mut().enumerate() {
+        *v = u8::from(c.bin_goes_left(b, missing));
+    }
+    t
+}
+
+/// Stable branchless split of `src` into `left` (in place in `dst`, which may
+/// alias `src` position by position) and `right`; returns the left count.
+#[inline]
+fn split_u8(src_dst: &mut [u32], col: &[u8], table: &[u8; 256], right: &mut [u32]) -> usize {
+    let (mut nl, mut nr) = (0usize, 0usize);
+    for i in 0..src_dst.len() {
+        let r = src_dst[i];
+        let l = table[col[r as usize] as usize] as usize;
+        src_dst[nl] = r;
+        right[nr] = r;
+        nl += l;
+        nr += 1 - l;
+    }
+    nl
+}
+
 /// Partition `rows` in place: rows going left first. Returns the left count.
 fn partition(rows: &mut [u32], c: &Candidate, bins: &BinnedMatrix) -> usize {
     let col = &bins.columns[c.feature];
     let missing = bins.n_bins[c.feature] - 1;
+    if let BinColumn::U8(v) = col {
+        let table = left_table(c, missing);
+        let mut right = vec![0u32; rows.len()];
+        let nl = split_u8(rows, v, &table, &mut right);
+        let nr = rows.len() - nl;
+        rows[nl..].copy_from_slice(&right[..nr]);
+        return nl;
+    }
     let mut right = Vec::new();
     let mut nl = 0;
     for i in 0..rows.len() {
@@ -121,20 +154,12 @@ fn partition_parallel(
     if threads <= 1 || rows.len() < 2 * MIN_CHUNK {
         return partition(rows, c, bins);
     }
-    let col = &bins.columns[c.feature];
-    let missing = bins.n_bins[c.feature] - 1;
     let chunk = rows.len().div_ceil(threads * 2).max(MIN_CHUNK);
     let src: &[u32] = rows;
     let parts = crate::parallel::map_indexed(rows.len().div_ceil(chunk), threads, |i| {
-        let part = &src[i * chunk..((i + 1) * chunk).min(src.len())];
-        let (mut left, mut right) = (Vec::with_capacity(part.len()), Vec::new());
-        for &r in part {
-            if c.bin_goes_left(col.get(r as usize), missing) {
-                left.push(r);
-            } else {
-                right.push(r);
-            }
-        }
+        let mut left = src[i * chunk..((i + 1) * chunk).min(src.len())].to_vec();
+        let nl = partition(&mut left, c, bins);
+        let right = left.split_off(nl);
         (left, right)
     });
     let nl: usize = parts.iter().map(|(l, _)| l.len()).sum();

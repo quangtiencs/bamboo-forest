@@ -177,12 +177,7 @@ fn add_tree_binned(
 ) {
     parallel::for_each_chunk_mut(raw, 4096 * k, threads, |ci, chunk| {
         let start = ci * 4096;
-        for (j, r) in chunk.chunks_mut(k).enumerate() {
-            let v = tree.leaf_value(tree.leaf_index_binned(bins, start + j));
-            for (a, b) in r.iter_mut().zip(v) {
-                *a += b;
-            }
-        }
+        tree.add_binned(bins, |j| start + j, chunk);
     });
 }
 
@@ -375,9 +370,11 @@ impl Booster {
                         }
                     }
                 }
-                for &r in &unsampled {
+                let mut leaves = vec![0u32; unsampled.len()];
+                tree.leaf_indices_binned(&bins, |j| unsampled[j] as usize, &mut leaves);
+                for (&r, &leaf) in unsampled.iter().zip(&leaves) {
                     let r = r as usize;
-                    let v = tree.leaf_value(tree.leaf_index_binned(&bins, r));
+                    let v = tree.leaf_value(leaf as usize);
                     for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
                         *a += b;
                     }

@@ -5,7 +5,7 @@
 //! used for prediction on raw data so that no binner is needed at inference time).
 
 use super::bitset::Bitset;
-use crate::binning::BinnedMatrix;
+use crate::binning::{BinColumn, BinnedMatrix};
 use crate::data::{ColumnData, Dataset};
 
 /// Condition of a split. Rows satisfying it go to the left child.
@@ -65,6 +65,25 @@ impl Split {
             SplitCondition::Numerical { bin_threshold, .. } => b <= *bin_threshold as usize,
             SplitCondition::Categorical { bins_left, .. } => bins_left.contains(b),
         }
+    }
+
+    /// `table[b] = 1` when bin `b` of `feature` (with `n_bins` bins) goes right.
+    fn right_table(&self, n_bins: usize) -> Vec<u32> {
+        (0..n_bins)
+            .map(|b| {
+                let left = if b == self.missing_bin as usize {
+                    self.default_left
+                } else {
+                    match &self.condition {
+                        SplitCondition::Numerical { bin_threshold, .. } => {
+                            b <= *bin_threshold as usize
+                        }
+                        SplitCondition::Categorical { bins_left, .. } => bins_left.contains(b),
+                    }
+                };
+                u32::from(!left)
+            })
+            .collect()
     }
 }
 
@@ -190,6 +209,33 @@ impl ObliviousTree {
         }
         idx
     }
+
+    /// Leaves of the binned rows `row(0), .., row(out.len() - 1)`, level by level:
+    /// one table lookup per row and level on a single column.
+    pub fn leaf_indices_binned(
+        &self,
+        bins: &BinnedMatrix,
+        row: impl Fn(usize) -> usize,
+        out: &mut [u32],
+    ) {
+        out.fill(0);
+        for (d, s) in self.splits.iter().enumerate() {
+            let f = s.feature as usize;
+            let table = s.right_table(bins.n_bins[f]);
+            match &bins.columns[f] {
+                BinColumn::U8(c) => {
+                    for (j, o) in out.iter_mut().enumerate() {
+                        *o |= table[c[row(j)] as usize] << d;
+                    }
+                }
+                BinColumn::U16(c) => {
+                    for (j, o) in out.iter_mut().enumerate() {
+                        *o |= table[c[row(j)] as usize] << d;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Either kind of tree.
@@ -231,6 +277,44 @@ impl TreeModel {
         match self {
             Self::Standard(t) => t.leaf_index_binned(bins, row),
             Self::Oblivious(t) => t.leaf_index_binned(bins, row),
+        }
+    }
+
+    /// Leaves of the binned rows `row(0), .., row(out.len() - 1)` (column-wise
+    /// for oblivious trees, row by row otherwise).
+    pub fn leaf_indices_binned(
+        &self,
+        bins: &BinnedMatrix,
+        row: impl Fn(usize) -> usize,
+        out: &mut [u32],
+    ) {
+        match self {
+            Self::Standard(t) => {
+                for (j, o) in out.iter_mut().enumerate() {
+                    *o = t.leaf_index_binned(bins, row(j)) as u32;
+                }
+            }
+            Self::Oblivious(t) => t.leaf_indices_binned(bins, row, out),
+        }
+    }
+
+    /// Add the leaf values of the binned rows `row(0), .., row(n - 1)` to the
+    /// row-major `n x k` scores `raw`.
+    pub fn add_binned(&self, bins: &BinnedMatrix, row: impl Fn(usize) -> usize, raw: &mut [f64]) {
+        let k = self.n_outputs().max(1);
+        let n = raw.len() / k;
+        let mut leaves = vec![0u32; n.min(4096)];
+        for start in (0..n).step_by(4096) {
+            let m = (n - start).min(4096);
+            let leaves = &mut leaves[..m];
+            self.leaf_indices_binned(bins, |j| row(start + j), leaves);
+            for (j, &l) in leaves.iter().enumerate() {
+                let v = self.leaf_value(l as usize);
+                let r = &mut raw[(start + j) * k..(start + j + 1) * k];
+                for (a, b) in r.iter_mut().zip(v) {
+                    *a += b;
+                }
+            }
         }
     }
 
