@@ -12,7 +12,8 @@ Implemented
   ordered target statistics and frequency encoders (core only).
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, early stopping, 12 metrics);
-  NGBoost-style probabilistic regression with 10 distributions; isolation forest;
+  NGBoost-style probabilistic regression with 10 distributions; isolation forest
+  (standard and extended);
   random trees embedding; density estimation trees and forests.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
@@ -37,7 +38,7 @@ Probabilistic regression
    Zero-inflated Poisson / NB, Tweedie, censored survival likelihoods, mixtures,
    CDF / quantiles / CRPS, separate trees per parameter.
 Isolation forest
-   Extended Isolation Forest (Hariri et al., TKDE 2021), SCiForest, sample weights.
+   SCiForest, generalized isolation forest, sample weights.
 Embeddings
    Supervised leaf embeddings from fitted forests / boosters, forest proximities.
 Density

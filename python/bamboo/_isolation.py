@@ -12,7 +12,10 @@ from bamboo._docs import document
 
 
 @document(
-    "Isolation forest anomaly detector (Liu, Ting & Zhou 2008), scikit-learn compatible.",
+    "Isolation forest anomaly detector, scikit-learn compatible.\n\n"
+    "``method='standard'`` is the original algorithm (Liu, Ting & Zhou 2008);\n"
+    "``method='extended'`` cuts with random hyperplanes (Hariri, Kind & Brunner 2021),\n"
+    "which also detects points that are only abnormal across features.",
     overrides={
         "max_samples": (
             "'auto', int or float",
@@ -39,6 +42,8 @@ class IsolationForest(BambooEstimator):
         self,
         n_estimators: int = 100,
         *,
+        method: str = "standard",
+        extension_level: int | None = None,
         max_samples: str | int | float = "auto",
         contamination: str | float = "auto",
         bootstrap: bool = False,
@@ -48,6 +53,8 @@ class IsolationForest(BambooEstimator):
         random_state: Any = 0,
     ) -> None:
         self.n_estimators = n_estimators
+        self.method = method
+        self.extension_level = extension_level
         self.max_samples = max_samples
         self.contamination = contamination
         self.bootstrap = bootstrap

@@ -54,7 +54,8 @@ where
         .collect()
 }
 
-/// Run `f` on disjoint mutable chunks of `data` of size `chunk` in parallel.
+/// Run `f(chunk_index, chunk)` on disjoint mutable chunks of `data` of size `chunk`
+/// in parallel. The first element of chunk `i` is `data[i * chunk]`.
 pub fn for_each_chunk_mut<T, F>(data: &mut [T], chunk: usize, threads: usize, f: F)
 where
     T: Send,

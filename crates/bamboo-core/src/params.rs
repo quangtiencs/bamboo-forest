@@ -9,13 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::binning::{BinningConfig, BinningMethod};
 use crate::distribution::Distribution;
-use crate::error::{BambooError, Result};
+use crate::error::{BambooError, Result, ensure_param};
 use crate::metrics::Metric;
 use crate::models::boosting::BoostConfig;
 use crate::models::density::DensityConfig;
 use crate::models::embedding::EmbeddingConfig;
 use crate::models::forest::{ForestConfig, ForestTask};
-use crate::models::isolation::IsolationConfig;
+use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
 use crate::objective::Loss;
 use crate::tree::{GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
@@ -284,7 +284,24 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
 /// Isolation forest configuration.
 pub fn isolation_config(p: &mut Params) -> Result<IsolationConfig> {
     let d = IsolationConfig::default();
+    let extension_level = p.opt_usize("extension_level")?;
+    let method = match p.str("method", "standard")?.as_str() {
+        "standard" => {
+            ensure_param!(
+                extension_level.is_none(),
+                "extension_level requires method='extended'"
+            );
+            IsolationMethod::Standard
+        }
+        "extended" => IsolationMethod::Extended { extension_level },
+        other => {
+            return Err(BambooError::InvalidParameter(format!(
+                "method must be 'standard' or 'extended', got '{other}'"
+            )));
+        }
+    };
     Ok(IsolationConfig {
+        method,
         n_trees: p.usize("n_trees", d.n_trees)?,
         max_samples: p.opt_usize("max_samples")?,
         contamination: p.opt_f64("contamination")?,

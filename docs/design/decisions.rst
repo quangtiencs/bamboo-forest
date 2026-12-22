@@ -43,3 +43,8 @@ ADR-7 — Dense embeddings by default
 ADR-8 — Quantile binning by default
    scikit-learn HGB's quantile binning is exact for low-cardinality features and
    robust otherwise; CatBoost's GreedyLogSum is available as ``binning``.
+
+ADR-9 — Format version 2
+   Isolation forests gained hyperplane trees (extended method). The payload appends
+   them after the version-1 fields, ``FORMAT_VERSION`` became 2 and readers still
+   accept version-1 files (tested by rewriting a model into the old layout).

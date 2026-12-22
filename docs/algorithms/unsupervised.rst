@@ -16,6 +16,30 @@ A leaf with :math:`n` training rows at depth :math:`d` scores
 percentile of the training scores. Categorical features are split by random
 category subsets; missing values follow a random side.
 
+Extended isolation forest
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Axis-parallel cuts produce rectangular artefacts in the score map: a point that is
+abnormal only *jointly* (e.g. off a correlated direction, but inside every marginal
+range) is hard to isolate. ``method="extended"`` (Hariri, Kind & Brunner, *Extended
+Isolation Forest*, TKDE 2021) cuts with random hyperplanes
+:math:`\sum_j n_j (x_j - p_j) \le 0`: the normal :math:`n` has
+``extension_level + 1`` non-zero standard normal coordinates on random features
+(``None`` = all), and the intercept :math:`p` is uniform in the node's bounding box.
+Path lengths and scores are computed as above. Missing values lie on the hyperplane
+(their term is 0). Only numerical features are supported.
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(0)
+   >>> t = rng.normal(size=2000)
+   >>> X = np.vstack([np.column_stack([t, t + 0.1 * rng.normal(size=2000)]), [[2.0, -2.0]]])
+   >>> def rank(method):
+   ...     s = bamboo.IsolationForest(n_estimators=300, method=method).fit(X).score_samples(X)
+   ...     return int((s[:-1] < s[-1]).sum())   # inliers judged more abnormal
+   >>> rank("extended") < rank("standard")
+   True
+
 Random trees embedding
 ----------------------
 

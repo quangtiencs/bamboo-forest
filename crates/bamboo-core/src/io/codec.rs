@@ -7,7 +7,7 @@ use crate::models::boosting::Booster;
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::forest::{ForestTask, RandomForest};
-use crate::models::isolation::IsolationForest;
+use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::objective::Loss;
 use crate::tree::{Bitset, Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
@@ -530,17 +530,73 @@ pub(super) fn encode_isolation(w: &mut Writer, m: &IsolationForest) {
     encode_trees(w, &m.trees);
     w.len(m.max_samples);
     w.f64(m.offset);
+    // Since format version 2.
+    w.len(m.hyperplane_trees.len());
+    for t in &m.hyperplane_trees {
+        w.len(t.nodes.len());
+        for n in &t.nodes {
+            w.u32s(&n.features);
+            w.f64s(&n.normal);
+            w.f64s(&n.point);
+            w.u32(n.left);
+            w.u32(n.right);
+            w.f64(n.value);
+        }
+    }
 }
 
-pub(super) fn decode_isolation(r: &mut Reader<'_>) -> Result<IsolationForest> {
+pub(super) fn decode_isolation(r: &mut Reader<'_>, version: u32) -> Result<IsolationForest> {
     let specs = decode_specs(r)?;
     let trees = decode_trees(r, specs.len())?;
     check_outputs(&trees, 1)?;
+    let max_samples = r.u64()? as usize;
+    let offset = r.f64()?;
+    let mut hyperplane_trees = Vec::new();
+    if version >= 2 {
+        let n_trees = r.len(8)?;
+        for _ in 0..n_trees {
+            let n_nodes = r.len(1)?;
+            let mut nodes = Vec::with_capacity(n_nodes.min(1 << 20));
+            for _ in 0..n_nodes {
+                let node = HyperplaneNode {
+                    features: r.u32s()?,
+                    normal: r.f64s()?,
+                    point: r.f64s()?,
+                    left: r.u32()?,
+                    right: r.u32()?,
+                    value: r.f64()?,
+                };
+                let k = node.features.len();
+                let leaf = k == 0;
+                let children_ok =
+                    leaf || ((node.left as usize) < n_nodes && (node.right as usize) < n_nodes);
+                if node.normal.len() != k
+                    || node.point.len() != k
+                    || !children_ok
+                    || node.features.iter().any(|&f| f as usize >= specs.len())
+                {
+                    return Err(BambooError::Format("invalid hyperplane tree node".into()));
+                }
+                nodes.push(node);
+            }
+            // Children always follow their parent, so traversal terminates.
+            for (i, n) in nodes.iter().enumerate() {
+                if !n.features.is_empty() && (n.left as usize <= i || n.right as usize <= i) {
+                    return Err(BambooError::Format("invalid hyperplane tree order".into()));
+                }
+            }
+            if nodes.is_empty() {
+                return Err(BambooError::Format("empty hyperplane tree".into()));
+            }
+            hyperplane_trees.push(HyperplaneTree { nodes });
+        }
+    }
     Ok(IsolationForest {
         specs,
         trees,
-        max_samples: r.u64()? as usize,
-        offset: r.f64()?,
+        hyperplane_trees,
+        max_samples,
+        offset,
     })
 }
 

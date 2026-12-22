@@ -7,7 +7,7 @@ use bamboo_core::models::boosting::{BoostConfig, Booster};
 use bamboo_core::models::density::{DensityConfig, DensityModel};
 use bamboo_core::models::embedding::{EmbeddingConfig, RandomTreesEmbedding};
 use bamboo_core::models::forest::{ForestConfig, ForestTask, RandomForest};
-use bamboo_core::models::isolation::{IsolationConfig, IsolationForest};
+use bamboo_core::models::isolation::{IsolationConfig, IsolationForest, IsolationMethod};
 use bamboo_core::models::probreg::{ProbRegConfig, ProbabilisticRegressor};
 use bamboo_core::objective::Loss;
 use bamboo_core::rng::Rng;
@@ -92,4 +92,38 @@ fn all_models_roundtrip() {
     roundtrip(Model::ProbReg(
         ProbabilisticRegressor::fit(&ds, &x, None, None, &pc).unwrap(),
     ));
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+#[test]
+fn extended_isolation_roundtrip_and_version_1_files() {
+    let x: Vec<f64> = (0..300).map(|i| ((i * 37) % 101) as f64 / 7.0).collect();
+    let ds = Dataset::from_row_major_f64(&x, 100, 3).unwrap();
+    let cfg = IsolationConfig {
+        method: IsolationMethod::Extended {
+            extension_level: Some(1),
+        },
+        n_trees: 5,
+        ..Default::default()
+    };
+    roundtrip(Model::Isolation(IsolationForest::fit(&ds, &cfg).unwrap()));
+
+    // A version-1 file (no hyperplane section) still loads.
+    let standard = IsolationForest::fit(&ds, &IsolationConfig::default()).unwrap();
+    let v2 = Model::Isolation(standard.clone()).to_bytes();
+    let n = v2.len();
+    // ... | hyperplane count u64 | metadata length u64 (empty) | checksum u64
+    let mut v1 = [&v2[..n - 24], &v2[n - 16..n - 8]].concat();
+    v1[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let sum = fnv1a(&v1);
+    v1.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v1).unwrap(), Model::Isolation(standard));
 }

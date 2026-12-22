@@ -101,6 +101,17 @@ PARAMS: dict[str, tuple[str, str]] = {
         "the up to 1000 most frequent tokens appearing in at least two rows become 0/1 "
         "features named ``column:token``. Missing texts contain no token.",
     ),
+    # isolation
+    "method": (
+        "{'standard', 'extended'}",
+        "Isolation method: axis-parallel cuts, or random hyperplanes (Extended "
+        "Isolation Forest; numerical features only).",
+    ),
+    "extension_level": (
+        "int or None",
+        "Extended method only: number of features in each hyperplane minus one. "
+        "0 = axis-parallel cuts, ``None`` = all features (fully extended).",
+    ),
     # boosting
     "loss": ("str", "Training loss."),
     "early_stopping_rounds": (

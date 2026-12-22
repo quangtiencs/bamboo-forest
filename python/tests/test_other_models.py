@@ -116,3 +116,21 @@ def test_probreg_early_stopping_and_persistence(rng, tmp_path):
 def test_probreg_rejects_invalid_targets(rng):
     with pytest.raises(ValueError, match="must be > 0"):
         ProbabilisticRegressor("gamma").fit(rng.normal(size=(10, 1)), -np.ones(10))
+
+
+def test_extended_isolation_forest_detects_off_axis_outliers() -> None:
+    rng = np.random.default_rng(0)
+    t = rng.normal(size=2000)
+    X = np.column_stack([t, t + 0.1 * rng.normal(size=2000)])
+    X = np.vstack([X, [[2.0, -2.0]]])  # inside both marginal ranges
+    ranks = {}
+    for method in ("standard", "extended"):
+        iso = IsolationForest(n_estimators=300, method=method).fit(X)
+        s = iso.score_samples(X)
+        ranks[method] = int((s[:-1] < s[-1]).sum())
+    assert ranks["extended"] < 20  # top 1%
+    assert ranks["extended"] < ranks["standard"]
+    with pytest.raises(ValueError, match="extension_level"):
+        IsolationForest(method="extended", extension_level=2).fit(X)
+    with pytest.raises(ValueError, match="extension_level requires"):
+        IsolationForest(extension_level=1).fit(X)
