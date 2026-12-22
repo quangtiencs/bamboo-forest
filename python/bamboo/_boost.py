@@ -121,6 +121,7 @@ class BoostRegressor(_BaseBoost):
         l1_reg: float = 0.0,
         min_gain: float = 0.0,
         subsample: float = 0.8,
+        sampling: str = "uniform",
         max_features: str | int | float | None = None,
         max_bins: int = 254,
         binning: str = "quantile",
@@ -153,6 +154,7 @@ class BoostRegressor(_BaseBoost):
         self.l1_reg = l1_reg
         self.min_gain = min_gain
         self.subsample = subsample
+        self.sampling = sampling
         self.max_features = max_features
         self.max_bins = max_bins
         self.binning = binning
@@ -259,6 +261,7 @@ class BoostClassifier(_BaseBoost):
         l1_reg: float = 0.0,
         min_gain: float = 0.0,
         subsample: float = 0.8,
+        sampling: str = "uniform",
         max_features: str | int | float | None = None,
         max_bins: int = 254,
         binning: str = "quantile",
@@ -289,6 +292,7 @@ class BoostClassifier(_BaseBoost):
         self.l1_reg = l1_reg
         self.min_gain = min_gain
         self.subsample = subsample
+        self.sampling = sampling
         self.max_features = max_features
         self.max_bins = max_bins
         self.binning = binning

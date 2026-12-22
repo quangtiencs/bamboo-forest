@@ -21,6 +21,12 @@ PARAMS: dict[str, tuple[str, str]] = {
     "n_estimators": ("int", "Number of trees (forests) or boosting iterations (boosting)."),
     "learning_rate": ("float", "Shrinkage applied to every tree's contribution."),
     "subsample": ("float", "Fraction of rows sampled (without replacement) for each tree."),
+    "sampling": (
+        "str",
+        "Row sampling: ``'uniform'`` (each row with probability ``subsample``) or "
+        "``'mvs'`` (minimal variance sampling: rows with large gradients are kept more "
+        "often and reweighted).",
+    ),
     "bootstrap": ("bool", "Draw rows with replacement for each tree."),
     "max_samples": (
         "float or None",

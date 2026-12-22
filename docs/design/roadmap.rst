@@ -13,7 +13,8 @@ Implemented
   encoders (core only).
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
-  ordered target statistics for high-cardinality categoricals);
+  ordered target statistics for high-cardinality categoricals, minimal variance
+  sampling);
   NGBoost-style probabilistic regression with 16 distributions (CDF, quantiles,
   prediction intervals); isolation forest (standard and extended); random trees
   embedding; density estimation trees and forests.
@@ -40,7 +41,7 @@ Discretisation
    splits for small data.
 Trees / boosting
    CatBoost ordered boosting, several
-   permutations / priors and categorical feature combinations; MVS / GOSS sampling; random split-score noise (``random_strength``);
+   permutations / priors and categorical feature combinations; GOSS sampling; random split-score noise (``random_strength``);
    leaf refitting for L1 / quantile losses (Newton leaves already beat
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
    default learning rate
@@ -56,7 +57,7 @@ Embeddings
    One-hot leaf embeddings as a transformer on top of ``apply`` (available on
    forests, boosters and probabilistic regression), forest proximities.
 Density
-   Cross-validated pruning, smooth leaves, the improvements listed in
+   Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.
 Distribution
    ONNX export of isolation forests (custom score post-processing) and of

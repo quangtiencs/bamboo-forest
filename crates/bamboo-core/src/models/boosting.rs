@@ -17,6 +17,76 @@ use crate::tree::{
     Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned,
 };
 
+/// Row sampling of each boosting iteration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sampling {
+    /// Bernoulli(`subsample`) per row.
+    Uniform,
+    /// Minimal variance sampling (Ibragimov & Gusev, NeurIPS 2019): row `i` is kept
+    /// with probability `min(1, ĝ_i / μ)`, `ĝ_i = sqrt(|g_i|² + λ h_i²)`, and its
+    /// gradient and hessian are reweighted by `1 / p_i` (unbiased split scores).
+    Mvs,
+}
+
+impl Sampling {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "uniform" | "bernoulli" => Ok(Self::Uniform),
+            "mvs" => Ok(Self::Mvs),
+            _ => Err(crate::error::BambooError::InvalidParameter(format!(
+                "unknown sampling '{s}' (expected 'uniform' or 'mvs')"
+            ))),
+        }
+    }
+}
+
+/// MVS keep probabilities for `n` rows with `k` outputs; their sum is
+/// `subsample · n` (up to rows capped at 1).
+fn mvs_probabilities(grad: &[f64], hess: &[f64], k: usize, subsample: f64) -> Vec<f64> {
+    let n = grad.len() / k;
+    // λ = (Σ|g| / Σh)²: the squared magnitude of a root Newton step, so that
+    // the hessian term matters exactly where gradients are small.
+    let (sg, sh) = grad
+        .iter()
+        .zip(hess)
+        .fold((0.0, 0.0), |(a, b), (g, h)| (a + g.abs(), b + h));
+    let lambda = if sh > 0.0 { (sg / sh).powi(2) } else { 0.0 };
+    let score: Vec<f64> = (0..n)
+        .map(|i| {
+            let (g, h) = (&grad[i * k..(i + 1) * k], &hess[i * k..(i + 1) * k]);
+            (g.iter().map(|v| v * v).sum::<f64>() + lambda * h.iter().map(|v| v * v).sum::<f64>())
+                .sqrt()
+        })
+        .collect();
+    // μ with Σ min(1, ĝ/μ) = target: rows above μ are kept surely; the rest share
+    // the remaining budget in proportion to ĝ. Solved on an evenly strided
+    // subset of at most 16 384 scores (the 1 / p reweighting keeps split scores
+    // unbiased whatever μ is; only the expected sample size is approximate).
+    let stride = n.div_ceil(1 << 14).max(1);
+    let mut sorted: Vec<f64> = score.iter().step_by(stride).copied().collect();
+    let target = subsample * sorted.len() as f64;
+    sorted.sort_unstable_by(|a, b| b.total_cmp(a));
+    let mut tail: f64 = sorted.iter().sum();
+    let mut mu = f64::INFINITY;
+    for (top, &v) in sorted.iter().enumerate() {
+        // `top` rows capped at 1, the others proportional: μ = tail / (target - top).
+        let budget = target - top as f64;
+        if budget <= 0.0 {
+            break;
+        }
+        let m = tail / budget;
+        if v <= m {
+            mu = m;
+            break;
+        }
+        tail -= v;
+    }
+    if !mu.is_finite() || mu <= 0.0 {
+        return vec![1.0; n];
+    }
+    score.iter().map(|s| (s / mu).min(1.0)).collect()
+}
+
 /// Boosting hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoostConfig {
@@ -24,8 +94,10 @@ pub struct BoostConfig {
     pub learning_rate: f64,
     pub loss: Loss,
     pub tree: TreeConfig,
-    /// Fraction of rows sampled (Bernoulli) per iteration.
+    /// Fraction of rows sampled per iteration.
     pub subsample: f64,
+    /// How rows are sampled: uniformly, or by minimal variance sampling.
+    pub sampling: Sampling,
     pub binning: BinningConfig,
     /// Stop when the eval metric has not improved for this many iterations.
     pub early_stopping_rounds: Option<usize>,
@@ -56,6 +128,7 @@ impl BoostConfig {
                 ..TreeConfig::default()
             },
             subsample: 0.8,
+            sampling: Sampling::Uniform,
             binning: BinningConfig {
                 max_bins: 254,
                 ..BinningConfig::default()
@@ -245,18 +318,20 @@ impl Booster {
                     );
                 },
             );
-            let g = Gradients {
-                k,
-                grad: &grad,
-                hess: &hess,
-            };
             // Sampled rows grow the tree; the others (`unsampled`) are scored by
             // traversal, the sampled ones from the leaf partition of the growth.
             let mut unsampled: Vec<u32> = Vec::new();
+            let keep = match cfg.sampling {
+                Sampling::Mvs if cfg.subsample < 1.0 => {
+                    Some(mvs_probabilities(&grad, &hess, k, cfg.subsample))
+                }
+                _ => None,
+            };
             let rows: Vec<u32> = if cfg.subsample < 1.0 {
                 let mut r = Vec::with_capacity(n);
                 for i in 0..n as u32 {
-                    if rng.next_f64() < cfg.subsample {
+                    let p = keep.as_ref().map_or(cfg.subsample, |q| q[i as usize]);
+                    if rng.next_f64() < p {
                         r.push(i);
                     } else {
                         unsampled.push(i);
@@ -270,6 +345,20 @@ impl Booster {
                 }
             } else {
                 (0..n as u32).collect()
+            };
+            if let Some(q) = &keep
+                && !unsampled.is_empty()
+            {
+                for &r in &rows {
+                    let (r, inv) = (r as usize, 1.0 / q[r as usize]);
+                    grad[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
+                    hess[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
+                }
+            }
+            let g = Gradients {
+                k,
+                grad: &grad,
+                hess: &hess,
             };
             let mut tree_rng = rng.fork(it as u64);
             let (mut tree, partition) =
@@ -435,6 +524,33 @@ impl Booster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mvs_probabilities_meet_the_budget_and_favour_large_gradients() {
+        let mut rng = Rng::new(4);
+        let n = 50_000;
+        let grad: Vec<f64> = (0..n).map(|_| rng.normal().powi(3)).collect();
+        let hess = vec![1.0; n];
+        for sub in [0.1, 0.5, 0.8] {
+            let p = mvs_probabilities(&grad, &hess, 1, sub);
+            assert!(p.iter().all(|&v| v > 0.0 && v <= 1.0));
+            let mean = p.iter().sum::<f64>() / n as f64;
+            assert!((mean - sub).abs() < 0.02 * sub.max(0.1), "{sub}: {mean}");
+            let (lo, hi) = (
+                grad[0].abs().min(grad[1].abs()),
+                grad[0].abs().max(grad[1].abs()),
+            );
+            let (plo, phi) = if grad[0].abs() < grad[1].abs() {
+                (p[0], p[1])
+            } else {
+                (p[1], p[0])
+            };
+            assert!(lo == hi || plo <= phi);
+        }
+        // Constant gradients: uniform probabilities.
+        let p = mvs_probabilities(&[1.0; 100], &[1.0; 100], 1, 0.3);
+        assert!(p.iter().all(|&v| (v - 0.3).abs() < 1e-12), "{p:?}");
+    }
 
     fn friedman(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>) {
         let mut rng = Rng::new(seed);

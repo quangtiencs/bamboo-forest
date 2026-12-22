@@ -81,6 +81,31 @@ pays off on the largest classification problem, so the fixed default stays.
 For large data, raise ``learning_rate`` or ``n_estimators`` (with early
 stopping).
 
+Row sampling
+------------
+
+``sampling="uniform"`` (default) keeps each row with probability ``subsample``.
+``sampling="mvs"`` is minimal variance sampling (Ibragimov & Gusev, *Minimal
+Variance Sampling in Stochastic Gradient Boosting*, NeurIPS 2019), CatBoost's
+default: row :math:`i` is kept with probability :math:`p_i = \min(1, \hat g_i/\mu)`,
+:math:`\hat g_i = \sqrt{\lVert g_i\rVert^2 + \lambda \lVert h_i\rVert^2}`, and its
+gradient and hessian are divided by :math:`p_i`, so split scores stay unbiased
+while rows that matter are sampled more often. :math:`\lambda = (\sum|g| /
+\sum h)^2` and :math:`\mu` (from a strided subset of at most 16 384 rows) makes
+the expected sample size ``subsample · n``. On 100 000 rows (``make_classification``,
+held-out AUC):
+
+==========  =============  =============
+subsample   uniform        mvs
+==========  =============  =============
+0.8         0.9676         0.9676
+0.2         0.9666         0.9676
+0.1         0.9652         0.9672
+==========  =============  =============
+
+MVS keeps the accuracy of large samples at small ones; at the default rate the
+two are equal, so uniform sampling stays the default.
+
 Categorical features
 --------------------
 

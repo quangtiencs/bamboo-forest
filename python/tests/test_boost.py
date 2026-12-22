@@ -129,3 +129,14 @@ def test_target_statistics_help_high_cardinality_categoricals() -> None:
 def test_cat_encoding_validation() -> None:
     with pytest.raises(ValueError, match="cat_encoding"):
         BoostRegressor(cat_encoding="onehot").fit(np.zeros((10, 1)), np.zeros(10))
+
+
+def test_minimal_variance_sampling():
+    X, y = make_friedman1(n_samples=4000, noise=1.0, random_state=0)
+    Xtr, Xte, ytr, yte = train_test_split(X, y, random_state=0)
+    a = BoostRegressor(sampling="mvs", subsample=0.2).fit(Xtr, ytr)
+    b = BoostRegressor(sampling="mvs", subsample=0.2).fit(Xtr, ytr)
+    np.testing.assert_array_equal(a.predict(Xte), b.predict(Xte))
+    assert a.score(Xte, yte) > 0.9
+    with pytest.raises(ValueError, match="unknown sampling"):
+        BoostRegressor(sampling="goss").fit(Xtr, ytr)

@@ -11,7 +11,7 @@ use crate::binning::{BinningConfig, BinningMethod};
 use crate::distribution::Distribution;
 use crate::error::{BambooError, Result, ensure_param};
 use crate::metrics::Metric;
-use crate::models::boosting::BoostConfig;
+use crate::models::boosting::{BoostConfig, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::DensityConfig;
 use crate::models::embedding::EmbeddingConfig;
@@ -317,6 +317,10 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
         loss,
         tree: tree_config(p, &d.tree)?,
         subsample: p.f64("subsample", d.subsample)?,
+        sampling: match p.opt_str("sampling")? {
+            Some(v) => Sampling::parse(&v)?,
+            None => d.sampling,
+        },
         binning: binning_config(p, &d.binning)?,
         early_stopping_rounds: p.opt_usize("early_stopping_rounds")?,
         eval_metric: p
