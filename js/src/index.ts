@@ -126,7 +126,7 @@ export class Model {
    * Compute a prediction view (`predict`, `raw`, `leaves`, `score_samples`, ...).
    * `shap` gives exact SHAP values of the raw output: `nCols = (features + 1) * outputs`,
    * the last feature slot holding the expected value. `y` (one value per row) feeds
-   * the probabilistic-regression views `nll` and `cdf` (outcomes) and `quantile`
+   * the probabilistic-regression views `nll`, `crps` and `cdf` (outcomes) and `quantile`
    * (levels in [0, 1]).
    */
   predict(x: FeatureMatrix, view = "predict", y?: ArrayLike<number>): Prediction {

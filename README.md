@@ -32,10 +32,12 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
   monotone constraints.
 - Quantile (scikit-learn HGB) or greedy log-sum (CatBoost) binning; ordered target statistics for
   high-cardinality categoricals.
-- 16 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles and intervals.
+- 16 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles, intervals and CRPS;
+  quantile regression forests.
 - Right-censored targets (survival analysis) for probabilistic regression; interaction constraints (GAM-style
   models); leaf indices (`apply`) for supervised embeddings.
-- Exact SHAP values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
+- Minimal variance sampling for boosting; density trees with cross-validated pruning.
+- Exact SHAP values and SHAP interaction values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
 - Deterministic: the same seed gives bit-identical models whatever the number of threads.
 - One portable binary model format shared by Python and JavaScript; exact ONNX export of forests and boosters.
 
