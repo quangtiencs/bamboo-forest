@@ -90,7 +90,7 @@ fn all_models_roundtrip() {
     let mut pc = ProbRegConfig::default_for(Distribution::Normal);
     pc.n_iter = 5;
     roundtrip(Model::ProbReg(
-        ProbabilisticRegressor::fit(&ds, &x, None, None, &pc).unwrap(),
+        ProbabilisticRegressor::fit(&ds, &x, None, None, None, &pc).unwrap(),
     ));
 }
 

@@ -150,7 +150,7 @@ struct CoreModel {
 impl CoreModel {
     /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
     #[staticmethod]
-    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None))]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, censored=None, eval_censored=None))]
     #[allow(clippy::too_many_arguments)]
     fn fit(
         py: Python<'_>,
@@ -162,6 +162,8 @@ impl CoreModel {
         eval_columns: Option<&Bound<'_, PyList>>,
         eval_y: Option<PyReadonlyArray1<'_, f64>>,
         eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+        censored: Option<PyReadonlyArray1<'_, f64>>,
+        eval_censored: Option<PyReadonlyArray1<'_, f64>>,
     ) -> PyResult<Self> {
         let cols = extract_columns(columns)?;
         let ds = build_dataset(&cols)?;
@@ -169,6 +171,7 @@ impl CoreModel {
         let eds = ecols.as_ref().map(|c| build_dataset(c)).transpose()?;
         let (y, w) = (opt_vec(&y)?, opt_vec(&sample_weight)?);
         let (ey, ew) = (opt_vec(&eval_y)?, opt_vec(&eval_sample_weight)?);
+        let (c, ec) = (opt_vec(&censored)?, opt_vec(&eval_censored)?);
         let kind = kind.to_string();
         let params = params_json.to_string();
         let model = py.detach(|| {
@@ -177,10 +180,19 @@ impl CoreModel {
                     data: d,
                     y,
                     sample_weight: ew.as_deref(),
+                    censored: ec.as_deref(),
                 }),
                 _ => None,
             };
-            api::fit(&kind, &ds, y.as_deref(), w.as_deref(), eval, &params)
+            api::fit(
+                &kind,
+                &ds,
+                y.as_deref(),
+                w.as_deref(),
+                c.as_deref(),
+                eval,
+                &params,
+            )
         });
         Ok(Self {
             inner: model.map_err(to_py_err)?,

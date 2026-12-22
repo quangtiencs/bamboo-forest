@@ -19,7 +19,8 @@ Implemented
   (standard and extended);
   random trees embedding; density estimation trees and forests.
 * Exact SHAP values (TreeSHAP) for forests, boosters and probabilistic
-  regression; monotone and interaction constraints for every growth policy; density forests with a random splitter and a background tail.
+  regression; monotone and interaction constraints for every growth policy; right-censored
+  targets (survival) in probabilistic regression; density forests with a random splitter and a background tail.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests and boosters.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
@@ -46,7 +47,7 @@ Trees / boosting
    interventional SHAP; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
-   Zero-inflated NB, hurdle models, Tweedie, censored survival likelihoods, mixtures,
+   Zero-inflated NB, hurdle models, Tweedie, left / interval censoring, mixtures,
    CRPS, separate trees per parameter.
 Isolation forest
    SCiForest, generalized isolation forest, sample weights.

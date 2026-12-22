@@ -175,7 +175,7 @@ pub unsafe extern "C" fn bb_fit(
         let ds = dataset(&m)?;
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let w = (w_len > 0).then(|| unsafe { slice(w_ptr, w_len) });
-        let model = api::fit(kind, &ds, y, w, None, params)?;
+        let model = api::fit(kind, &ds, y, w, None, None, params)?;
         Ok(store(model, String::new()))
     };
     run().unwrap_or_else(|e| {

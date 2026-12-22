@@ -22,18 +22,33 @@ pub struct Eval<'a, 'b> {
     pub data: &'b Dataset<'a>,
     pub y: &'b [f64],
     pub sample_weight: Option<&'b [f64]>,
+    /// Right-censoring indicator (nonzero = censored); probabilistic regression only.
+    pub censored: Option<&'b [f64]>,
 }
 
-/// Fit a model of `kind` (see [`params::MODEL_KINDS`]).
+/// Censoring indicator as booleans (nonzero = censored).
+fn censor_flags(c: Option<&[f64]>) -> Option<Vec<bool>> {
+    c.map(|c| c.iter().map(|&v| v != 0.0).collect())
+}
+
+/// Fit a model of `kind` (see [`params::MODEL_KINDS`]). `censored` marks
+/// right-censored targets (nonzero = censored; probabilistic regression only).
 pub fn fit(
     kind: &str,
     data: &Dataset<'_>,
     y: Option<&[f64]>,
     sample_weight: Option<&[f64]>,
+    censored: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
     params_json: &str,
 ) -> Result<Model> {
     let mut p = Params::from_json(params_json)?;
+    let eval_censored = eval.as_ref().and_then(|e| e.censored).is_some();
+    if kind != "probreg" && (censored.is_some() || eval_censored) {
+        return Err(BambooError::InvalidData(format!(
+            "'{kind}' does not support censored targets"
+        )));
+    }
     let need_y =
         || y.ok_or_else(|| BambooError::InvalidData(format!("'{kind}' requires a target")));
     let model = match kind {
@@ -77,11 +92,14 @@ pub fn fit(
         "probreg" => {
             let cfg = params::probreg_config(&mut p)?;
             p.finish()?;
-            let ev = eval.map(|e| (e.data, e.y));
+            let flags = censor_flags(censored);
+            let eval_flags = censor_flags(eval.as_ref().and_then(|e| e.censored));
+            let ev = eval.map(|e| (e.data, e.y, eval_flags.as_deref()));
             Model::ProbReg(ProbabilisticRegressor::fit(
                 data,
                 need_y()?,
                 sample_weight,
+                flags.as_deref(),
                 ev,
                 &cfg,
             )?)

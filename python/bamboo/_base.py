@@ -346,6 +346,8 @@ class BambooEstimator:
         sample_weight: Any,
         extra: dict[str, Any] | None = None,
         eval_data: tuple[list[CoreColumn], np.ndarray, np.ndarray | None] | None = None,
+        censored: np.ndarray | None = None,
+        eval_censored: np.ndarray | None = None,
     ) -> None:
         params = self._core_params()
         params.update(extra or {})
@@ -361,6 +363,8 @@ class BambooEstimator:
             eval_columns=None if eval_data is None else eval_data[0],
             eval_y=None if eval_data is None else eval_data[1],
             eval_sample_weight=None if eval_data is None else eval_data[2],
+            censored=censored,
+            eval_censored=eval_censored,
         )
         self._summary = json.loads(self._model.summary_json())
 

@@ -84,6 +84,33 @@ expectation: the zero term plus closed-form sums over :math:`y > 0`. Tests check
 differences and Fisher matrices against Monte-Carlo estimates of
 :math:`E[\nabla \nabla^\top]`.
 
+Censored targets (survival analysis)
+------------------------------------
+
+``fit(X, y, censored=mask)`` handles right-censored outcomes. These are
+durations only known to exceed ``y``: a patient alive at the end of a study, a
+policy still open, a shipment still in transit. Censored rows contribute
+:math:`-\log S(y \mid \theta) = -\log P(Y > y)` to the likelihood, and the
+other rows contribute the usual :math:`-\log p(y \mid \theta)`.
+
+* :math:`\log S` is computed in closed form or from the complementary special
+  function (e.g. :math:`Q(k, \lambda y)` for the gamma, :math:`\Phi(-z)` for
+  the log-normal). It stays finite far in the tail, where :math:`1 - F`
+  underflows.
+* Its gradient is taken by central differences in :math:`\theta`, and is
+  exact to about :math:`10^{-10}`.
+* Like NGBoost's survival models, the natural gradient preconditions it with
+  the Fisher information of the *uncensored* distribution. The censored Fisher
+  information has no closed form. The line search on the censored NLL keeps
+  every step a descent step.
+* Count distributions reject censoring.
+
+In a simulated Weibull study (20 000 rows, 56 % censored by an exponential
+follow-up), the median survival time predicted across the covariate range was
+off by 6.7 % on average. Ignoring the censoring gave a 49 % error; dropping the
+censored rows gave 36 %. Early stopping uses the censored NLL as well
+(``eval_set=(X, y, censored)``, or the automatic validation split).
+
 Predictive distributions
 ------------------------
 

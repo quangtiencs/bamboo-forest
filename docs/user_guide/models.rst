@@ -110,6 +110,21 @@ probabilities of exceeding a threshold come for free:
    True
    >>> p_more_than_5 = 1 - m.predict_cdf(x[:2], 5)
 
+Durations observed only up to the end of follow-up (survival analysis) are
+fitted with ``censored``. It is ``True`` where the event had not happened yet,
+so the outcome is only known to exceed ``y``:
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(5)
+   >>> xs = rng.uniform(size=(3000, 1))
+   >>> event = np.exp(1 + xs[:, 0]) * rng.weibull(1.5, size=3000)
+   >>> end_of_study = rng.exponential(4.0, size=3000)
+   >>> t, still_alive = np.minimum(event, end_of_study), event > end_of_study
+   >>> surv = bamboo.ProbabilisticRegressor("weibull").fit(xs, t, censored=still_alive)
+   >>> surv.predict_quantiles(xs[:2], 0.5).shape
+   (2,)
+
 Explaining predictions
 ----------------------
 

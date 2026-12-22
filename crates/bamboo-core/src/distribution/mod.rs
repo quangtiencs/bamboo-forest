@@ -520,10 +520,24 @@ impl Distribution {
 
     /// Natural gradient `F^{-1} ∇` (with a small ridge for stability).
     pub fn natural_grad(&self, y: f64, t: &[f64], out: &mut [f64]) {
-        let p = self.n_params();
         let mut g = [0.0; 2];
+        self.grad(y, t, &mut g[..self.n_params()]);
+        self.precondition(y, t, &g, out);
+    }
+
+    /// Natural gradient of a right-censored observation: the gradient of
+    /// `-log S(y)` preconditioned by the Fisher information of the uncensored
+    /// distribution (an approximation: the censored Fisher has no closed form).
+    pub fn natural_grad_censored(&self, y: f64, t: &[f64], out: &mut [f64]) {
+        let mut g = [0.0; 2];
+        self.grad_censored(y, t, &mut g[..self.n_params()]);
+        self.precondition(y, t, &g, out);
+    }
+
+    /// `out = F(θ)^{-1} g` (small ridge for stability).
+    fn precondition(&self, y: f64, t: &[f64], g: &[f64; 2], out: &mut [f64]) {
+        let p = self.n_params();
         let mut f = [0.0; 4];
-        self.grad(y, t, &mut g[..p]);
         self.fisher(y, t, &mut f[..p * p]);
         const RIDGE: f64 = 1e-6;
         if p == 1 {
@@ -655,6 +669,57 @@ impl Distribution {
                     pi + (1.0 - pi) * poisson_cdf(y, e(t[1]))
                 }
             }
+        }
+    }
+
+    /// `log P(Y > y)`, accurate in the right tail. Continuous distributions only
+    /// (NaN for counts).
+    pub fn log_sf(&self, y: f64, t: &[f64]) -> f64 {
+        let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
+        let ln = |v: f64| v.max(f64::MIN_POSITIVE).ln();
+        match *self {
+            Self::Normal => ln(norm_cdf(-(y - t[0]) / e(t[1]))),
+            Self::LogNormal if y <= 0.0 => 0.0,
+            Self::LogNormal => ln(norm_cdf(-(y.ln() - t[0]) / e(t[1]))),
+            Self::Laplace => {
+                let z = (y - t[0]) / e(t[1]);
+                if z < 0.0 {
+                    (-0.5 * z.exp()).ln_1p()
+                } else {
+                    0.5f64.ln() - z
+                }
+            }
+            Self::StudentT { df } => ln(student_t_cdf(-(y - t[0]) / e(t[1]), df)),
+            Self::Logistic => -softplus((y - t[0]) / e(t[1])),
+            Self::LogLogistic if y <= 0.0 => 0.0,
+            Self::LogLogistic => -softplus((y.ln() - t[0]) / e(t[1])),
+            Self::Exponential => -y.max(0.0) / e(t[0]),
+            Self::Gamma => ln(gamma_q(e(t[0]), e(t[1]) * y.max(0.0))),
+            Self::Weibull if y <= 0.0 => 0.0,
+            Self::Weibull => -(y / e(t[1])).powf(e(t[0])),
+            Self::Beta => ln(beta_inc(e(t[1]), e(t[0]), (1.0 - y).clamp(0.0, 1.0))),
+            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => f64::NAN,
+        }
+    }
+
+    /// Negative log-likelihood of a right-censored observation (`Y > y`).
+    pub fn nll_censored(&self, y: f64, t: &[f64]) -> f64 {
+        -self.log_sf(y, t)
+    }
+
+    /// Gradient of [`Self::nll_censored`] w.r.t. `θ` (central differences).
+    pub fn grad_censored(&self, y: f64, t: &[f64], g: &mut [f64]) {
+        let mut tt = [0.0; 2];
+        let p = self.n_params();
+        tt[..p].copy_from_slice(&t[..p]);
+        for j in 0..p {
+            let h = 1e-5 * t[j].abs().max(1.0);
+            tt[j] = t[j] + h;
+            let up = self.nll_censored(y, &tt[..p]);
+            tt[j] = t[j] - h;
+            let down = self.nll_censored(y, &tt[..p]);
+            tt[j] = t[j];
+            g[j] = (up - down) / (2.0 * h);
         }
     }
 
@@ -833,6 +898,46 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn log_survival_matches_the_cdf_and_stays_finite_in_the_tail() {
+        let thetas: [&[f64]; 3] = [&[0.3, -0.4], &[1.2, 0.5], &[-0.7, 0.1]];
+        for d in ALL.iter().filter(|d| !d.is_discrete()) {
+            for t in thetas {
+                let t = &t[..d.n_params()];
+                for p in [0.01, 0.3, 0.5, 0.9, 0.999] {
+                    let q = d.quantile(p, t);
+                    let ls = d.log_sf(q, t);
+                    assert!((ls - (1.0 - p).ln()).abs() < 1e-7, "{d:?} {t:?} {p}: {ls}");
+                }
+                // Far in the right tail: 1 - cdf underflows, log_sf does not.
+                let far = d.quantile(1.0 - 1e-12, t);
+                let far = if matches!(d, Distribution::Beta) {
+                    far
+                } else {
+                    far + 10.0 * (far - d.quantile(0.5, t)).abs()
+                };
+                let ls = d.log_sf(far, t);
+                assert!(ls.is_finite() && ls < -20.0, "{d:?} {t:?}: {ls}");
+                // The censored gradient is that of -log S.
+                let mut g = [0.0; 2];
+                let y = d.quantile(0.7, t);
+                d.grad_censored(y, t, &mut g[..t.len()]);
+                for j in 0..t.len() {
+                    let mut tp = t.to_vec();
+                    tp[j] += 1e-4;
+                    let mut tm = t.to_vec();
+                    tm[j] -= 1e-4;
+                    let num = (d.nll_censored(y, &tp) - d.nll_censored(y, &tm)) / 2e-4;
+                    assert!((g[j] - num).abs() < 1e-5 * num.abs().max(1.0), "{d:?} {j}");
+                }
+            }
+        }
+        // Closed form: exponential, -log S = y / scale.
+        let mut g = [0.0];
+        Distribution::Exponential.grad_censored(2.0, &[0.5], &mut g);
+        assert!((g[0] + 2.0 * (-0.5f64).exp()).abs() < 1e-8);
     }
 
     #[test]

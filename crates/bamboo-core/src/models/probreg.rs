@@ -76,11 +76,24 @@ fn chunk_threads(n: usize, threads: usize) -> usize {
     if n >= 4 * CHUNK { threads } else { 1 }
 }
 
+/// Early-stopping data: `(dataset, y, censored)`.
+pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [bool]>);
+
+#[inline]
+fn nll_at(d: &Distribution, y: f64, censored: bool, t: &[f64]) -> f64 {
+    if censored {
+        d.nll_censored(y, t)
+    } else {
+        d.nll(y, t)
+    }
+}
+
 /// Weighted mean NLL at `theta + scale * step` (`shift = Some((step, scale))`)
-/// or at `theta`.
+/// or at `theta`; right-censored rows (`censored[i]`) contribute `-log S(y)`.
 fn mean_nll(
     d: &Distribution,
     y: &[f64],
+    censored: Option<&[bool]>,
     theta: &[f64],
     shift: Option<(&[f64], f64)>,
     w: Option<&[f64]>,
@@ -101,9 +114,9 @@ fn mean_nll(
                     for ((a, b), c) in t.iter_mut().zip(ti).zip(si) {
                         *a = b + scale * c;
                     }
-                    d.nll(y[i], &t)
+                    nll_at(d, y[i], censored.is_some_and(|c| c[i]), &t)
                 }
-                None => d.nll(y[i], ti),
+                None => nll_at(d, y[i], censored.is_some_and(|c| c[i]), ti),
             };
             s += wi * nll;
             sw += wi;
@@ -117,12 +130,15 @@ fn mean_nll(
 }
 
 impl ProbabilisticRegressor {
-    /// Fit. `eval` is an optional `(data, y)` pair for early stopping.
+    /// Fit. `censored[i]` marks a right-censored target (the outcome is only known
+    /// to exceed `y[i]`, e.g. a policy or patient still active). `eval` is an
+    /// optional `(data, y, censored)` triple for early stopping.
     pub fn fit(
         ds: &Dataset<'_>,
         y: &[f64],
         sample_weight: Option<&[f64]>,
-        eval: Option<(&Dataset<'_>, &[f64])>,
+        censored: Option<&[bool]>,
+        eval: Option<EvalData<'_, '_>>,
         cfg: &ProbRegConfig,
     ) -> Result<Self> {
         cfg.tree.validate()?;
@@ -141,6 +157,17 @@ impl ProbabilisticRegressor {
         );
         let d = cfg.distribution;
         d.validate(y)?;
+        let check_censored = |c: Option<&[bool]>, len: usize| -> Result<()> {
+            if let Some(c) = c {
+                ensure_data!(c.len() == len, "censoring indicator length mismatch");
+                ensure_param!(
+                    !d.is_discrete() || !c.iter().any(|&b| b),
+                    "censored targets need a continuous distribution"
+                );
+            }
+            Ok(())
+        };
+        check_censored(censored, n)?;
         let p = d.n_params();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let binning = BinningConfig {
@@ -161,15 +188,16 @@ impl ProbabilisticRegressor {
         let base_params = d.init(y);
         let mut theta: Vec<f64> = (0..n).flat_map(|_| base_params.iter().copied()).collect();
         let mut eval_state = match eval {
-            Some((ed, ey)) => {
+            Some((ed, ey, ec)) => {
                 ed.check_schema(&ds.specs())?;
                 ensure_data!(ey.len() == ed.n_rows(), "eval target length mismatch");
                 d.validate(ey)?;
+                check_censored(ec, ey.len())?;
                 let eb = binner.transform(ed, cfg.n_jobs)?;
                 let et: Vec<f64> = (0..ed.n_rows())
                     .flat_map(|_| base_params.iter().copied())
                     .collect();
-                Some((eb, et, ey))
+                Some((eb, et, ey, ec))
             }
             None => None,
         };
@@ -196,10 +224,11 @@ impl ProbabilisticRegressor {
                     for (j, gi) in gc.chunks_mut(p).enumerate() {
                         let i = ci * CHUNK + j;
                         let t = &theta[i * p..(i + 1) * p];
-                        if cfg.natural_gradient {
-                            d.natural_grad(y[i], t, gi);
-                        } else {
-                            d.grad(y[i], t, gi);
+                        match (censored.is_some_and(|c| c[i]), cfg.natural_gradient) {
+                            (false, true) => d.natural_grad(y[i], t, gi),
+                            (false, false) => d.grad(y[i], t, gi),
+                            (true, true) => d.natural_grad_censored(y[i], t, gi),
+                            (true, false) => d.grad_censored(y[i], t, gi),
                         }
                         let wi = sample_weight.map_or(1.0, |w| w[i]);
                         gi.iter_mut().for_each(|v| *v *= wi);
@@ -256,11 +285,11 @@ impl ProbabilisticRegressor {
                 }
             }
             // Line search: halve the scale until the training NLL decreases.
-            let base = mean_nll(&d, y, &theta, None, sample_weight, threads);
+            let base = mean_nll(&d, y, censored, &theta, None, sample_weight, threads);
             let mut scale = 1.0;
             loop {
                 let shift = Some((step.as_slice(), scale));
-                let l = mean_nll(&d, y, &theta, shift, sample_weight, threads);
+                let l = mean_nll(&d, y, censored, &theta, shift, sample_weight, threads);
                 if l.is_finite() && l <= base || scale < 1.0 / 1024.0 {
                     break;
                 }
@@ -271,14 +300,14 @@ impl ProbabilisticRegressor {
             for i in 0..n * p {
                 theta[i] += factor * step[i];
             }
-            if let Some((eb, et, ey)) = eval_state.as_mut() {
+            if let Some((eb, et, ey, ec)) = eval_state.as_mut() {
                 for i in 0..ey.len() {
                     let v = tree.leaf_value(tree.leaf_index_binned(eb, i));
                     for j in 0..p {
                         et[i * p + j] += v[j];
                     }
                 }
-                let score = mean_nll(&d, ey, et, None, None, threads);
+                let score = mean_nll(&d, ey, *ec, et, None, None, threads);
                 history.push(score);
                 trees.push(tree);
                 if let Some(s) = stopper.as_mut() {
@@ -422,7 +451,7 @@ mod tests {
         let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
         let mut cfg = ProbRegConfig::default_for(Distribution::Normal);
         cfg.n_iter = 300;
-        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, &cfg).unwrap();
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, None, &cfg).unwrap();
         let probe = [0.1, 0.9];
         let dp = Dataset::from_row_major_f64(&probe, 2, 1).unwrap();
         let params = m.predict_params(&dp, 1).unwrap();
@@ -456,7 +485,7 @@ mod tests {
         let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
         let mut cfg = ProbRegConfig::default_for(Distribution::Poisson);
         cfg.n_iter = 200;
-        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, &cfg).unwrap();
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, None, &cfg).unwrap();
         let dp = Dataset::from_row_major_f64(&[0.2, 0.8], 2, 1).unwrap();
         let mean = m.predict_mean(&dp, 1).unwrap();
         assert!(

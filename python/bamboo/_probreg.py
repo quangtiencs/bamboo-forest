@@ -107,7 +107,13 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
         self.random_state = random_state
 
     def fit(
-        self, X: Any, y: Any, sample_weight: Any = None, eval_set: Any = None
+        self,
+        X: Any,
+        y: Any,
+        sample_weight: Any = None,
+        eval_set: Any = None,
+        *,
+        censored: Any = None,
     ) -> ProbabilisticRegressor:
         """Fit the model.
 
@@ -120,7 +126,13 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
         sample_weight : array-like of shape (n_samples,), optional
             Sample weights.
         eval_set : tuple, optional
-            ``(X_val, y_val)`` for early stopping on the validation NLL.
+            ``(X_val, y_val)`` or ``(X_val, y_val, censored_val)`` for early
+            stopping on the validation NLL.
+        censored : array-like of bool, shape (n_samples,), optional
+            Right-censoring indicator: ``True`` when the outcome is only known to
+            exceed ``y`` (a patient still alive, a policy still open, a parcel not
+            yet delivered at the end of observation). Censored rows contribute
+            ``-log P(Y > y)`` to the likelihood. Continuous distributions only.
 
         Returns
         -------
@@ -129,6 +141,8 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
         columns, y = self._prepare_fit(X, y)
         y = np.asarray(y, dtype=np.float64)
         sample_weight = check_sample_weight(sample_weight, len(y))
+        cens = _censoring(censored, len(y))
+        eval_cens = None
         eval_data = None
         fraction = self.validation_fraction
         if fraction == "auto":
@@ -138,19 +152,23 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
                 f"validation_fraction must be 'auto', a float or None, got {fraction!r}"
             )
         if eval_set is None and fraction is not None:
-            Xt, yt, Xv, yv, tr, _ = self._split_validation(
+            Xt, yt, Xv, yv, tr, va = self._split_validation(
                 X, y, float(fraction), _seed(self.random_state)
             )
             columns, y = to_core_columns(Xt, self._schema), yt
             if sample_weight is not None:
                 sample_weight = np.asarray(sample_weight)[tr]
+            if cens is not None:
+                cens, eval_cens = cens[tr], cens[va]
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
         elif eval_set is not None:
             Xv, yv = eval_set[0], eval_set[1]
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
+            if len(eval_set) > 2:
+                eval_cens = _censoring(eval_set[2], len(eval_data[1]))
         # Early stopping applies whenever validation data exists.
         extra = None if eval_data is not None else {"early_stopping_rounds": None}
-        self._fit_core(columns, y, sample_weight, extra, eval_data)
+        self._fit_core(columns, y, sample_weight, extra, eval_data, cens, eval_cens)
         return self
 
     @property
@@ -311,3 +329,15 @@ class ProbabilisticRegressor(ShapMixin, BambooEstimator):
             Mean log-likelihood.
         """
         return float(np.mean(self.log_likelihood(X, y)))
+
+
+def _censoring(censored: Any, n: int) -> np.ndarray | None:
+    """Validate a right-censoring indicator; ``None`` when nothing is censored."""
+    if censored is None:
+        return None
+    c = np.asarray(censored)
+    if c.shape != (n,):
+        raise ValueError(f"censored must have shape ({n},), got {c.shape}")
+    if c.dtype.kind not in "biu" or not np.isin(c, (0, 1)).all():
+        raise ValueError("censored must be boolean (True = right-censored)")
+    return c.astype(np.float64) if c.any() else None
