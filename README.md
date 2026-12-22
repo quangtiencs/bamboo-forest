@@ -33,12 +33,24 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
 - Quantile (scikit-learn HGB) or greedy log-sum (CatBoost) binning; ordered target statistics for
   high-cardinality categoricals.
 - 13 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles and intervals.
+- Right-censored targets (survival analysis) for probabilistic regression; interaction constraints (GAM-style
+  models); leaf indices (`apply`) for supervised embeddings.
 - Exact SHAP values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
+- Deterministic: the same seed gives bit-identical models whatever the number of threads.
 - One portable binary model format shared by Python and JavaScript; exact ONNX export of forests and boosters.
 
-On our benchmarks (see `benchmarks/compare.py` and the algorithm pages of the docs) the forests match
-scikit-learn's accuracy and are faster, boosting matches CatBoost / HGB accuracy, and probabilistic regression
-matches or beats NGBoost's held-out likelihood at a fraction of its time.
+`benchmarks/compare.py` (100 000 rows, 25% held out, 8-core laptop; more in the algorithm pages of the docs):
+
+| Model | Classification (accuracy, fit) | Regression (R², fit) |
+|---|---|---|
+| Bamboo RandomForest | 0.9589, 2.7 s | 0.9271, 3.7 s |
+| scikit-learn RandomForest | 0.9591, 5.5 s | 0.9273, 5.1 s |
+| Bamboo Boost | 0.9733, 3.8 s (0.9776 with CatBoost's learning rate) | **0.9594**, 2.5 s |
+| scikit-learn HGB | 0.9756, 3.2 s | 0.9546, 0.8 s |
+| CatBoost | **0.9777**, 3.4 s | 0.9587, 1.4 s |
+
+Probabilistic regression matches or beats NGBoost's held-out likelihood at 1/20 to 1/100 of its fit time,
+and density forests beat cross-validated KDE on non-Gaussian shapes at ~200x the speed.
 
 ## Development
 
