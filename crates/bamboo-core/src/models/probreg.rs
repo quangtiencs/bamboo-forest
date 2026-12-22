@@ -13,7 +13,7 @@ use crate::metrics::EarlyStopping;
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
-use crate::tree::{Gradients, TreeConfig, TreeModel, grow_tree};
+use crate::tree::{Gradients, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned};
 
 /// Probabilistic regression hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,15 +68,51 @@ pub struct ProbabilisticRegressor {
     pub feature_importances: Vec<f64>,
 }
 
-fn mean_nll(d: &Distribution, y: &[f64], theta: &[f64], w: Option<&[f64]>) -> f64 {
+/// Rows per parallel chunk. Chunks are fixed-size and reduced in order, so the
+/// result does not depend on the number of threads.
+const CHUNK: usize = 8192;
+
+fn chunk_threads(n: usize, threads: usize) -> usize {
+    if n >= 4 * CHUNK { threads } else { 1 }
+}
+
+/// Weighted mean NLL at `theta + scale * step` (`shift = Some((step, scale))`)
+/// or at `theta`.
+fn mean_nll(
+    d: &Distribution,
+    y: &[f64],
+    theta: &[f64],
+    shift: Option<(&[f64], f64)>,
+    w: Option<&[f64]>,
+    threads: usize,
+) -> f64 {
     let p = d.n_params();
-    let mut s = 0.0;
-    let mut sw = 0.0;
-    for i in 0..y.len() {
-        let wi = w.map_or(1.0, |w| w[i]);
-        s += wi * d.nll(y[i], &theta[i * p..(i + 1) * p]);
-        sw += wi;
-    }
+    let n = y.len();
+    let parts = parallel::map_indexed(n.div_ceil(CHUNK), chunk_threads(n, threads), |c| {
+        let mut s = 0.0;
+        let mut sw = 0.0;
+        let mut t = vec![0.0; p];
+        for i in c * CHUNK..((c + 1) * CHUNK).min(n) {
+            let wi = w.map_or(1.0, |w| w[i]);
+            let ti = &theta[i * p..(i + 1) * p];
+            let nll = match shift {
+                Some((step, scale)) => {
+                    let si = &step[i * p..(i + 1) * p];
+                    for ((a, b), c) in t.iter_mut().zip(ti).zip(si) {
+                        *a = b + scale * c;
+                    }
+                    d.nll(y[i], &t)
+                }
+                None => d.nll(y[i], ti),
+            };
+            s += wi * nll;
+            sw += wi;
+        }
+        (s, sw)
+    });
+    let (s, sw) = parts
+        .iter()
+        .fold((0.0, 0.0), |(a, b), (s, sw)| (a + s, b + sw));
     s / sw.max(f64::MIN_POSITIVE)
 }
 
@@ -150,21 +186,36 @@ impl ProbabilisticRegressor {
         let mut step = vec![0.0; n * p];
 
         for it in 0..cfg.n_iter {
-            for i in 0..n {
-                let t = &theta[i * p..(i + 1) * p];
-                let gi = &mut grad[i * p..(i + 1) * p];
-                if cfg.natural_gradient {
-                    d.natural_grad(y[i], t, gi);
-                } else {
-                    d.grad(y[i], t, gi);
-                }
-                let wi = sample_weight.map_or(1.0, |w| w[i]);
-                gi.iter_mut().for_each(|v| *v *= wi);
-            }
+            // Element-wise, so chunking cannot change the result.
+            parallel::for_each_chunk_mut(
+                &mut grad,
+                CHUNK * p,
+                chunk_threads(n, threads),
+                |ci, gc| {
+                    for (j, gi) in gc.chunks_mut(p).enumerate() {
+                        let i = ci * CHUNK + j;
+                        let t = &theta[i * p..(i + 1) * p];
+                        if cfg.natural_gradient {
+                            d.natural_grad(y[i], t, gi);
+                        } else {
+                            d.grad(y[i], t, gi);
+                        }
+                        let wi = sample_weight.map_or(1.0, |w| w[i]);
+                        gi.iter_mut().for_each(|v| *v *= wi);
+                    }
+                },
+            );
+            let mut unsampled: Vec<u32> = Vec::new();
             let rows: Vec<u32> = if cfg.subsample < 1.0 {
-                (0..n as u32)
-                    .filter(|_| rng.next_f64() < cfg.subsample)
-                    .collect()
+                let mut r = Vec::with_capacity(n);
+                for i in 0..n as u32 {
+                    if rng.next_f64() < cfg.subsample {
+                        r.push(i);
+                    } else {
+                        unsampled.push(i);
+                    }
+                }
+                r
             } else {
                 (0..n as u32).collect()
             };
@@ -179,20 +230,36 @@ impl ProbabilisticRegressor {
                 hess: &hess,
             };
             let mut tree_rng = rng.fork(it as u64);
-            let mut tree = grow_tree(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
-            for i in 0..n {
-                let v = tree.leaf_value(tree.leaf_index_binned(&bins, i));
-                step[i * p..(i + 1) * p].copy_from_slice(v);
+            let (mut tree, partition) =
+                grow_tree_partitioned(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
+            // Sampled rows take their step from the growth's leaf partition, the
+            // others (and every row of honest trees) by traversal.
+            let honest = matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_));
+            if !honest && partition.len() + unsampled.len() == n {
+                for &(leaf, st, en) in &partition.leaves {
+                    let v = tree.leaf_value(leaf as usize);
+                    for &r in &partition.rows[st..en] {
+                        let r = r as usize;
+                        step[r * p..(r + 1) * p].copy_from_slice(v);
+                    }
+                }
+                for &r in &unsampled {
+                    let r = r as usize;
+                    let v = tree.leaf_value(tree.leaf_index_binned(&bins, r));
+                    step[r * p..(r + 1) * p].copy_from_slice(v);
+                }
+            } else {
+                for i in 0..n {
+                    let v = tree.leaf_value(tree.leaf_index_binned(&bins, i));
+                    step[i * p..(i + 1) * p].copy_from_slice(v);
+                }
             }
             // Line search: halve the scale until the training NLL decreases.
-            let base = mean_nll(&d, y, &theta, sample_weight);
+            let base = mean_nll(&d, y, &theta, None, sample_weight, threads);
             let mut scale = 1.0;
-            let mut cand = theta.clone();
             loop {
-                for i in 0..n * p {
-                    cand[i] = theta[i] + scale * step[i];
-                }
-                let l = mean_nll(&d, y, &cand, sample_weight);
+                let shift = Some((step.as_slice(), scale));
+                let l = mean_nll(&d, y, &theta, shift, sample_weight, threads);
                 if l.is_finite() && l <= base || scale < 1.0 / 1024.0 {
                     break;
                 }
@@ -210,7 +277,7 @@ impl ProbabilisticRegressor {
                         et[i * p + j] += v[j];
                     }
                 }
-                let score = mean_nll(&d, ey, et, None);
+                let score = mean_nll(&d, ey, et, None, None, threads);
                 history.push(score);
                 trees.push(tree);
                 if let Some(s) = stopper.as_mut() {
