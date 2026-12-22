@@ -43,7 +43,9 @@ Numerical
 Categorical
    Detected automatically for strings, pandas ``category`` and polars
    ``Categorical``/``Enum`` columns, or forced with ``categorical_features``
-   (integer columns are then used as category codes, negative = missing).
+   (integer columns are then used as category codes, negative = missing;
+   numeric values that cannot be codes, i.e. fractions, infinities or ids from
+   2\ :sup:`24` up, are treated as labels).
    Categories unseen during training are treated as missing.
 
 Vector

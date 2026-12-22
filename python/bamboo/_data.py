@@ -277,6 +277,24 @@ def _uses_vocabulary(col: Any, dt: str) -> bool:
     return arr_dt is not None and arr_dt.kind in "OUS"
 
 
+#: Largest integer code accepted as a category id (larger codes are labels).
+_MAX_CODE = 2**24
+
+
+def _valid_codes(col: Any) -> bool:
+    """Tell whether numeric categories can be used as codes directly.
+
+    Codes must be integral and below :data:`_MAX_CODE` (negative / NaN = missing).
+    Other values (fractions, infinities, huge ids) are treated as labels.
+    """
+    codes = _numerical_array(col)
+    if codes.dtype.kind == "f":
+        codes = codes[~np.isnan(codes)]
+        if not (np.isfinite(codes).all() and (codes == np.floor(codes)).all()):
+            return False
+    return not codes.size or bool(codes.max() < _MAX_CODE)
+
+
 def _vocabulary(col: Any, dt: str) -> list[Any]:
     """Category vocabulary of a column (declared categories, else sorted uniques)."""
     root = _module_root(col)
@@ -403,7 +421,7 @@ def infer_schema(
             for i in range(dim):
                 schema.features.append(FeatureInfo(f"{name}[{i}]", "numerical", name, i))
         elif fkind == "categorical":
-            if _uses_vocabulary(col, dt):
+            if _uses_vocabulary(col, dt) or not _valid_codes(col):
                 cats = _vocabulary(col, dt)
                 schema.features.append(
                     FeatureInfo(name, "categorical", name, None, cats, len(cats))

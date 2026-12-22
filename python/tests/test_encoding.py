@@ -63,3 +63,12 @@ def test_pipeline_with_a_linear_model():
 def test_target_must_be_numeric():
     with pytest.raises(ValueError, match="could not convert"):
         bamboo.OrderedTargetEncoder().fit(np.array([[0], [1]]), ["a", "b"])
+
+
+def test_numeric_labels_that_are_not_codes():
+    # Fractions, infinities and huge ids are labels, not category codes.
+    x = np.array([[0.5], [1.5], [np.inf], [1e300], [2**40]] * 20)
+    y = np.tile([0.0, 1.0, 2.0, 3.0, 4.0], 20)
+    enc = bamboo.OrderedTargetEncoder(prior_weight=1e-9).fit(x, y)
+    np.testing.assert_allclose(enc.transform(x[:5]).ravel(), [0, 1, 2, 3, 4], atol=1e-6)
+    assert enc.transform(np.array([[7.25]]))[0, 0] == pytest.approx(2.0)  # unseen: prior
