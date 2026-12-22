@@ -1,0 +1,644 @@
+//! The histogram tree learner shared by every supervised model.
+//!
+//! Input: binned features, per-sample gradients/hessians with `K` outputs and the
+//! list of training rows (duplicates allowed, e.g. bootstrap). Output: a
+//! [`TreeModel`] whose leaves hold Newton values `-G / (H + λ2)`.
+
+use std::collections::VecDeque;
+
+use super::bitset::Bitset;
+use super::config::{GrowthPolicy, LeafEstimation, TreeConfig};
+use super::histogram::{self, Histogram};
+use super::model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
+use super::split::{Candidate, CandidateKind, SplitContext, leaf_values, score};
+use crate::binning::{BinnedMatrix, FeatureBins};
+use crate::rng::Rng;
+
+/// Per-sample gradients and hessians, row-major `n_rows x k`.
+#[derive(Debug, Clone, Copy)]
+pub struct Gradients<'a> {
+    pub k: usize,
+    pub grad: &'a [f64],
+    pub hess: &'a [f64],
+}
+
+/// Data shared by all trees of a model.
+#[derive(Debug, Clone, Copy)]
+pub struct GrowContext<'a> {
+    pub bins: &'a BinnedMatrix,
+    pub feature_bins: &'a [FeatureBins],
+    pub threads: usize,
+}
+
+fn totals(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
+    let k = g.k;
+    let mut t = vec![0.0; 2 * k + 1];
+    for &r in rows {
+        let r = r as usize;
+        for j in 0..k {
+            t[j] += g.grad[r * k + j];
+            t[k + j] += g.hess[r * k + j];
+        }
+    }
+    t[2 * k] = rows.len() as f64;
+    t
+}
+
+/// Convert a bin-space candidate into a split with raw thresholds / codes.
+fn to_split(c: &Candidate, fb: &FeatureBins) -> Split {
+    let missing_bin = (fb.n_bins() - 1) as u32;
+    let condition = match (&c.kind, fb) {
+        (CandidateKind::Numerical { bin }, FeatureBins::Numerical { edges }) => {
+            SplitCondition::Numerical {
+                bin_threshold: *bin as u32,
+                threshold: edges[*bin],
+            }
+        }
+        (
+            CandidateKind::Categorical { bins_left },
+            FeatureBins::Categorical {
+                code_to_bin,
+                n_value_bins,
+            },
+        ) => {
+            let mut codes_left = Bitset::with_capacity(code_to_bin.len());
+            for (code, &b) in code_to_bin.iter().enumerate() {
+                let left = if b == *n_value_bins {
+                    c.default_left
+                } else {
+                    bins_left.contains(b as usize)
+                };
+                if left {
+                    codes_left.insert(code);
+                }
+            }
+            SplitCondition::Categorical {
+                bins_left: bins_left.clone(),
+                codes_left,
+            }
+        }
+        _ => unreachable!("candidate kind always matches feature kind"),
+    };
+    Split {
+        feature: c.feature as u32,
+        condition,
+        default_left: c.default_left,
+        missing_bin,
+    }
+}
+
+/// Partition `rows` in place: rows going left first. Returns the left count.
+fn partition(rows: &mut [u32], c: &Candidate, bins: &BinnedMatrix) -> usize {
+    let col = &bins.columns[c.feature];
+    let missing = bins.n_bins[c.feature] - 1;
+    let mut right = Vec::new();
+    let mut nl = 0;
+    for i in 0..rows.len() {
+        let r = rows[i];
+        if c.bin_goes_left(col.get(r as usize), missing) {
+            rows[nl] = r;
+            nl += 1;
+        } else {
+            right.push(r);
+        }
+    }
+    rows[nl..].copy_from_slice(&right);
+    nl
+}
+
+fn candidate_features(n: usize, cfg: &TreeConfig, rng: &mut Rng) -> Vec<usize> {
+    let m = cfg.max_features.resolve(n);
+    if m >= n {
+        (0..n).collect()
+    } else {
+        let mut f = rng.sample_indices(n, m);
+        f.sort_unstable();
+        f
+    }
+}
+
+/// Grow one tree.
+pub fn grow_tree(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    g: &Gradients<'_>,
+    mut rows: Vec<u32>,
+    rng: &mut Rng,
+) -> TreeModel {
+    let estimate_rows = match cfg.leaf_estimation {
+        LeafEstimation::Shared => None,
+        LeafEstimation::Honest(frac) if rows.len() >= 4 => {
+            rng.shuffle(&mut rows);
+            let n_est = ((rows.len() as f64) * frac).round() as usize;
+            let n_est = n_est.clamp(1, rows.len() - 1);
+            let est = rows.drain(..n_est).collect::<Vec<_>>();
+            Some(est)
+        }
+        LeafEstimation::Honest(_) => None,
+    };
+    let mut model = match cfg.growth {
+        GrowthPolicy::Oblivious => TreeModel::Oblivious(grow_oblivious(cfg, ctx, g, rows, rng)),
+        _ => TreeModel::Standard(grow_standard(cfg, ctx, g, rows, rng)),
+    };
+    if let Some(est) = estimate_rows {
+        reestimate_leaves(&mut model, cfg, ctx.bins, g, &est);
+    }
+    model
+}
+
+/// Recompute leaf values from held-out rows (honest estimation). Leaves without
+/// held-out rows keep their structure-based value.
+fn reestimate_leaves(
+    model: &mut TreeModel,
+    cfg: &TreeConfig,
+    bins: &BinnedMatrix,
+    g: &Gradients<'_>,
+    rows: &[u32],
+) {
+    let k = g.k;
+    let s = 2 * k + 1;
+    let n_leaves = model.n_leaves();
+    let mut acc = vec![0.0; n_leaves * s];
+    for &r in rows {
+        let r = r as usize;
+        let leaf = model.leaf_index_binned(bins, r);
+        let e = &mut acc[leaf * s..(leaf + 1) * s];
+        for j in 0..k {
+            e[j] += g.grad[r * k + j];
+            e[k + j] += g.hess[r * k + j];
+        }
+        e[2 * k] += 1.0;
+    }
+    let vals = model.leaf_values_mut();
+    let mut out = vec![0.0; k];
+    for leaf in 0..n_leaves {
+        let e = &acc[leaf * s..(leaf + 1) * s];
+        if e[2 * k] > 0.0 {
+            leaf_values(e, k, cfg.l1, cfg.l2, &mut out);
+            vals[leaf * k..(leaf + 1) * k].copy_from_slice(&out);
+        }
+    }
+}
+
+struct Open {
+    node: usize,
+    start: usize,
+    end: usize,
+    depth: usize,
+    total: Vec<f64>,
+    hist: Option<Histogram>,
+    best: Option<Candidate>,
+}
+
+fn grow_standard(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    g: &Gradients<'_>,
+    mut rows: Vec<u32>,
+    rng: &mut Rng,
+) -> Tree {
+    let k = g.k;
+    let bins = ctx.bins;
+    let n_features = bins.n_features();
+    let full_hist = cfg.max_features.resolve(n_features) >= n_features;
+    let all_features: Vec<usize> = (0..n_features).collect();
+    let split_ctx = SplitContext { cfg, k };
+    let max_depth = cfg.max_depth.unwrap_or(usize::MAX);
+
+    let mut tree = Tree {
+        nodes: Vec::new(),
+        leaf_values: Vec::new(),
+        n_outputs: k,
+    };
+    let new_node = |tree: &mut Tree, total: &[f64]| -> usize {
+        tree.nodes.push(Node {
+            split: None,
+            left: 0,
+            right: 0,
+            leaf: 0,
+            n_samples: total[2 * k] as u32,
+            weight: total[k],
+            gain: 0.0,
+        });
+        tree.nodes.len() - 1
+    };
+
+    // Evaluate the best split of an open node (fills hist + best).
+    let evaluate = |open: &mut Open, rows: &[u32], rng: &mut Rng| {
+        let count = open.end - open.start;
+        if open.depth >= max_depth
+            || count < cfg.min_samples_split
+            || count < 2 * cfg.min_samples_leaf
+        {
+            open.best = None;
+            return;
+        }
+        let features = candidate_features(n_features, cfg, rng);
+        let node_rows = &rows[open.start..open.end];
+        let hist_ok = open.hist.as_ref().is_some_and(|h| h.has_all(&features));
+        if !hist_ok {
+            let fs = if full_hist { &all_features } else { &features };
+            open.hist = Some(histogram::build(bins, fs, node_rows, g, ctx.threads));
+        }
+        let hist = open.hist.as_ref().expect("histogram was just built");
+        let mut best: Option<Candidate> = None;
+        for &f in &features {
+            let h = hist.feature(f).expect("candidate feature histogram exists");
+            if let Some(c) =
+                split_ctx.best_for_feature(f, bins.is_categorical[f], h, &open.total, rng)
+                && c.gain > cfg.min_gain
+                && c.gain > 1e-12 * open.total[2 * k]
+                && best.as_ref().is_none_or(|b| c.gain > b.gain)
+            {
+                best = Some(c);
+            }
+        }
+        open.best = best;
+        if !full_hist {
+            open.hist = None;
+        }
+    };
+
+    let root_total = totals(&rows, g);
+    let root = new_node(&mut tree, &root_total);
+    let mut root_open = Open {
+        node: root,
+        start: 0,
+        end: rows.len(),
+        depth: 0,
+        total: root_total,
+        hist: None,
+        best: None,
+    };
+    evaluate(&mut root_open, &rows, rng);
+    let mut frontier: VecDeque<Open> = VecDeque::from([root_open]);
+    let mut n_leaves = 1usize;
+    let max_leaves = cfg.max_leaves.unwrap_or(usize::MAX);
+    let mut leaf_buf = vec![0.0; k];
+
+    while !frontier.is_empty() {
+        let pick = if cfg.max_leaves.is_none() {
+            frontier.len() - 1 // DFS keeps the frontier (and memory) small
+        } else if cfg.growth == GrowthPolicy::LeafWise {
+            (0..frontier.len())
+                .max_by(|&a, &b| {
+                    let ga = frontier[a]
+                        .best
+                        .as_ref()
+                        .map_or(f64::NEG_INFINITY, |c| c.gain);
+                    let gb = frontier[b]
+                        .best
+                        .as_ref()
+                        .map_or(f64::NEG_INFINITY, |c| c.gain);
+                    ga.total_cmp(&gb).then(b.cmp(&a))
+                })
+                .expect("frontier is not empty")
+        } else {
+            0
+        };
+        let mut open = frontier.remove(pick).expect("valid index");
+        let can_split = n_leaves < max_leaves && open.best.is_some();
+        if !can_split {
+            leaf_values(&open.total, k, cfg.l1, cfg.l2, &mut leaf_buf);
+            let node = &mut tree.nodes[open.node];
+            node.leaf = (tree.leaf_values.len() / k) as u32;
+            tree.leaf_values.extend_from_slice(&leaf_buf);
+            continue;
+        }
+        let cand = open.best.take().expect("checked above");
+        let nl = partition(&mut rows[open.start..open.end], &cand, bins);
+        let mid = open.start + nl;
+        let left_rows = &rows[open.start..mid];
+        let right_rows = &rows[mid..open.end];
+        let lt = totals(left_rows, g);
+        let rt = totals(right_rows, g);
+        // Subtraction trick: build the smaller child, derive the larger one.
+        let (lh, rh) = match open.hist.take() {
+            Some(parent) if full_hist => {
+                if left_rows.len() <= right_rows.len() {
+                    let small = histogram::build(bins, &all_features, left_rows, g, ctx.threads);
+                    let big = parent.subtract(&small);
+                    (Some(small), Some(big))
+                } else {
+                    let small = histogram::build(bins, &all_features, right_rows, g, ctx.threads);
+                    let big = parent.subtract(&small);
+                    (Some(big), Some(small))
+                }
+            }
+            _ => (None, None),
+        };
+        let li = new_node(&mut tree, &lt);
+        let ri = new_node(&mut tree, &rt);
+        {
+            let node = &mut tree.nodes[open.node];
+            node.split = Some(to_split(&cand, &ctx.feature_bins[cand.feature]));
+            node.left = li as u32;
+            node.right = ri as u32;
+            node.gain = cand.gain;
+        }
+        n_leaves += 1;
+        let mut lo = Open {
+            node: li,
+            start: open.start,
+            end: mid,
+            depth: open.depth + 1,
+            total: lt,
+            hist: lh,
+            best: None,
+        };
+        let mut ro = Open {
+            node: ri,
+            start: mid,
+            end: open.end,
+            depth: open.depth + 1,
+            total: rt,
+            hist: rh,
+            best: None,
+        };
+        evaluate(&mut lo, &rows, rng);
+        evaluate(&mut ro, &rows, rng);
+        frontier.push_back(lo);
+        frontier.push_back(ro);
+    }
+    tree
+}
+
+/// Gain contributed by one segment for a left entry (0 when constraints fail).
+fn segment_gain(left: &[f64], total: &[f64], k: usize, cfg: &TreeConfig) -> f64 {
+    let n = total[2 * k];
+    if n == 0.0 {
+        return 0.0;
+    }
+    let nl = left[2 * k];
+    let nr = n - nl;
+    if nl < cfg.min_samples_leaf as f64 || nr < cfg.min_samples_leaf as f64 {
+        return 0.0;
+    }
+    let mut gain = score(left, k, cfg.l1, cfg.l2) - score(total, k, cfg.l1, cfg.l2);
+    for j in 0..k {
+        let h = total[k + j] - left[k + j] + cfg.l2;
+        if h > 0.0 {
+            let g = super::split::soft_threshold(total[j] - left[j], cfg.l1);
+            gain += g * g / h;
+        }
+    }
+    gain
+}
+
+fn grow_oblivious(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    g: &Gradients<'_>,
+    mut rows: Vec<u32>,
+    rng: &mut Rng,
+) -> ObliviousTree {
+    let k = g.k;
+    let s = 2 * k + 1;
+    let bins = ctx.bins;
+    let n_features = bins.n_features();
+    let all_features: Vec<usize> = (0..n_features).collect();
+    let depth = cfg
+        .max_depth
+        .expect("validated: oblivious trees have max_depth");
+
+    // Segments of `rows`, indexed by leaf id.
+    let mut segs: Vec<(usize, usize)> = vec![(0, rows.len())];
+    let mut hists: Vec<Histogram> =
+        vec![histogram::build(bins, &all_features, &rows, g, ctx.threads)];
+    let mut seg_totals: Vec<Vec<f64>> = vec![totals(&rows, g)];
+    let mut splits = Vec::new();
+    let mut gains = Vec::new();
+
+    for _level in 0..depth {
+        let features = candidate_features(n_features, cfg, rng);
+        let mut best: Option<Candidate> = None;
+        for &f in &features {
+            let nb = bins.n_bins[f];
+            let m = nb - 1;
+            // Aggregate histogram over segments to enumerate candidate partitions.
+            let mut agg = vec![0.0; nb * s];
+            for h in &hists {
+                for (a, x) in agg.iter_mut().zip(h.feature(f).expect("full histograms")) {
+                    *a += x;
+                }
+            }
+            let present: Vec<usize> = (0..m).filter(|&b| agg[b * s + 2 * k] > 0.0).collect();
+            if present.len() < 2 {
+                continue;
+            }
+            let has_missing = agg[m * s + 2 * k] > 0.0;
+            let mut kinds: Vec<CandidateKind> = Vec::new();
+            if bins.is_categorical[f] {
+                let mut order = present.clone();
+                order.sort_by(|&a, &b| {
+                    let ra = agg[a * s] / (agg[a * s + k] + cfg.cat_smooth);
+                    let rb = agg[b * s] / (agg[b * s + k] + cfg.cat_smooth);
+                    ra.total_cmp(&rb).then(a.cmp(&b))
+                });
+                let sets: Vec<Vec<usize>> = if present.len() <= cfg.max_cat_onehot {
+                    present.iter().map(|&b| vec![b]).collect()
+                } else {
+                    (1..order.len()).map(|p| order[..p].to_vec()).collect()
+                };
+                for set in sets {
+                    let mut bl = Bitset::with_capacity(nb);
+                    set.iter().for_each(|&b| bl.insert(b));
+                    kinds.push(CandidateKind::Categorical { bins_left: bl });
+                }
+            } else {
+                let last = present[present.len() - 1];
+                kinds.extend(
+                    present
+                        .iter()
+                        .filter(|&&b| b < last)
+                        .map(|&b| CandidateKind::Numerical { bin: b }),
+                );
+            }
+            if cfg.splitter == super::config::Splitter::Random && !kinds.is_empty() {
+                let i = rng.below(kinds.len());
+                kinds = vec![kinds.swap_remove(i)];
+            }
+            let directions: &[bool] = if has_missing { &[false, true] } else { &[true] };
+            // Per-segment prefix sums over value bins make numerical candidates O(1).
+            let prefix: Option<Vec<Vec<f64>>> = (!bins.is_categorical[f]).then(|| {
+                hists
+                    .iter()
+                    .map(|h| {
+                        let hf = h.feature(f).expect("full histograms");
+                        let mut c = vec![0.0; (m + 1) * s];
+                        for b in 0..m {
+                            for i in 0..s {
+                                c[(b + 1) * s + i] = c[b * s + i] + hf[b * s + i];
+                            }
+                        }
+                        c
+                    })
+                    .collect()
+            });
+            let mut left = vec![0.0; s];
+            for kind in kinds {
+                for &default_left in directions {
+                    let cand = Candidate {
+                        feature: f,
+                        kind: kind.clone(),
+                        default_left,
+                        gain: 0.0,
+                    };
+                    let mut gain = 0.0;
+                    for (si, (h, t)) in hists.iter().zip(&seg_totals).enumerate() {
+                        let hf = h.feature(f).expect("full histograms");
+                        match (&cand.kind, &prefix) {
+                            (CandidateKind::Numerical { bin }, Some(p)) => {
+                                left.copy_from_slice(&p[si][(bin + 1) * s..(bin + 2) * s]);
+                                if default_left && has_missing {
+                                    for i in 0..s {
+                                        left[i] += hf[m * s + i];
+                                    }
+                                }
+                            }
+                            _ => {
+                                left.iter_mut().for_each(|x| *x = 0.0);
+                                for b in 0..nb {
+                                    if cand.bin_goes_left(b, m) {
+                                        for i in 0..s {
+                                            left[i] += hf[b * s + i];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        gain += segment_gain(&left, t, k, cfg);
+                    }
+                    if gain > cfg.min_gain && best.as_ref().is_none_or(|c| gain > c.gain) {
+                        best = Some(Candidate { gain, ..cand });
+                    }
+                }
+            }
+        }
+        let Some(cand) = best else { break };
+        // Split every segment; new leaf id = old id + 2^level * went_right.
+        let mut new_segs = vec![(0, 0); segs.len() * 2];
+        let mut new_hists: Vec<Option<Histogram>> = vec![None; segs.len() * 2];
+        let mut new_totals = vec![Vec::new(); segs.len() * 2];
+        let n_old = segs.len();
+        for (i, &(st, en)) in segs.iter().enumerate() {
+            let nl = partition(&mut rows[st..en], &cand, bins);
+            let mid = st + nl;
+            new_segs[i] = (st, mid);
+            new_segs[i + n_old] = (mid, en);
+            let lrows = &rows[st..mid];
+            let rrows = &rows[mid..en];
+            new_totals[i] = totals(lrows, g);
+            new_totals[i + n_old] = totals(rrows, g);
+            let (small_rows, small_is_left) = if lrows.len() <= rrows.len() {
+                (lrows, true)
+            } else {
+                (rrows, false)
+            };
+            let small = histogram::build(bins, &all_features, small_rows, g, ctx.threads);
+            let big = hists[i].subtract(&small);
+            if small_is_left {
+                new_hists[i] = Some(small);
+                new_hists[i + n_old] = Some(big);
+            } else {
+                new_hists[i] = Some(big);
+                new_hists[i + n_old] = Some(small);
+            }
+        }
+        segs = new_segs;
+        hists = new_hists
+            .into_iter()
+            .map(|h| h.expect("every segment has a histogram"))
+            .collect();
+        seg_totals = new_totals;
+        gains.push(cand.gain);
+        splits.push(to_split(&cand, &ctx.feature_bins[cand.feature]));
+    }
+    let mut leaf_values_out = vec![0.0; seg_totals.len() * k];
+    for (i, t) in seg_totals.iter().enumerate() {
+        leaf_values(
+            t,
+            k,
+            cfg.l1,
+            cfg.l2,
+            &mut leaf_values_out[i * k..(i + 1) * k],
+        );
+    }
+    let leaf_counts = seg_totals.iter().map(|t| t[2 * k] as u32).collect();
+    ObliviousTree {
+        splits,
+        leaf_values: leaf_values_out,
+        n_outputs: k,
+        leaf_counts,
+        gains,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::binning::{Binner, BinningConfig};
+    use crate::data::Dataset;
+
+    fn step_data() -> (Vec<f64>, Vec<f64>) {
+        // y = 1 if x0 > 0.5 else 0; x1 is noise.
+        let n = 200;
+        let mut x = Vec::with_capacity(n * 2);
+        let mut y = Vec::with_capacity(n);
+        let mut rng = Rng::new(3);
+        for _ in 0..n {
+            let a = rng.next_f64();
+            x.push(a);
+            x.push(rng.next_f64());
+            y.push(if a > 0.5 { 1.0 } else { 0.0 });
+        }
+        (x, y)
+    }
+
+    fn fit(policy: GrowthPolicy) -> (TreeModel, Vec<f64>, Vec<f64>) {
+        let (x, y) = step_data();
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 2).unwrap();
+        let binner = Binner::fit(&ds, &BinningConfig::default(), 1).unwrap();
+        let bins = binner.transform(&ds, 1).unwrap();
+        let grad: Vec<f64> = y.iter().map(|v| -v).collect();
+        let hess = vec![1.0; y.len()];
+        let g = Gradients {
+            k: 1,
+            grad: &grad,
+            hess: &hess,
+        };
+        let ctx = GrowContext {
+            bins: &bins,
+            feature_bins: &binner.features,
+            threads: 1,
+        };
+        let cfg = TreeConfig {
+            growth: policy,
+            max_depth: Some(3),
+            ..Default::default()
+        };
+        let rows = (0..y.len() as u32).collect();
+        let t = grow_tree(&cfg, &ctx, &g, rows, &mut Rng::new(0));
+        (t, x, y)
+    }
+
+    #[test]
+    fn all_policies_learn_a_step() {
+        for policy in [
+            GrowthPolicy::DepthWise,
+            GrowthPolicy::LeafWise,
+            GrowthPolicy::Oblivious,
+        ] {
+            let (t, x, y) = fit(policy);
+            let ds = Dataset::from_row_major_f64(&x, y.len(), 2).unwrap();
+            for r in 0..y.len() {
+                let p = t.leaf_value(t.leaf_index(&ds, r))[0];
+                assert!(
+                    (p - y[r]).abs() < 1e-9,
+                    "{policy:?} row {r}: {p} vs {}",
+                    y[r]
+                );
+            }
+        }
+    }
+}

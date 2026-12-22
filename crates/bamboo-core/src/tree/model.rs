@@ -1,0 +1,288 @@
+//! Fitted tree structures and prediction.
+//!
+//! Every split stores its condition twice: in *bin space* (used during training
+//! and for fast binned prediction) and in *raw space* (thresholds / category codes,
+//! used for prediction on raw data so that no binner is needed at inference time).
+
+use super::bitset::Bitset;
+use crate::binning::BinnedMatrix;
+use crate::data::{ColumnData, Dataset};
+
+/// Condition of a split. Rows satisfying it go to the left child.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SplitCondition {
+    /// `bin <= bin_threshold` / `x <= threshold`.
+    Numerical { bin_threshold: u32, threshold: f64 },
+    /// Membership of the bin / category code in a set.
+    Categorical {
+        bins_left: Bitset,
+        codes_left: Bitset,
+    },
+}
+
+/// A split on one feature.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Split {
+    pub feature: u32,
+    pub condition: SplitCondition,
+    /// Direction of missing values (and of categories unseen in training).
+    pub default_left: bool,
+    /// Index of the missing bin of `feature`.
+    pub missing_bin: u32,
+}
+
+impl Split {
+    /// Does raw row `row` go left?
+    #[inline]
+    pub fn goes_left(&self, column: &ColumnData<'_>, row: usize) -> bool {
+        match (&self.condition, column) {
+            (SplitCondition::Numerical { threshold, .. }, ColumnData::Numerical(v)) => {
+                let x = v.get(row);
+                if x.is_nan() {
+                    self.default_left
+                } else {
+                    x <= *threshold
+                }
+            }
+            (SplitCondition::Categorical { codes_left, .. }, ColumnData::Categorical(v)) => {
+                match v.get(row) {
+                    Some(c) => codes_left.contains(c as usize),
+                    None => self.default_left,
+                }
+            }
+            _ => self.default_left,
+        }
+    }
+
+    /// Does binned row `row` go left?
+    #[inline]
+    pub fn goes_left_binned(&self, bins: &BinnedMatrix, row: usize) -> bool {
+        let b = bins.get(row, self.feature as usize);
+        if b == self.missing_bin as usize {
+            return self.default_left;
+        }
+        match &self.condition {
+            SplitCondition::Numerical { bin_threshold, .. } => b <= *bin_threshold as usize,
+            SplitCondition::Categorical { bins_left, .. } => bins_left.contains(b),
+        }
+    }
+}
+
+/// A node of a standard (non-oblivious) tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    /// `None` for leaves.
+    pub split: Option<Split>,
+    pub left: u32,
+    pub right: u32,
+    /// Leaf index (only meaningful for leaves).
+    pub leaf: u32,
+    /// Number of training samples that reached the node.
+    pub n_samples: u32,
+    /// Sum of hessians (sample weight for forests).
+    pub weight: f64,
+    /// Gain of the split (0 for leaves).
+    pub gain: f64,
+}
+
+/// A binary tree stored as a flat node array; node 0 is the root.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Tree {
+    pub nodes: Vec<Node>,
+    /// `n_leaves * n_outputs` values, leaf-major.
+    pub leaf_values: Vec<f64>,
+    pub n_outputs: usize,
+}
+
+impl Tree {
+    /// Leaf reached by raw row `row`.
+    #[inline]
+    pub fn leaf_index(&self, ds: &Dataset<'_>, row: usize) -> usize {
+        let mut i = 0usize;
+        loop {
+            let n = &self.nodes[i];
+            match &n.split {
+                None => return n.leaf as usize,
+                Some(s) => {
+                    let left = s.goes_left(ds.column(s.feature as usize), row);
+                    i = if left { n.left } else { n.right } as usize;
+                }
+            }
+        }
+    }
+
+    /// Leaf reached by binned row `row`.
+    #[inline]
+    pub fn leaf_index_binned(&self, bins: &BinnedMatrix, row: usize) -> usize {
+        let mut i = 0usize;
+        loop {
+            let n = &self.nodes[i];
+            match &n.split {
+                None => return n.leaf as usize,
+                Some(s) => {
+                    i = if s.goes_left_binned(bins, row) {
+                        n.left
+                    } else {
+                        n.right
+                    } as usize;
+                }
+            }
+        }
+    }
+
+    /// Number of leaves.
+    pub fn n_leaves(&self) -> usize {
+        self.leaf_values.len() / self.n_outputs.max(1)
+    }
+
+    /// Depth of the tree (a single leaf has depth 0).
+    pub fn depth(&self) -> usize {
+        fn rec(t: &Tree, i: usize) -> usize {
+            let n = &t.nodes[i];
+            if n.split.is_none() {
+                0
+            } else {
+                1 + rec(t, n.left as usize).max(rec(t, n.right as usize))
+            }
+        }
+        if self.nodes.is_empty() {
+            0
+        } else {
+            rec(self, 0)
+        }
+    }
+}
+
+/// A symmetric tree: level `d` uses `splits[d]` for every node.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ObliviousTree {
+    pub splits: Vec<Split>,
+    /// `2^depth * n_outputs` values. Leaf index bit `d` is 1 when going right at level `d`.
+    pub leaf_values: Vec<f64>,
+    pub n_outputs: usize,
+    /// Training samples per leaf.
+    pub leaf_counts: Vec<u32>,
+    /// Gain of each level's split.
+    pub gains: Vec<f64>,
+}
+
+impl ObliviousTree {
+    /// Leaf reached by raw row `row`.
+    #[inline]
+    pub fn leaf_index(&self, ds: &Dataset<'_>, row: usize) -> usize {
+        let mut idx = 0usize;
+        for (d, s) in self.splits.iter().enumerate() {
+            if !s.goes_left(ds.column(s.feature as usize), row) {
+                idx |= 1 << d;
+            }
+        }
+        idx
+    }
+
+    /// Leaf reached by binned row `row`.
+    #[inline]
+    pub fn leaf_index_binned(&self, bins: &BinnedMatrix, row: usize) -> usize {
+        let mut idx = 0usize;
+        for (d, s) in self.splits.iter().enumerate() {
+            if !s.goes_left_binned(bins, row) {
+                idx |= 1 << d;
+            }
+        }
+        idx
+    }
+}
+
+/// Either kind of tree.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TreeModel {
+    Standard(Tree),
+    Oblivious(ObliviousTree),
+}
+
+impl TreeModel {
+    /// Number of outputs per leaf.
+    pub fn n_outputs(&self) -> usize {
+        match self {
+            Self::Standard(t) => t.n_outputs,
+            Self::Oblivious(t) => t.n_outputs,
+        }
+    }
+
+    /// Number of leaves.
+    pub fn n_leaves(&self) -> usize {
+        match self {
+            Self::Standard(t) => t.n_leaves(),
+            Self::Oblivious(t) => 1 << t.splits.len(),
+        }
+    }
+
+    /// Leaf reached by raw row `row`.
+    #[inline]
+    pub fn leaf_index(&self, ds: &Dataset<'_>, row: usize) -> usize {
+        match self {
+            Self::Standard(t) => t.leaf_index(ds, row),
+            Self::Oblivious(t) => t.leaf_index(ds, row),
+        }
+    }
+
+    /// Leaf reached by binned row `row`.
+    #[inline]
+    pub fn leaf_index_binned(&self, bins: &BinnedMatrix, row: usize) -> usize {
+        match self {
+            Self::Standard(t) => t.leaf_index_binned(bins, row),
+            Self::Oblivious(t) => t.leaf_index_binned(bins, row),
+        }
+    }
+
+    /// Values of leaf `leaf`.
+    #[inline]
+    pub fn leaf_value(&self, leaf: usize) -> &[f64] {
+        let (vals, k) = match self {
+            Self::Standard(t) => (&t.leaf_values, t.n_outputs),
+            Self::Oblivious(t) => (&t.leaf_values, t.n_outputs),
+        };
+        &vals[leaf * k..(leaf + 1) * k]
+    }
+
+    /// Mutable leaf values (all leaves).
+    pub fn leaf_values_mut(&mut self) -> &mut [f64] {
+        match self {
+            Self::Standard(t) => &mut t.leaf_values,
+            Self::Oblivious(t) => &mut t.leaf_values,
+        }
+    }
+
+    /// Multiply all leaf values by `factor` (learning rate).
+    pub fn scale(&mut self, factor: f64) {
+        for v in self.leaf_values_mut() {
+            *v *= factor;
+        }
+    }
+
+    /// Add `out += leaf values` for raw row `row`.
+    #[inline]
+    pub fn accumulate(&self, ds: &Dataset<'_>, row: usize, out: &mut [f64]) {
+        let v = self.leaf_value(self.leaf_index(ds, row));
+        for (o, x) in out.iter_mut().zip(v) {
+            *o += x;
+        }
+    }
+
+    /// Add split gains into `importance[feature]`.
+    pub fn add_gain_importance(&self, importance: &mut [f64]) {
+        match self {
+            Self::Standard(t) => {
+                for n in &t.nodes {
+                    if let Some(s) = &n.split {
+                        importance[s.feature as usize] += n.gain;
+                    }
+                }
+            }
+            Self::Oblivious(t) => {
+                for (s, g) in t.splits.iter().zip(&t.gains) {
+                    importance[s.feature as usize] += g;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "bamboo-core"
+description = "Core algorithms of Bamboo: tree ensembles, boosting, density estimation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Intentionally empty: see AGENTS.md "Dependency policy".
+
+[lints]
+workspace = true

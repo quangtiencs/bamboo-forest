@@ -1,0 +1,16 @@
+[package]
+name = "bamboo-wasm"
+description = "WebAssembly C-ABI exports of Bamboo (no wasm-bindgen)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bamboo-core = { path = "../bamboo-core" }
+
+[lints]
+workspace = true

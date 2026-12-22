@@ -1,0 +1,14 @@
+//! Decision trees: configuration, structures, histogram learner and random trees.
+
+pub mod bitset;
+pub mod config;
+pub mod histogram;
+pub mod learner;
+pub mod model;
+pub mod random;
+pub mod split;
+
+pub use bitset::Bitset;
+pub use config::{GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
+pub use learner::{Gradients, grow_tree};
+pub use model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};

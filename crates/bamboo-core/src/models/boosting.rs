@@ -1,0 +1,352 @@
+//! Bamboo Boost: Newton gradient boosting of histogram trees.
+//!
+//! Defaults follow CatBoost: symmetric (oblivious) trees of depth 6, L2 leaf
+//! regularisation 3, ~254 bins, row subsampling. Multiclass uses one multi-output
+//! tree per iteration (like CatBoost's `MultiClass`).
+
+use crate::binning::{BinnedMatrix, Binner, BinningConfig};
+use crate::data::{Dataset, FeatureSpec};
+use crate::error::{Result, ensure_data, ensure_param};
+use crate::metrics::{EarlyStopping, Metric};
+use crate::objective::Loss;
+use crate::parallel;
+use crate::rng::Rng;
+use crate::tree::learner::GrowContext;
+use crate::tree::{Gradients, GrowthPolicy, TreeConfig, TreeModel, grow_tree};
+
+/// Boosting hyper-parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BoostConfig {
+    pub n_iter: usize,
+    pub learning_rate: f64,
+    pub loss: Loss,
+    pub tree: TreeConfig,
+    /// Fraction of rows sampled (Bernoulli) per iteration.
+    pub subsample: f64,
+    pub binning: BinningConfig,
+    /// Stop when the eval metric has not improved for this many iterations.
+    pub early_stopping_rounds: Option<usize>,
+    /// Metric for early stopping and history (`None` = loss default).
+    pub eval_metric: Option<Metric>,
+    /// Minimum improvement counted by early stopping.
+    pub tolerance: f64,
+    pub seed: u64,
+    pub n_jobs: i32,
+}
+
+impl BoostConfig {
+    /// CatBoost-like defaults for a loss.
+    pub fn default_for(loss: Loss) -> Self {
+        Self {
+            n_iter: 500,
+            learning_rate: 0.08,
+            loss,
+            tree: TreeConfig {
+                growth: GrowthPolicy::Oblivious,
+                max_depth: Some(6),
+                l2: 3.0,
+                min_samples_leaf: 1,
+                ..TreeConfig::default()
+            },
+            subsample: 0.8,
+            binning: BinningConfig {
+                max_bins: 254,
+                ..BinningConfig::default()
+            },
+            early_stopping_rounds: None,
+            eval_metric: None,
+            tolerance: 0.0,
+            seed: 0,
+            n_jobs: -1,
+        }
+    }
+}
+
+/// Held-out data for monitoring / early stopping.
+#[derive(Debug)]
+pub struct EvalSet<'a, 'b> {
+    pub data: &'b Dataset<'a>,
+    pub y: &'b [f64],
+    pub sample_weight: Option<&'b [f64]>,
+}
+
+/// A fitted boosting model.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Booster {
+    pub loss: Loss,
+    pub specs: Vec<FeatureSpec>,
+    pub base_score: Vec<f64>,
+    pub trees: Vec<TreeModel>,
+    /// Iteration with the best eval score (when an eval set was given).
+    pub best_iteration: Option<usize>,
+    /// Eval metric after each iteration.
+    pub eval_history: Vec<f64>,
+    pub feature_importances: Vec<f64>,
+}
+
+fn add_tree_binned(
+    tree: &TreeModel,
+    bins: &BinnedMatrix,
+    raw: &mut [f64],
+    k: usize,
+    threads: usize,
+) {
+    parallel::for_each_chunk_mut(raw, 4096 * k, threads, |ci, chunk| {
+        let start = ci * 4096;
+        for (j, r) in chunk.chunks_mut(k).enumerate() {
+            let v = tree.leaf_value(tree.leaf_index_binned(bins, start + j));
+            for (a, b) in r.iter_mut().zip(v) {
+                *a += b;
+            }
+        }
+    });
+}
+
+impl Booster {
+    /// Fit the model.
+    pub fn fit(
+        ds: &Dataset<'_>,
+        y: &[f64],
+        sample_weight: Option<&[f64]>,
+        eval: Option<EvalSet<'_, '_>>,
+        cfg: &BoostConfig,
+    ) -> Result<Self> {
+        cfg.tree.validate()?;
+        ensure_param!(cfg.n_iter >= 1, "n_iter must be >= 1");
+        ensure_param!(cfg.learning_rate > 0.0, "learning_rate must be > 0");
+        ensure_param!(
+            cfg.subsample > 0.0 && cfg.subsample <= 1.0,
+            "subsample must be in (0, 1]"
+        );
+        let n = ds.n_rows();
+        ensure_data!(n > 0, "empty dataset");
+        ensure_data!(y.len() == n, "target length {} != {} rows", y.len(), n);
+        cfg.loss.validate(y)?;
+        if let Some(w) = sample_weight {
+            ensure_data!(
+                w.len() == n && w.iter().all(|&v| v >= 0.0 && v.is_finite()),
+                "invalid sample_weight"
+            );
+        }
+        let k = cfg.loss.n_outputs();
+        let threads = parallel::resolve_threads(cfg.n_jobs);
+
+        let binning = BinningConfig {
+            seed: cfg.seed,
+            ..cfg.binning.clone()
+        };
+        let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
+        let bins = binner.transform(ds, cfg.n_jobs)?;
+        let ctx = GrowContext {
+            bins: &bins,
+            feature_bins: &binner.features,
+            threads,
+        };
+
+        let base_score = cfg.loss.init_score(y, sample_weight);
+        let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
+
+        let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
+        let mut eval_state = match &eval {
+            Some(e) => {
+                e.data.check_schema(&ds.specs())?;
+                ensure_data!(e.y.len() == e.data.n_rows(), "eval target length mismatch");
+                let eb = binner.transform(e.data, cfg.n_jobs)?;
+                let er: Vec<f64> = (0..e.data.n_rows())
+                    .flat_map(|_| base_score.iter().copied())
+                    .collect();
+                Some((eb, er))
+            }
+            None => None,
+        };
+        let mut stopper = cfg
+            .early_stopping_rounds
+            .map(|p| EarlyStopping::new(p, cfg.tolerance, metric.higher_is_better()));
+
+        let mut grad = vec![0.0; n * k];
+        let mut hess = vec![0.0; n * k];
+        let mut rng = Rng::new(cfg.seed);
+        let mut trees = Vec::with_capacity(cfg.n_iter);
+        let mut history = Vec::new();
+        let mut best_iteration = None;
+
+        for it in 0..cfg.n_iter {
+            cfg.loss
+                .gradients(y, &raw, sample_weight, &mut grad, &mut hess);
+            let g = Gradients {
+                k,
+                grad: &grad,
+                hess: &hess,
+            };
+            let rows: Vec<u32> = if cfg.subsample < 1.0 {
+                let r: Vec<u32> = (0..n as u32)
+                    .filter(|_| rng.next_f64() < cfg.subsample)
+                    .collect();
+                if r.len() < 2 {
+                    (0..n as u32).collect()
+                } else {
+                    r
+                }
+            } else {
+                (0..n as u32).collect()
+            };
+            let mut tree_rng = rng.fork(it as u64);
+            let mut tree = grow_tree(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
+            tree.scale(cfg.learning_rate);
+            add_tree_binned(&tree, &bins, &mut raw, k, threads);
+            if let Some((eb, er)) = eval_state.as_mut() {
+                add_tree_binned(&tree, eb, er, k, threads);
+                let e = eval.as_ref().expect("eval state implies eval set");
+                let mut pred = er.clone();
+                cfg.loss.transform(&mut pred);
+                let score = metric.evaluate(e.y, &pred, k, e.sample_weight);
+                history.push(score);
+                trees.push(tree);
+                if let Some(s) = stopper.as_mut() {
+                    let stop = s.update(it, score);
+                    best_iteration = Some(s.best_iteration);
+                    if stop {
+                        break;
+                    }
+                }
+            } else {
+                trees.push(tree);
+            }
+        }
+        if let Some(b) = best_iteration {
+            trees.truncate(b + 1);
+        }
+        let feature_importances = super::gain_importances(&trees, ds.n_features());
+        Ok(Self {
+            loss: cfg.loss,
+            specs: ds.specs(),
+            base_score,
+            trees,
+            best_iteration,
+            eval_history: history,
+            feature_importances,
+        })
+    }
+
+    /// Number of raw outputs per row.
+    pub fn n_outputs(&self) -> usize {
+        self.base_score.len()
+    }
+
+    /// Raw scores (`n x k`) using the first `n_iter` trees (all when `None`).
+    pub fn predict_raw(
+        &self,
+        ds: &Dataset<'_>,
+        n_iter: Option<usize>,
+        n_jobs: i32,
+    ) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        let m = n_iter.unwrap_or(self.trees.len()).min(self.trees.len());
+        Ok(super::sum_trees(
+            &self.trees[..m],
+            ds,
+            self.n_outputs(),
+            &self.base_score,
+            n_jobs,
+        ))
+    }
+
+    /// Predictions on the response scale (means / probabilities), `n x k`.
+    pub fn predict(
+        &self,
+        ds: &Dataset<'_>,
+        n_iter: Option<usize>,
+        n_jobs: i32,
+    ) -> Result<Vec<f64>> {
+        let mut raw = self.predict_raw(ds, n_iter, n_jobs)?;
+        self.loss.transform(&mut raw);
+        Ok(raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn friedman(n: usize, seed: u64) -> (Vec<f64>, Vec<f64>) {
+        let mut rng = Rng::new(seed);
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let v: Vec<f64> = (0..5).map(|_| rng.next_f64()).collect();
+            let t = 10.0 * (std::f64::consts::PI * v[0] * v[1]).sin()
+                + 20.0 * (v[2] - 0.5).powi(2)
+                + 10.0 * v[3]
+                + 5.0 * v[4];
+            x.extend(v);
+            y.push(t + 0.1 * rng.normal());
+        }
+        (x, y)
+    }
+
+    #[test]
+    fn regression_policies_fit_friedman() {
+        let (x, y) = friedman(2000, 0);
+        let (xt, yt) = friedman(500, 1);
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 5).unwrap();
+        let dt = Dataset::from_row_major_f64(&xt, yt.len(), 5).unwrap();
+        for growth in [
+            GrowthPolicy::Oblivious,
+            GrowthPolicy::DepthWise,
+            GrowthPolicy::LeafWise,
+        ] {
+            let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+            cfg.n_iter = 300;
+            cfg.tree.growth = growth;
+            cfg.tree.max_leaves = Some(31);
+            let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            let p = m.predict(&dt, None, 1).unwrap();
+            let r2 = Metric::R2.evaluate(&yt, &p, 1, None);
+            assert!(r2 > 0.9, "{growth:?}: r2 {r2}");
+        }
+    }
+
+    #[test]
+    fn early_stopping_truncates() {
+        let (x, y) = friedman(500, 0);
+        let (xt, yt) = friedman(200, 1);
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 5).unwrap();
+        let dt = Dataset::from_row_major_f64(&xt, yt.len(), 5).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.n_iter = 2000;
+        cfg.learning_rate = 0.3;
+        cfg.early_stopping_rounds = Some(20);
+        let eval = EvalSet {
+            data: &dt,
+            y: &yt,
+            sample_weight: None,
+        };
+        let m = Booster::fit(&ds, &y, None, Some(eval), &cfg).unwrap();
+        assert!(m.trees.len() < 2000);
+        assert_eq!(m.trees.len(), m.best_iteration.unwrap() + 1);
+    }
+
+    #[test]
+    fn multiclass() {
+        let mut rng = Rng::new(5);
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..1500 {
+            let (a, b) = (rng.next_f64(), rng.next_f64());
+            x.extend([a, b]);
+            y.push(if a < 0.33 {
+                0.0
+            } else if b < 0.5 {
+                1.0
+            } else {
+                2.0
+            });
+        }
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 2).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::MultiLogLoss { n_classes: 3 });
+        cfg.n_iter = 100;
+        let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        let p = m.predict(&ds, None, 1).unwrap();
+        assert!(Metric::Accuracy.evaluate(&y, &p, 3, None) > 0.97);
+    }
+}

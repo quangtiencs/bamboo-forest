@@ -1,0 +1,609 @@
+//! Primitive and structural encoders / decoders of the binary format.
+
+use crate::data::{FeatureKind, FeatureSpec};
+use crate::distribution::Distribution;
+use crate::error::{BambooError, Result};
+use crate::models::boosting::Booster;
+use crate::models::density::DensityModel;
+use crate::models::embedding::RandomTreesEmbedding;
+use crate::models::forest::{ForestTask, RandomForest};
+use crate::models::isolation::IsolationForest;
+use crate::models::probreg::ProbabilisticRegressor;
+use crate::objective::Loss;
+use crate::tree::{Bitset, Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
+
+#[derive(Debug, Default)]
+pub(super) struct Writer {
+    pub buf: Vec<u8>,
+}
+
+impl Writer {
+    pub fn bytes(&mut self, b: &[u8]) {
+        self.buf.extend_from_slice(b);
+    }
+    pub fn u8(&mut self, v: u8) {
+        self.buf.push(v);
+    }
+    pub fn u32(&mut self, v: u32) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn u64(&mut self, v: u64) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn f64(&mut self, v: f64) {
+        self.bytes(&v.to_le_bytes());
+    }
+    pub fn bool(&mut self, v: bool) {
+        self.u8(v as u8);
+    }
+    pub fn len(&mut self, n: usize) {
+        self.u64(n as u64);
+    }
+    pub fn str(&mut self, s: &str) {
+        self.len(s.len());
+        self.bytes(s.as_bytes());
+    }
+    pub fn f64s(&mut self, v: &[f64]) {
+        self.len(v.len());
+        v.iter().for_each(|&x| self.f64(x));
+    }
+    pub fn u32s(&mut self, v: &[u32]) {
+        self.len(v.len());
+        v.iter().for_each(|&x| self.u32(x));
+    }
+    pub fn opt_f64(&mut self, v: Option<f64>) {
+        self.bool(v.is_some());
+        self.f64(v.unwrap_or(0.0));
+    }
+    pub fn opt_usize(&mut self, v: Option<usize>) {
+        self.bool(v.is_some());
+        self.u64(v.unwrap_or(0) as u64);
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Reader<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+fn truncated() -> BambooError {
+    BambooError::Format("unexpected end of data".into())
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(buf: &'a [u8]) -> Self {
+        Self { buf, pos: 0 }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.pos == self.buf.len()
+    }
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let end = self.pos.checked_add(n).ok_or_else(truncated)?;
+        let s = self.buf.get(self.pos..end).ok_or_else(truncated)?;
+        self.pos = end;
+        Ok(s)
+    }
+    pub fn u8(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+    pub fn u32(&mut self) -> Result<u32> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("4 bytes"),
+        ))
+    }
+    pub fn u64(&mut self) -> Result<u64> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
+    }
+    pub fn f64(&mut self) -> Result<f64> {
+        Ok(f64::from_le_bytes(
+            self.take(8)?.try_into().expect("8 bytes"),
+        ))
+    }
+    pub fn bool(&mut self) -> Result<bool> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            v => Err(BambooError::Format(format!("invalid bool {v}"))),
+        }
+    }
+    /// Length prefix, sanity-checked against the remaining bytes.
+    pub fn len(&mut self, min_item_bytes: usize) -> Result<usize> {
+        let n = self.u64()? as usize;
+        let remaining = self.buf.len() - self.pos;
+        if n.saturating_mul(min_item_bytes.max(1)) > remaining {
+            return Err(truncated());
+        }
+        Ok(n)
+    }
+    pub fn str(&mut self) -> Result<String> {
+        let n = self.len(1)?;
+        String::from_utf8(self.take(n)?.to_vec())
+            .map_err(|_| BambooError::Format("invalid utf-8".into()))
+    }
+    pub fn f64s(&mut self) -> Result<Vec<f64>> {
+        let n = self.len(8)?;
+        (0..n).map(|_| self.f64()).collect()
+    }
+    pub fn u32s(&mut self) -> Result<Vec<u32>> {
+        let n = self.len(4)?;
+        (0..n).map(|_| self.u32()).collect()
+    }
+    pub fn opt_f64(&mut self) -> Result<Option<f64>> {
+        let some = self.bool()?;
+        let v = self.f64()?;
+        Ok(some.then_some(v))
+    }
+    pub fn opt_usize(&mut self) -> Result<Option<usize>> {
+        let some = self.bool()?;
+        let v = self.u64()? as usize;
+        Ok(some.then_some(v))
+    }
+}
+
+fn bad(what: &str) -> BambooError {
+    BambooError::Format(format!("invalid {what}"))
+}
+
+// ----- building blocks -------------------------------------------------------
+
+fn encode_specs(w: &mut Writer, specs: &[FeatureSpec]) {
+    w.len(specs.len());
+    for s in specs {
+        w.str(&s.name);
+        match s.kind {
+            FeatureKind::Numerical => {
+                w.u8(0);
+                w.u32(0);
+            }
+            FeatureKind::Categorical { cardinality } => {
+                w.u8(1);
+                w.u32(cardinality);
+            }
+        }
+    }
+}
+
+fn decode_specs(r: &mut Reader<'_>) -> Result<Vec<FeatureSpec>> {
+    let n = r.len(13)?;
+    (0..n)
+        .map(|_| {
+            let name = r.str()?;
+            let tag = r.u8()?;
+            let card = r.u32()?;
+            let kind = match tag {
+                0 => FeatureKind::Numerical,
+                1 => FeatureKind::Categorical { cardinality: card },
+                _ => return Err(bad("feature kind")),
+            };
+            Ok(FeatureSpec { name, kind })
+        })
+        .collect()
+}
+
+fn encode_bitset(w: &mut Writer, b: &Bitset) {
+    w.len(b.words().len());
+    b.words().iter().for_each(|&x| w.u64(x));
+}
+
+fn decode_bitset(r: &mut Reader<'_>) -> Result<Bitset> {
+    let n = r.len(8)?;
+    Ok(Bitset::from_words(
+        (0..n).map(|_| r.u64()).collect::<Result<_>>()?,
+    ))
+}
+
+fn encode_split(w: &mut Writer, s: &Split) {
+    w.u32(s.feature);
+    match &s.condition {
+        SplitCondition::Numerical {
+            bin_threshold,
+            threshold,
+        } => {
+            w.u8(0);
+            w.u32(*bin_threshold);
+            w.f64(*threshold);
+        }
+        SplitCondition::Categorical {
+            bins_left,
+            codes_left,
+        } => {
+            w.u8(1);
+            encode_bitset(w, bins_left);
+            encode_bitset(w, codes_left);
+        }
+    }
+    w.bool(s.default_left);
+    w.u32(s.missing_bin);
+}
+
+fn decode_split(r: &mut Reader<'_>) -> Result<Split> {
+    let feature = r.u32()?;
+    let condition = match r.u8()? {
+        0 => SplitCondition::Numerical {
+            bin_threshold: r.u32()?,
+            threshold: r.f64()?,
+        },
+        1 => SplitCondition::Categorical {
+            bins_left: decode_bitset(r)?,
+            codes_left: decode_bitset(r)?,
+        },
+        _ => return Err(bad("split condition")),
+    };
+    Ok(Split {
+        feature,
+        condition,
+        default_left: r.bool()?,
+        missing_bin: r.u32()?,
+    })
+}
+
+fn encode_tree(w: &mut Writer, t: &TreeModel) {
+    match t {
+        TreeModel::Standard(t) => {
+            w.u8(0);
+            w.len(t.n_outputs);
+            w.len(t.nodes.len());
+            for n in &t.nodes {
+                w.bool(n.split.is_some());
+                if let Some(s) = &n.split {
+                    encode_split(w, s);
+                }
+                w.u32(n.left);
+                w.u32(n.right);
+                w.u32(n.leaf);
+                w.u32(n.n_samples);
+                w.f64(n.weight);
+                w.f64(n.gain);
+            }
+            w.f64s(&t.leaf_values);
+        }
+        TreeModel::Oblivious(t) => {
+            w.u8(1);
+            w.len(t.n_outputs);
+            w.len(t.splits.len());
+            t.splits.iter().for_each(|s| encode_split(w, s));
+            w.f64s(&t.leaf_values);
+            w.u32s(&t.leaf_counts);
+            w.f64s(&t.gains);
+        }
+    }
+}
+
+/// Validate child / leaf indices so that prediction can never index out of bounds
+/// or loop forever on a crafted file.
+fn check_tree(t: &Tree) -> Result<()> {
+    let n = t.nodes.len();
+    let k = t.n_outputs.max(1);
+    let n_leaves = t.leaf_values.len() / k;
+    if n == 0 || t.leaf_values.len() % k != 0 {
+        return Err(bad("tree"));
+    }
+    for (i, node) in t.nodes.iter().enumerate() {
+        if node.split.is_some() {
+            // Children must come after their parent: guarantees termination.
+            let (l, r) = (node.left as usize, node.right as usize);
+            if l <= i || r <= i || l >= n || r >= n {
+                return Err(bad("tree child index"));
+            }
+        } else if node.leaf as usize >= n_leaves {
+            return Err(bad("tree leaf index"));
+        }
+    }
+    Ok(())
+}
+
+fn decode_tree(r: &mut Reader<'_>) -> Result<TreeModel> {
+    match r.u8()? {
+        0 => {
+            let n_outputs = r.u64()? as usize;
+            let n = r.len(33)?;
+            let mut nodes = Vec::with_capacity(n);
+            for _ in 0..n {
+                let split = if r.bool()? {
+                    Some(decode_split(r)?)
+                } else {
+                    None
+                };
+                nodes.push(Node {
+                    split,
+                    left: r.u32()?,
+                    right: r.u32()?,
+                    leaf: r.u32()?,
+                    n_samples: r.u32()?,
+                    weight: r.f64()?,
+                    gain: r.f64()?,
+                });
+            }
+            let tree = Tree {
+                nodes,
+                leaf_values: r.f64s()?,
+                n_outputs,
+            };
+            check_tree(&tree)?;
+            Ok(TreeModel::Standard(tree))
+        }
+        1 => {
+            let n_outputs = r.u64()? as usize;
+            let d = r.len(10)?;
+            if d > 30 {
+                return Err(bad("oblivious depth"));
+            }
+            let splits = (0..d)
+                .map(|_| decode_split(r))
+                .collect::<Result<Vec<_>>>()?;
+            let leaf_values = r.f64s()?;
+            if leaf_values.len() != (1usize << d) * n_outputs {
+                return Err(bad("oblivious leaf values"));
+            }
+            Ok(TreeModel::Oblivious(ObliviousTree {
+                splits,
+                leaf_values,
+                n_outputs,
+                leaf_counts: r.u32s()?,
+                gains: r.f64s()?,
+            }))
+        }
+        _ => Err(bad("tree kind")),
+    }
+}
+
+fn check_features(trees: &[TreeModel], n_features: usize) -> Result<()> {
+    let ok = |s: &Split| (s.feature as usize) < n_features;
+    for t in trees {
+        let valid = match t {
+            TreeModel::Standard(t) => t.nodes.iter().filter_map(|n| n.split.as_ref()).all(ok),
+            TreeModel::Oblivious(t) => t.splits.iter().all(ok),
+        };
+        if !valid {
+            return Err(bad("split feature index"));
+        }
+    }
+    Ok(())
+}
+
+fn encode_trees(w: &mut Writer, trees: &[TreeModel]) {
+    w.len(trees.len());
+    trees.iter().for_each(|t| encode_tree(w, t));
+}
+
+fn decode_trees(r: &mut Reader<'_>, n_features: usize) -> Result<Vec<TreeModel>> {
+    let n = r.len(9)?;
+    let trees = (0..n).map(|_| decode_tree(r)).collect::<Result<Vec<_>>>()?;
+    check_features(&trees, n_features)?;
+    Ok(trees)
+}
+
+fn encode_loss(w: &mut Writer, l: &Loss) {
+    let (tag, p) = match *l {
+        Loss::SquaredError => (0, 0.0),
+        Loss::AbsoluteError => (1, 0.0),
+        Loss::Huber { delta } => (2, delta),
+        Loss::Quantile { alpha } => (3, alpha),
+        Loss::Poisson => (4, 0.0),
+        Loss::Gamma => (5, 0.0),
+        Loss::Tweedie { power } => (6, power),
+        Loss::BinaryLogLoss => (7, 0.0),
+        Loss::CrossEntropy => (8, 0.0),
+        Loss::MultiLogLoss { n_classes } => (9, n_classes as f64),
+    };
+    w.u8(tag);
+    w.f64(p);
+}
+
+fn decode_loss(r: &mut Reader<'_>) -> Result<Loss> {
+    let tag = r.u8()?;
+    let p = r.f64()?;
+    Ok(match tag {
+        0 => Loss::SquaredError,
+        1 => Loss::AbsoluteError,
+        2 => Loss::Huber { delta: p },
+        3 => Loss::Quantile { alpha: p },
+        4 => Loss::Poisson,
+        5 => Loss::Gamma,
+        6 => Loss::Tweedie { power: p },
+        7 => Loss::BinaryLogLoss,
+        8 => Loss::CrossEntropy,
+        9 => Loss::MultiLogLoss {
+            n_classes: p as usize,
+        },
+        _ => return Err(bad("loss")),
+    })
+}
+
+fn encode_dist(w: &mut Writer, d: &Distribution) {
+    let (tag, p) = match *d {
+        Distribution::Normal => (0, 0.0),
+        Distribution::LogNormal => (1, 0.0),
+        Distribution::Laplace => (2, 0.0),
+        Distribution::StudentT { df } => (3, df),
+        Distribution::Poisson => (4, 0.0),
+        Distribution::NegativeBinomial => (5, 0.0),
+        Distribution::Exponential => (6, 0.0),
+        Distribution::Gamma => (7, 0.0),
+        Distribution::Weibull => (8, 0.0),
+        Distribution::Beta => (9, 0.0),
+    };
+    w.u8(tag);
+    w.f64(p);
+}
+
+fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
+    let tag = r.u8()?;
+    let p = r.f64()?;
+    Ok(match tag {
+        0 => Distribution::Normal,
+        1 => Distribution::LogNormal,
+        2 => Distribution::Laplace,
+        3 => Distribution::StudentT { df: p },
+        4 => Distribution::Poisson,
+        5 => Distribution::NegativeBinomial,
+        6 => Distribution::Exponential,
+        7 => Distribution::Gamma,
+        8 => Distribution::Weibull,
+        9 => Distribution::Beta,
+        _ => return Err(bad("distribution")),
+    })
+}
+
+fn check_outputs(trees: &[TreeModel], k: usize) -> Result<()> {
+    if trees.iter().all(|t| t.n_outputs() == k) {
+        Ok(())
+    } else {
+        Err(bad("tree output count"))
+    }
+}
+
+// ----- models -----------------------------------------------------------------
+
+pub(super) fn encode_forest(w: &mut Writer, m: &RandomForest) {
+    match m.task {
+        ForestTask::Regression { n_targets } => {
+            w.u8(0);
+            w.len(n_targets);
+        }
+        ForestTask::Classification { n_classes } => {
+            w.u8(1);
+            w.len(n_classes);
+        }
+    }
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    w.f64s(&m.feature_importances);
+    w.opt_f64(m.oob_score);
+}
+
+pub(super) fn decode_forest(r: &mut Reader<'_>) -> Result<RandomForest> {
+    let tag = r.u8()?;
+    let k = r.u64()? as usize;
+    let task = match tag {
+        0 => ForestTask::Regression { n_targets: k },
+        1 => ForestTask::Classification { n_classes: k },
+        _ => return Err(bad("forest task")),
+    };
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    check_outputs(&trees, k)?;
+    Ok(RandomForest {
+        task,
+        specs,
+        trees,
+        feature_importances: r.f64s()?,
+        oob_score: r.opt_f64()?,
+    })
+}
+
+pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
+    encode_loss(w, &m.loss);
+    encode_specs(w, &m.specs);
+    w.f64s(&m.base_score);
+    encode_trees(w, &m.trees);
+    w.opt_usize(m.best_iteration);
+    w.f64s(&m.eval_history);
+    w.f64s(&m.feature_importances);
+}
+
+pub(super) fn decode_booster(r: &mut Reader<'_>) -> Result<Booster> {
+    let loss = decode_loss(r)?;
+    let specs = decode_specs(r)?;
+    let base_score = r.f64s()?;
+    if base_score.len() != loss.n_outputs() {
+        return Err(bad("base score"));
+    }
+    let trees = decode_trees(r, specs.len())?;
+    check_outputs(&trees, base_score.len())?;
+    Ok(Booster {
+        loss,
+        specs,
+        base_score,
+        trees,
+        best_iteration: r.opt_usize()?,
+        eval_history: r.f64s()?,
+        feature_importances: r.f64s()?,
+    })
+}
+
+pub(super) fn encode_isolation(w: &mut Writer, m: &IsolationForest) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    w.len(m.max_samples);
+    w.f64(m.offset);
+}
+
+pub(super) fn decode_isolation(r: &mut Reader<'_>) -> Result<IsolationForest> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    check_outputs(&trees, 1)?;
+    Ok(IsolationForest {
+        specs,
+        trees,
+        max_samples: r.u64()? as usize,
+        offset: r.f64()?,
+    })
+}
+
+pub(super) fn encode_embedding(w: &mut Writer, m: &RandomTreesEmbedding) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+}
+
+pub(super) fn decode_embedding(r: &mut Reader<'_>) -> Result<RandomTreesEmbedding> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    Ok(RandomTreesEmbedding::from_trees(specs, trees))
+}
+
+pub(super) fn encode_density(w: &mut Writer, m: &DensityModel) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    w.len(m.bounds.len());
+    m.bounds.iter().for_each(|b| w.f64s(b));
+}
+
+pub(super) fn decode_density(r: &mut Reader<'_>) -> Result<DensityModel> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    check_outputs(&trees, 1)?;
+    let n = r.len(8)?;
+    let bounds = (0..n).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+    if bounds.len() != trees.len() || bounds.iter().any(|b| b.len() != 2 * specs.len()) {
+        return Err(bad("density bounds"));
+    }
+    Ok(DensityModel {
+        specs,
+        trees,
+        bounds,
+    })
+}
+
+pub(super) fn encode_probreg(w: &mut Writer, m: &ProbabilisticRegressor) {
+    encode_dist(w, &m.distribution);
+    encode_specs(w, &m.specs);
+    w.f64s(&m.base_params);
+    encode_trees(w, &m.trees);
+    w.opt_usize(m.best_iteration);
+    w.f64s(&m.eval_history);
+    w.f64s(&m.feature_importances);
+}
+
+pub(super) fn decode_probreg(r: &mut Reader<'_>) -> Result<ProbabilisticRegressor> {
+    let distribution = decode_dist(r)?;
+    let specs = decode_specs(r)?;
+    let base_params = r.f64s()?;
+    if base_params.len() != distribution.n_params() {
+        return Err(bad("base parameters"));
+    }
+    let trees = decode_trees(r, specs.len())?;
+    check_outputs(&trees, base_params.len())?;
+    Ok(ProbabilisticRegressor {
+        distribution,
+        specs,
+        base_params,
+        trees,
+        best_iteration: r.opt_usize()?,
+        eval_history: r.f64s()?,
+        feature_importances: r.f64s()?,
+    })
+}

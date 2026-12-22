@@ -1,0 +1,14 @@
+/target
+/.venv
+__pycache__/
+*.pyc
+*.so
+*.pyd
+.pytest_cache/
+.ruff_cache/
+python/bamboo/_core*.so
+docs/_build/
+js/node_modules/
+js/dist/
+.DS_Store
+*.egg-info/

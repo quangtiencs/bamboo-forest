@@ -1,0 +1,19 @@
+[package]
+name = "bamboo-python"
+description = "Python bindings of Bamboo (extension module bamboo._core)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+bamboo-core = { path = "../bamboo-core" }
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"] }
+numpy = "0.30"
+
+[lints]
+workspace = true

@@ -1,0 +1,353 @@
+//! Bamboo Probabilistic Regression: natural gradient boosting (Duan et al. 2020,
+//! NGBoost) of a parametric conditional distribution `y | x ~ D(θ(x))`.
+//!
+//! Each iteration fits one multi-output tree (shared structure, one leaf value per
+//! parameter) to the natural gradients, then scales the step with a line search
+//! on the training NLL.
+
+use crate::binning::{Binner, BinningConfig};
+use crate::data::{Dataset, FeatureSpec};
+use crate::distribution::Distribution;
+use crate::error::{Result, ensure_data, ensure_param};
+use crate::metrics::EarlyStopping;
+use crate::parallel;
+use crate::rng::Rng;
+use crate::tree::learner::GrowContext;
+use crate::tree::{Gradients, TreeConfig, TreeModel, grow_tree};
+
+/// Probabilistic regression hyper-parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProbRegConfig {
+    pub distribution: Distribution,
+    pub n_iter: usize,
+    pub learning_rate: f64,
+    pub tree: TreeConfig,
+    /// Use natural gradients (`false` = ordinary gradients).
+    pub natural_gradient: bool,
+    pub subsample: f64,
+    pub binning: BinningConfig,
+    pub early_stopping_rounds: Option<usize>,
+    pub seed: u64,
+    pub n_jobs: i32,
+}
+
+impl ProbRegConfig {
+    /// NGBoost-like defaults (shallow trees, 500 iterations, lr 0.01 → we use 0.05
+    /// with a line search).
+    pub fn default_for(distribution: Distribution) -> Self {
+        Self {
+            distribution,
+            n_iter: 500,
+            learning_rate: 0.05,
+            tree: TreeConfig {
+                max_depth: Some(3),
+                min_samples_leaf: 1,
+                ..TreeConfig::default()
+            },
+            natural_gradient: true,
+            subsample: 1.0,
+            binning: BinningConfig::default(),
+            early_stopping_rounds: None,
+            seed: 0,
+            n_jobs: -1,
+        }
+    }
+}
+
+/// A fitted probabilistic regressor.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProbabilisticRegressor {
+    pub distribution: Distribution,
+    pub specs: Vec<FeatureSpec>,
+    pub base_params: Vec<f64>,
+    /// Trees already scaled by learning rate and line-search factor.
+    pub trees: Vec<TreeModel>,
+    pub best_iteration: Option<usize>,
+    /// Mean eval NLL per iteration (when an eval set was given).
+    pub eval_history: Vec<f64>,
+    pub feature_importances: Vec<f64>,
+}
+
+fn mean_nll(d: &Distribution, y: &[f64], theta: &[f64], w: Option<&[f64]>) -> f64 {
+    let p = d.n_params();
+    let mut s = 0.0;
+    let mut sw = 0.0;
+    for i in 0..y.len() {
+        let wi = w.map_or(1.0, |w| w[i]);
+        s += wi * d.nll(y[i], &theta[i * p..(i + 1) * p]);
+        sw += wi;
+    }
+    s / sw.max(f64::MIN_POSITIVE)
+}
+
+impl ProbabilisticRegressor {
+    /// Fit. `eval` is an optional `(data, y)` pair for early stopping.
+    pub fn fit(
+        ds: &Dataset<'_>,
+        y: &[f64],
+        sample_weight: Option<&[f64]>,
+        eval: Option<(&Dataset<'_>, &[f64])>,
+        cfg: &ProbRegConfig,
+    ) -> Result<Self> {
+        cfg.tree.validate()?;
+        ensure_param!(
+            cfg.n_iter >= 1 && cfg.learning_rate > 0.0,
+            "n_iter >= 1 and learning_rate > 0 required"
+        );
+        ensure_param!(
+            cfg.subsample > 0.0 && cfg.subsample <= 1.0,
+            "subsample must be in (0, 1]"
+        );
+        let n = ds.n_rows();
+        ensure_data!(
+            n > 0 && y.len() == n,
+            "target length must match the number of rows"
+        );
+        let d = cfg.distribution;
+        d.validate(y)?;
+        let p = d.n_params();
+        let threads = parallel::resolve_threads(cfg.n_jobs);
+        let binning = BinningConfig {
+            seed: cfg.seed,
+            ..cfg.binning.clone()
+        };
+        let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
+        let bins = binner.transform(ds, cfg.n_jobs)?;
+        let ctx = GrowContext {
+            bins: &bins,
+            feature_bins: &binner.features,
+            threads,
+        };
+
+        let base_params = d.init(y);
+        let mut theta: Vec<f64> = (0..n).flat_map(|_| base_params.iter().copied()).collect();
+        let mut eval_state = match eval {
+            Some((ed, ey)) => {
+                ed.check_schema(&ds.specs())?;
+                ensure_data!(ey.len() == ed.n_rows(), "eval target length mismatch");
+                d.validate(ey)?;
+                let eb = binner.transform(ed, cfg.n_jobs)?;
+                let et: Vec<f64> = (0..ed.n_rows())
+                    .flat_map(|_| base_params.iter().copied())
+                    .collect();
+                Some((eb, et, ey))
+            }
+            None => None,
+        };
+        let mut stopper = cfg
+            .early_stopping_rounds
+            .map(|r| EarlyStopping::new(r, 0.0, false));
+        let mut grad = vec![0.0; n * p];
+        let hess: Vec<f64> = (0..n * p)
+            .map(|i| sample_weight.map_or(1.0, |w| w[i / p]))
+            .collect();
+        let mut rng = Rng::new(cfg.seed);
+        let mut trees = Vec::new();
+        let mut history = Vec::new();
+        let mut best_iteration = None;
+        let mut step = vec![0.0; n * p];
+
+        for it in 0..cfg.n_iter {
+            for i in 0..n {
+                let t = &theta[i * p..(i + 1) * p];
+                let gi = &mut grad[i * p..(i + 1) * p];
+                if cfg.natural_gradient {
+                    d.natural_grad(y[i], t, gi);
+                } else {
+                    d.grad(y[i], t, gi);
+                }
+                let wi = sample_weight.map_or(1.0, |w| w[i]);
+                gi.iter_mut().for_each(|v| *v *= wi);
+            }
+            let rows: Vec<u32> = if cfg.subsample < 1.0 {
+                (0..n as u32)
+                    .filter(|_| rng.next_f64() < cfg.subsample)
+                    .collect()
+            } else {
+                (0..n as u32).collect()
+            };
+            if rows.len() < 2 {
+                continue;
+            }
+            // Least-squares fit to the (natural) gradient: g = grad, h = w gives
+            // leaf value = -mean(grad), i.e. a descent direction.
+            let g = Gradients {
+                k: p,
+                grad: &grad,
+                hess: &hess,
+            };
+            let mut tree_rng = rng.fork(it as u64);
+            let mut tree = grow_tree(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
+            for i in 0..n {
+                let v = tree.leaf_value(tree.leaf_index_binned(&bins, i));
+                step[i * p..(i + 1) * p].copy_from_slice(v);
+            }
+            // Line search: halve the scale until the training NLL decreases.
+            let base = mean_nll(&d, y, &theta, sample_weight);
+            let mut scale = 1.0;
+            let mut cand = theta.clone();
+            loop {
+                for i in 0..n * p {
+                    cand[i] = theta[i] + scale * step[i];
+                }
+                let l = mean_nll(&d, y, &cand, sample_weight);
+                if l.is_finite() && l <= base || scale < 1.0 / 1024.0 {
+                    break;
+                }
+                scale *= 0.5;
+            }
+            let factor = scale * cfg.learning_rate;
+            tree.scale(factor);
+            for i in 0..n * p {
+                theta[i] += factor * step[i];
+            }
+            if let Some((eb, et, ey)) = eval_state.as_mut() {
+                for i in 0..ey.len() {
+                    let v = tree.leaf_value(tree.leaf_index_binned(eb, i));
+                    for j in 0..p {
+                        et[i * p + j] += v[j];
+                    }
+                }
+                let score = mean_nll(&d, ey, et, None);
+                history.push(score);
+                trees.push(tree);
+                if let Some(s) = stopper.as_mut() {
+                    let stop = s.update(it, score);
+                    best_iteration = Some(s.best_iteration);
+                    if stop {
+                        break;
+                    }
+                }
+            } else {
+                trees.push(tree);
+            }
+        }
+        if let Some(b) = best_iteration {
+            trees.truncate((b + 1).min(trees.len()));
+        }
+        let feature_importances = super::gain_importances(&trees, ds.n_features());
+        Ok(Self {
+            distribution: d,
+            specs: ds.specs(),
+            base_params,
+            trees,
+            best_iteration,
+            eval_history: history,
+            feature_importances,
+        })
+    }
+
+    /// Unconstrained parameters `θ(x)`, row-major `n x n_params`.
+    pub fn predict_raw(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        Ok(super::sum_trees(
+            &self.trees,
+            ds,
+            self.distribution.n_params(),
+            &self.base_params,
+            n_jobs,
+        ))
+    }
+
+    /// Natural parameters, row-major `n x n_params` (see `Distribution::param_names`).
+    pub fn predict_params(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .flat_map(|t| self.distribution.natural_params(t))
+            .collect())
+    }
+
+    /// Conditional means.
+    pub fn predict_mean(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw.chunks(p).map(|t| self.distribution.mean(t)).collect())
+    }
+
+    /// Conditional variances.
+    pub fn predict_variance(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .map(|t| self.distribution.variance(t))
+            .collect())
+    }
+
+    /// Per-row negative log-likelihood of `y`.
+    pub fn nll(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        ensure_data!(y.len() == ds.n_rows(), "target length mismatch");
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .zip(y)
+            .map(|(t, &yi)| self.distribution.nll(yi, t))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heteroscedastic_normal() {
+        // y ~ N(2x, (0.1 + x)^2): the model must learn both mean and scale.
+        let mut rng = Rng::new(0);
+        let n = 3000;
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let a = rng.next_f64();
+            x.push(a);
+            y.push(2.0 * a + (0.1 + a) * rng.normal());
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Normal);
+        cfg.n_iter = 300;
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, &cfg).unwrap();
+        let probe = [0.1, 0.9];
+        let dp = Dataset::from_row_major_f64(&probe, 2, 1).unwrap();
+        let params = m.predict_params(&dp, 1).unwrap();
+        assert!((params[0] - 0.2).abs() < 0.15, "loc {}", params[0]);
+        assert!((params[2] - 1.8).abs() < 0.25, "loc {}", params[2]);
+        assert!(params[1] < params[3], "scale must grow with x: {params:?}");
+        assert!((params[3] - 1.0).abs() < 0.3, "scale {}", params[3]);
+    }
+
+    #[test]
+    fn poisson_counts() {
+        let mut rng = Rng::new(1);
+        let n = 2000;
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let a = rng.next_f64();
+            let lam: f64 = if a > 0.5 { 6.0 } else { 1.0 };
+            // Knuth sampler.
+            let (l, mut k, mut p) = ((-lam).exp(), 0.0, 1.0);
+            loop {
+                p *= rng.next_f64();
+                if p <= l {
+                    break;
+                }
+                k += 1.0;
+            }
+            x.push(a);
+            y.push(k);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Poisson);
+        cfg.n_iter = 200;
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, &cfg).unwrap();
+        let dp = Dataset::from_row_major_f64(&[0.2, 0.8], 2, 1).unwrap();
+        let mean = m.predict_mean(&dp, 1).unwrap();
+        assert!(
+            (mean[0] - 1.0).abs() < 0.3 && (mean[1] - 6.0).abs() < 0.6,
+            "{mean:?}"
+        );
+    }
+}
