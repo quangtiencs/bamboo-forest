@@ -49,6 +49,7 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
 crates/bamboo-python/      PyO3 extension module `bamboo._core` (deps: pyo3, numpy)
 crates/bamboo-wasm/        Raw C-ABI WebAssembly exports (no wasm-bindgen)
 python/                    Python package `bamboo` (pyproject.toml, maturin), tests
+LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
 js/                        TypeScript package `@bamboo-ml/bamboo` wrapping the wasm module (Node + browser)
 docs/                      Sphinx documentation (user guide, algorithms, design, API)
 scripts/                   Repo tooling (e.g. Python->JS interop check)

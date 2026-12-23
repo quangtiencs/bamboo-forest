@@ -63,3 +63,7 @@ make check   # format, lint, type check, test (Rust, Python, JS, interop), docs
 ```
 
 Read [AGENTS.md](AGENTS.md) before contributing. Documentation sources are in `docs/` (`make docs`).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

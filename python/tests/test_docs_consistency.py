@@ -1,6 +1,7 @@
 """Keep Python estimators, docs and the Rust core in sync."""
 
 import inspect
+from pathlib import Path
 
 import pytest
 
@@ -54,3 +55,13 @@ def test_all_estimators_exported():
         "RandomForestRegressor",
         "RandomTreesEmbedding",
     }
+
+
+def test_packaged_license_copies_match_the_repository_license() -> None:
+    # The wheel / sdist (python/) and the npm package (js/) ship their own copy.
+    root = Path(__file__).resolve().parents[2]
+    license_text = (root / "LICENSE").read_text()
+    assert "Apache License" in license_text
+    assert "Version 2.0, January 2004" in license_text
+    for copy in ("python/LICENSE", "js/LICENSE"):
+        assert (root / copy).read_text() == license_text, copy
