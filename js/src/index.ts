@@ -55,8 +55,26 @@ export interface FitOptions {
   sampleWeight?: ArrayLike<number>;
   /** Right-censoring flags (`probreg` only): the outcome only exceeds `y`. */
   censored?: ArrayLike<boolean | number>;
+  /**
+   * Interval-censoring upper bounds (`probreg` only, not with `censored`): where
+   * `yUpper[i] > y[i]` the outcome lies in `(y[i], yUpper[i]]`; `Infinity` is
+   * right censoring, `y[i] = -Infinity` (or 0 for durations) left censoring.
+   */
+  yUpper?: ArrayLike<number>;
   params?: Params;
   categorical?: Categorical;
+}
+
+/** Censoring upper bounds for the core (`Infinity` = right-censored). */
+function upperBounds(options: FitOptions, arena: Arena): [number, number] {
+  const { y, censored, yUpper } = options;
+  if (censored && yUpper) throw new BambooError("pass either censored or yUpper, not both");
+  if (yUpper) return arena.f64(yUpper);
+  if (!censored) return [0, 0];
+  if (!y) throw new BambooError("censored needs y");
+  return arena.f64(
+    Array.from(censored, (c, i) => (c ? Number.POSITIVE_INFINITY : (y[i] ?? Number.NaN))),
+  );
 }
 
 /** A row-major prediction result. */
@@ -254,9 +272,7 @@ export class Bamboo {
       const [xp] = arena.f64(d.data);
       const [yp, yl] = options.y ? arena.f64(options.y) : [0, 0];
       const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
-      const [cp, cl] = options.censored
-        ? arena.f64(Array.from(options.censored, (c) => (c ? 1 : 0)))
-        : [0, 0];
+      const [cp, cl] = upperBounds(options, arena);
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
       const handle = this.wasm.bb_fit(
         kp,

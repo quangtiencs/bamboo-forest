@@ -55,3 +55,68 @@ def test_censoring_validation():
     counts = np.round(y)
     with pytest.raises(ValueError, match="continuous distribution"):
         bamboo.ProbabilisticRegressor("poisson", n_estimators=5).fit(x, counts, censored=cens)
+
+
+def _visits(times: np.ndarray, step: float, last: float) -> tuple[np.ndarray, np.ndarray]:
+    """Event times seen only at visits every ``step`` up to ``last``: intervals
+    ``(k step, (k + 1) step]``, left-censored before the first visit (``y = 0``),
+    right-censored after the last one."""
+    k = np.floor(times / step)
+    lo = k * step
+    hi = np.where(lo >= last, np.inf, lo + step)
+    return np.minimum(lo, last), hi
+
+
+def test_interval_and_left_censoring_from_periodic_visits():
+    x, _, _, times = _survival(6000, seed=1)
+    lo, hi = _visits(times, step=3.0, last=9.0)
+    assert (lo == 0).mean() > 0.1
+    assert (hi == np.inf).mean() > 0.02
+    grid = np.column_stack([np.linspace(0.05, 0.95, 5), np.full(5, 0.5)])
+    true_median = np.exp(1.0 + 1.5 * grid[:, 0]) * np.log(2) ** (1 / 1.5)
+    model = bamboo.ProbabilisticRegressor("weibull", n_estimators=200)
+    fitted = model.fit(x, lo, y_upper=hi).predict_quantiles(grid, 0.5).ravel()
+    err = np.mean(np.abs(fitted / true_median - 1))
+    # Imputing midpoints (the last visit for right-censored rows) is biased.
+    mid = np.where(np.isinf(hi), lo, 0.5 * (lo + hi))
+    naive = model.fit(x, mid).predict_quantiles(grid, 0.5).ravel()
+    assert err < 0.1, (fitted, true_median)
+    assert err < 0.6 * np.mean(np.abs(naive / true_median - 1))
+
+
+def test_y_upper_generalises_censored_flags_and_left_censoring():
+    x, y, cens, _ = _survival(1500)
+    flags = bamboo.ProbabilisticRegressor("weibull", n_estimators=30).fit(x, y, censored=cens)
+    upper = np.where(cens, np.inf, y)
+    bounds = bamboo.ProbabilisticRegressor("weibull", n_estimators=30).fit(x, y, y_upper=upper)
+    np.testing.assert_array_equal(flags.predict(x), bounds.predict(x))
+    # Left censoring on the real line: y = -inf, upper = a detection limit.
+    rng = np.random.default_rng(0)
+    z = rng.normal(2.0, 1.0, size=4000)
+    limit = 1.5
+    lo = np.where(z < limit, -np.inf, z)
+    up = np.where(z < limit, limit, z)
+    xs = np.zeros((len(z), 1))
+    m = bamboo.ProbabilisticRegressor("normal", n_estimators=1).fit(xs, lo, y_upper=up)
+    params = m.predict_params(xs[:1])
+    assert abs(params["loc"][0] - 2.0) < 0.06
+    assert abs(params["scale"][0] - 1.0) < 0.06
+    # Early stopping with bounds on the validation data.
+    es = bamboo.ProbabilisticRegressor("weibull", early_stopping_rounds=5)
+    es.fit(x[:1000], y[:1000], eval_set=(x[1000:], y[1000:], None, upper[1000:]))
+    assert es.best_iteration_ is not None
+
+
+def test_interval_censoring_validation():
+    x, y, cens, _ = _survival(200)
+    model = bamboo.ProbabilisticRegressor("weibull", n_estimators=5)
+    with pytest.raises(ValueError, match="not both"):
+        model.fit(x, y, censored=cens, y_upper=y + 1)
+    with pytest.raises(ValueError, match=">= y"):
+        model.fit(x, y, y_upper=y - 1)
+    with pytest.raises(ValueError, match="shape"):
+        model.fit(x, y, y_upper=y[:5])
+    with pytest.raises(ValueError, match="outside the support"):
+        model.fit(x, y - 1e3, y_upper=y - 1e3 + 1)
+    with pytest.raises(ValueError, match="2 to 4"):
+        model.fit(x, y, eval_set=(x, y, None, y, None))

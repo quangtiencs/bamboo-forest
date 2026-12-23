@@ -15,8 +15,8 @@ class CoreModel:
         eval_columns: list[tuple[str, str, np.ndarray, int]] | None = None,
         eval_y: np.ndarray | None = None,
         eval_sample_weight: np.ndarray | None = None,
-        censored: np.ndarray | None = None,
-        eval_censored: np.ndarray | None = None,
+        y_upper: np.ndarray | None = None,
+        eval_y_upper: np.ndarray | None = None,
     ) -> CoreModel: ...
     def predict(
         self,

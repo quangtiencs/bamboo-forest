@@ -22,7 +22,8 @@ Implemented
 * Exact SHAP values and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``); monotone and
   interaction constraints for every growth policy; quantile regression forests;
-  right-censored targets (survival) in probabilistic regression; density forests
+  right-, left- and interval-censored targets (survival) in probabilistic
+  regression; density forests
   with a random splitter and a background tail; cross-validated pruning of
   density trees.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
@@ -51,7 +52,7 @@ Trees / boosting
    boosting, so the default stays 0.08); interventional SHAP; faster oblivious levels
    (histogram pooling); multi-output regression boosting.
 Probabilistic regression
-   Zero-inflated NB, hurdle models, Tweedie, left / interval censoring, mixtures,
+   Zero-inflated NB, hurdle models, Tweedie, mixtures,
    separate trees per parameter.
 Isolation forest
    SCiForest, generalized isolation forest.

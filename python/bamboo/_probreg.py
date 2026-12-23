@@ -117,6 +117,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         eval_set: Any = None,
         *,
         censored: Any = None,
+        y_upper: Any = None,
     ) -> ProbabilisticRegressor:
         """Fit the model.
 
@@ -129,13 +130,22 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         sample_weight : array-like of shape (n_samples,), optional
             Sample weights.
         eval_set : tuple, optional
-            ``(X_val, y_val)`` or ``(X_val, y_val, censored_val)`` for early
-            stopping on the validation NLL.
+            ``(X_val, y_val)``, ``(X_val, y_val, censored_val)`` or
+            ``(X_val, y_val, censored_val, y_upper_val)`` (``censored_val`` may be
+            ``None``) for early stopping on the validation NLL.
         censored : array-like of bool, shape (n_samples,), optional
             Right-censoring indicator: ``True`` when the outcome is only known to
             exceed ``y`` (a patient still alive, a policy still open, a parcel not
             yet delivered at the end of observation). Censored rows contribute
             ``-log P(Y > y)`` to the likelihood. Continuous distributions only.
+        y_upper : array-like of float, shape (n_samples,), optional
+            Upper bounds for interval censoring: where ``y_upper > y`` the outcome
+            is only known to lie in ``(y, y_upper]`` and the row contributes
+            ``-log P(y < Y <= y_upper)``; rows with ``y_upper == y`` are exact.
+            ``y_upper = inf`` is right censoring; ``y = -inf`` (or the lower
+            bound of the support, such as 0 for durations) is left censoring (an
+            event that happened before the first visit). Cannot be combined with
+            ``censored``. Continuous distributions only.
 
         Returns
         -------
@@ -144,7 +154,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         columns, y = self._prepare_fit(X, y)
         y = np.asarray(y, dtype=np.float64)
         sample_weight = check_sample_weight(sample_weight, len(y))
-        cens = _censoring(censored, len(y))
+        cens = _upper_bounds(y, censored, y_upper)
         eval_cens = None
         eval_data = None
         fraction = self.validation_fraction
@@ -167,8 +177,10 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         elif eval_set is not None:
             Xv, yv = eval_set[0], eval_set[1]
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), None)
-            if len(eval_set) > 2:
-                eval_cens = _censoring(eval_set[2], len(eval_data[1]))
+            if len(eval_set) > 4:
+                raise ValueError("eval_set must have 2 to 4 elements")
+            extra_set = (*eval_set[2:], None, None)
+            eval_cens = _upper_bounds(eval_data[1], extra_set[0], extra_set[1])
         # Early stopping applies whenever validation data exists.
         extra = None if eval_data is not None else {"early_stopping_rounds": None}
         self._fit_core(columns, y, sample_weight, extra, eval_data, cens, eval_cens)
@@ -309,8 +321,21 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         return float(np.mean(self.log_likelihood(X, y)))
 
 
-def _censoring(censored: Any, n: int) -> np.ndarray | None:
-    """Validate a right-censoring indicator; ``None`` when nothing is censored."""
+def _upper_bounds(y: np.ndarray, censored: Any, y_upper: Any) -> np.ndarray | None:
+    """Censoring upper bounds for the core, ``None`` when nothing is censored.
+
+    ``inf`` marks a right-censored row, ``upper == y`` an exact one.
+    """
+    n = len(y)
+    if censored is not None and y_upper is not None:
+        raise ValueError("pass either censored or y_upper, not both")
+    if y_upper is not None:
+        u = np.ascontiguousarray(y_upper, dtype=np.float64)
+        if u.shape != (n,):
+            raise ValueError(f"y_upper must have shape ({n},), got {u.shape}")
+        if np.any(np.isnan(u)) or np.any(u < y):
+            raise ValueError("y_upper must be >= y (and not NaN)")
+        return u if np.any(u != y) else None
     if censored is None:
         return None
     c = np.asarray(censored)
@@ -318,4 +343,4 @@ def _censoring(censored: Any, n: int) -> np.ndarray | None:
         raise ValueError(f"censored must have shape ({n},), got {c.shape}")
     if c.dtype.kind not in "biu" or not np.isin(c, (0, 1)).all():
         raise ValueError("censored must be boolean (True = right-censored)")
-    return c.astype(np.float64) if c.any() else None
+    return np.where(c.astype(bool), np.inf, y) if c.any() else None

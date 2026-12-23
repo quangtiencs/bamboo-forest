@@ -76,13 +76,39 @@ fn chunk_threads(n: usize, threads: usize) -> usize {
     if n >= 4 * CHUNK { threads } else { 1 }
 }
 
-/// Constant parameters maximising the censored likelihood, from the uncensored
-/// moment estimate `t0` (biased towards short durations): natural-gradient steps
-/// with step halving, so the NLL never increases.
+/// Upper bound of row `i` when its target is censored (`y[i] < upper[i]`):
+/// the outcome is only known to lie in `(y[i], upper[i]]`.
+#[inline]
+fn censored_upper(upper: Option<&[f64]>, y: &[f64], i: usize) -> Option<f64> {
+    upper.and_then(|u| (u[i] != y[i]).then_some(u[i]))
+}
+
+/// Check targets and optional censoring bounds (see [`ProbabilisticRegressor::fit`]).
+fn validate_targets(d: &Distribution, y: &[f64], upper: Option<&[f64]>) -> Result<()> {
+    let Some(u) = upper else {
+        return d.validate(y);
+    };
+    ensure_data!(u.len() == y.len(), "censoring bound length mismatch");
+    let exact: Vec<f64> = (0..y.len())
+        .filter(|&i| u[i] == y[i])
+        .map(|i| y[i])
+        .collect();
+    d.validate(&exact)?;
+    for i in 0..y.len() {
+        if let Some(hi) = censored_upper(upper, y, i) {
+            d.validate_interval(y[i], hi)?;
+        }
+    }
+    Ok(())
+}
+
+/// Constant parameters maximising the censored likelihood, from a moment
+/// estimate `t0` on representative points (biased for censored rows):
+/// natural-gradient steps with step halving, so the NLL never increases.
 fn censored_init(
     d: &Distribution,
     y: &[f64],
-    censored: &[bool],
+    upper: &[f64],
     w: Option<&[f64]>,
     t0: Vec<f64>,
     threads: usize,
@@ -91,7 +117,7 @@ fn censored_init(
     let mut t = t0;
     let nll = |t: &[f64]| {
         let theta: Vec<f64> = (0..n).flat_map(|_| t.iter().copied()).collect();
-        mean_nll(d, y, Some(censored), &theta, None, w, threads)
+        mean_nll(d, y, Some(upper), &theta, None, w, threads)
     };
     let mut current = nll(&t);
     for _ in 0..100 {
@@ -99,10 +125,9 @@ fn censored_init(
         let mut gi = vec![0.0; p];
         let mut sw = 0.0;
         for i in 0..n {
-            if censored[i] {
-                d.natural_grad_censored(y[i], &t, &mut gi);
-            } else {
-                d.natural_grad(y[i], &t, &mut gi);
+            match censored_upper(Some(upper), y, i) {
+                Some(hi) => d.natural_grad_interval(y[i], hi, &t, &mut gi),
+                None => d.natural_grad(y[i], &t, &mut gi),
             }
             let wi = w.map_or(1.0, |w| w[i]);
             step.iter_mut().zip(&gi).for_each(|(s, g)| *s -= wi * g);
@@ -130,24 +155,24 @@ fn censored_init(
     t
 }
 
-/// Early-stopping data: `(dataset, y, censored)`.
-pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [bool]>);
+/// Early-stopping data: `(dataset, y, upper)` (censoring bounds as in
+/// [`ProbabilisticRegressor::fit`]).
+pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [f64]>);
 
 #[inline]
-fn nll_at(d: &Distribution, y: f64, censored: bool, t: &[f64]) -> f64 {
-    if censored {
-        d.nll_censored(y, t)
-    } else {
-        d.nll(y, t)
+fn nll_at(d: &Distribution, y: f64, upper: Option<f64>, t: &[f64]) -> f64 {
+    match upper {
+        Some(hi) => d.nll_interval(y, hi, t),
+        None => d.nll(y, t),
     }
 }
 
 /// Weighted mean NLL at `theta + scale * step` (`shift = Some((step, scale))`)
-/// or at `theta`; right-censored rows (`censored[i]`) contribute `-log S(y)`.
+/// or at `theta`; censored rows contribute `-log P(y < Y <= upper)`.
 fn mean_nll(
     d: &Distribution,
     y: &[f64],
-    censored: Option<&[bool]>,
+    upper: Option<&[f64]>,
     theta: &[f64],
     shift: Option<(&[f64], f64)>,
     w: Option<&[f64]>,
@@ -168,9 +193,9 @@ fn mean_nll(
                     for ((a, b), c) in t.iter_mut().zip(ti).zip(si) {
                         *a = b + scale * c;
                     }
-                    nll_at(d, y[i], censored.is_some_and(|c| c[i]), &t)
+                    nll_at(d, y[i], censored_upper(upper, y, i), &t)
                 }
-                None => nll_at(d, y[i], censored.is_some_and(|c| c[i]), ti),
+                None => nll_at(d, y[i], censored_upper(upper, y, i), ti),
             };
             s += wi * nll;
             sw += wi;
@@ -184,14 +209,17 @@ fn mean_nll(
 }
 
 impl ProbabilisticRegressor {
-    /// Fit. `censored[i]` marks a right-censored target (the outcome is only known
-    /// to exceed `y[i]`, e.g. a policy or patient still active). `eval` is an
-    /// optional `(data, y, censored)` triple for early stopping.
+    /// Fit. `upper` holds optional censoring bounds: where `upper[i] != y[i]`
+    /// the outcome is only known to lie in `(y[i], upper[i]]` (continuous
+    /// distributions only). `upper[i] = +inf` is right censoring (a policy or
+    /// patient still active), `y[i] = -inf` (or the support's lower bound) left
+    /// censoring, both finite an interval (an event between two visits).
+    /// `eval` is an optional `(data, y, upper)` triple for early stopping.
     pub fn fit(
         ds: &Dataset<'_>,
         y: &[f64],
         sample_weight: Option<&[f64]>,
-        censored: Option<&[bool]>,
+        upper: Option<&[f64]>,
         eval: Option<EvalData<'_, '_>>,
         cfg: &ProbRegConfig,
     ) -> Result<Self> {
@@ -210,18 +238,7 @@ impl ProbabilisticRegressor {
             "target length must match the number of rows"
         );
         let d = cfg.distribution;
-        d.validate(y)?;
-        let check_censored = |c: Option<&[bool]>, len: usize| -> Result<()> {
-            if let Some(c) = c {
-                ensure_data!(c.len() == len, "censoring indicator length mismatch");
-                ensure_param!(
-                    !d.is_discrete() || !c.iter().any(|&b| b),
-                    "censored targets need a continuous distribution"
-                );
-            }
-            Ok(())
-        };
-        check_censored(censored, n)?;
+        validate_targets(&d, y, upper)?;
         let p = d.n_params();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let binning = BinningConfig {
@@ -239,17 +256,26 @@ impl ProbabilisticRegressor {
             threads,
         };
 
-        let mut base_params = d.init(y);
-        if let Some(c) = censored.filter(|c| c.iter().any(|&b| b)) {
-            base_params = censored_init(&d, y, c, sample_weight, base_params, threads);
-        }
+        let any_censored = (0..n).any(|i| censored_upper(upper, y, i).is_some());
+        let base_params = match upper {
+            Some(u) if any_censored => {
+                let rep: Vec<f64> = (0..n)
+                    .map(|i| d.interval_representative(y[i], u[i]))
+                    .map(|v| if v.is_finite() { v } else { 0.0 })
+                    .collect();
+                let rep: Vec<f64> = (0..n)
+                    .map(|i| if u[i] == y[i] { y[i] } else { rep[i] })
+                    .collect();
+                censored_init(&d, y, u, sample_weight, d.init(&rep), threads)
+            }
+            _ => d.init(y),
+        };
         let mut theta: Vec<f64> = (0..n).flat_map(|_| base_params.iter().copied()).collect();
         let mut eval_state = match eval {
             Some((ed, ey, ec)) => {
                 ed.check_schema(&ds.specs())?;
                 ensure_data!(ey.len() == ed.n_rows(), "eval target length mismatch");
-                d.validate(ey)?;
-                check_censored(ec, ey.len())?;
+                validate_targets(&d, ey, ec)?;
                 let eb = binner.transform(ed, cfg.n_jobs)?;
                 let et: Vec<f64> = (0..ed.n_rows())
                     .flat_map(|_| base_params.iter().copied())
@@ -281,11 +307,11 @@ impl ProbabilisticRegressor {
                     for (j, gi) in gc.chunks_mut(p).enumerate() {
                         let i = ci * CHUNK + j;
                         let t = &theta[i * p..(i + 1) * p];
-                        match (censored.is_some_and(|c| c[i]), cfg.natural_gradient) {
-                            (false, true) => d.natural_grad(y[i], t, gi),
-                            (false, false) => d.grad(y[i], t, gi),
-                            (true, true) => d.natural_grad_censored(y[i], t, gi),
-                            (true, false) => d.grad_censored(y[i], t, gi),
+                        match (censored_upper(upper, y, i), cfg.natural_gradient) {
+                            (None, true) => d.natural_grad(y[i], t, gi),
+                            (None, false) => d.grad(y[i], t, gi),
+                            (Some(hi), true) => d.natural_grad_interval(y[i], hi, t, gi),
+                            (Some(hi), false) => d.grad_interval(y[i], hi, t, gi),
                         }
                         let wi = sample_weight.map_or(1.0, |w| w[i]);
                         gi.iter_mut().for_each(|v| *v *= wi);
@@ -342,11 +368,11 @@ impl ProbabilisticRegressor {
                 }
             }
             // Line search: halve the scale until the training NLL decreases.
-            let base = mean_nll(&d, y, censored, &theta, None, sample_weight, threads);
+            let base = mean_nll(&d, y, upper, &theta, None, sample_weight, threads);
             let mut scale = 1.0;
             loop {
                 let shift = Some((step.as_slice(), scale));
-                let l = mean_nll(&d, y, censored, &theta, shift, sample_weight, threads);
+                let l = mean_nll(&d, y, upper, &theta, shift, sample_weight, threads);
                 if l.is_finite() && l <= base || scale < 1.0 / 1024.0 {
                     break;
                 }
@@ -540,9 +566,9 @@ mod tests {
             let event = -2.0 * (1.0 - rng.next_f64()).ln();
             let end = -2.0 * (1.0 - rng.next_f64()).ln();
             y.push(event.min(end));
-            c.push(event > end);
+            c.push(if event > end { f64::INFINITY } else { event });
         }
-        let events = c.iter().filter(|&&b| !b).count() as f64;
+        let events = c.iter().filter(|&&u| u.is_finite()).count() as f64;
         let mle = y.iter().sum::<f64>() / events;
         let x: Vec<f64> = (0..n).map(|i| i as f64).collect();
         let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
@@ -555,6 +581,56 @@ mod tests {
             m.base_params
         );
         assert!((mle - 2.0).abs() < 0.15);
+    }
+
+    #[test]
+    fn interval_and_left_censoring_recover_the_distribution() {
+        // LogNormal(1, 0.5) event times seen only at visits every 1.0: the event
+        // lies in (k, k + 1], left-censored ((0, 1]) before the first visit, and
+        // right-censored after the last one (t > 6). The censored MLE recovers
+        // (mu, log sigma); midpoints (6 for the right-censored) bias mu down.
+        let mut rng = Rng::new(11);
+        let n = 6000;
+        let (mut lo, mut hi, mut mid) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..n {
+            let t = (1.0 + 0.5 * rng.normal()).exp();
+            let k = t.floor();
+            if k >= 6.0 {
+                lo.push(6.0);
+                hi.push(f64::INFINITY);
+                mid.push(6.0);
+            } else {
+                lo.push(k);
+                hi.push(k + 1.0);
+                mid.push(k + 0.5);
+            }
+        }
+        let x = vec![0.0; n];
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::LogNormal);
+        cfg.n_iter = 1;
+        let m = ProbabilisticRegressor::fit(&ds, &lo, None, Some(&hi), None, &cfg).unwrap();
+        let (mu, sigma) = (m.base_params[0], m.base_params[1].exp());
+        assert!((mu - 1.0).abs() < 0.03, "mu {mu}");
+        assert!((sigma - 0.5).abs() < 0.03, "sigma {sigma}");
+        let naive = ProbabilisticRegressor::fit(&ds, &mid, None, None, None, &cfg).unwrap();
+        assert!(
+            (naive.base_params[0] - 1.0).abs() > 2.0 * (mu - 1.0).abs(),
+            "{:?}",
+            naive.base_params
+        );
+        // Every interval must lie in the support and be non-empty.
+        let bad = [(2.0, 1.0), (-3.0, -1.0), (f64::NAN, 1.0)];
+        for (l, h) in bad {
+            let r =
+                ProbabilisticRegressor::fit(&ds, &vec![l; n], None, Some(&vec![h; n]), None, &cfg);
+            assert!(r.is_err(), "({l}, {h})");
+        }
+        let mut cp = ProbRegConfig::default_for(Distribution::Poisson);
+        cp.n_iter = 1;
+        let r =
+            ProbabilisticRegressor::fit(&ds, &vec![1.0; n], None, Some(&vec![2.0; n]), None, &cp);
+        assert!(r.is_err());
     }
 
     #[test]

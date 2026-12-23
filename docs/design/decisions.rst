@@ -110,3 +110,13 @@ ADR-16 — Exact ONNX graphs may include preprocessing and post-processing
    arbitrary code (hyperplane trees, density mixtures, distributions) stay
    ``Unsupported``. ``FrequencyEncoder`` is model kind 8, an additive format
    change like ADR-15.
+
+ADR-17 — Censoring is an upper bound per row
+   ADR-14 passed right-censoring flags to ``api::fit``. Left and interval
+   censoring need a second bound, so the core now takes ``y_upper``: the outcome
+   lies in ``(y, y_upper]`` where ``y_upper != y`` and is exact elsewhere. Right
+   censoring is ``y_upper = +inf``, left censoring ``y = -inf`` (or the support's
+   lower bound). One float array covers every case, keeps the same slot in the
+   Python binding and the wasm ABI, and leaves exact rows on the closed-form
+   gradients. The bindings keep ``censored`` flags as a shorthand and convert
+   them to bounds (``inf`` where censored); passing both is an error.

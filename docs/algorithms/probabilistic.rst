@@ -123,6 +123,51 @@ off by 6.7 % on average. Ignoring the censoring gave a 49 % error; dropping the
 censored rows gave 36 %. Early stopping uses the censored NLL as well
 (``eval_set=(X, y, censored)``, or the automatic validation split).
 
+Interval and left censoring
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``fit(X, y, y_upper=upper)`` generalises the flags. Where ``upper > y`` the
+outcome is only known to lie in :math:`(y, \text{upper}]` and the row contributes
+:math:`-\log P(y < Y \le \text{upper}) = -\log (F(\text{upper}) - F(y))`:
+
+* ``upper = inf`` is right censoring (``censored=True`` is a shorthand for it);
+* ``y = -inf``, or the lower bound of the support such as 0 for durations, is
+  left censoring: an event that happened before the first visit, or a
+  measurement below a detection limit;
+* both finite is interval censoring: an event between two visits, a claim
+  reported in a payment band, a delivery between two scans;
+* ``upper == y`` marks an exact observation.
+
+Bounds at the edges of the support count exactly (:math:`F = 0` or 1), and in the
+right tail the mass is the difference of survival functions, which keeps
+precision where :math:`1 - F` underflows. Gradients, the natural-gradient
+approximation and the censored starting point work as for right censoring; the
+moment estimate behind that starting point uses a representative point of each
+interval (its midpoint, or its finite end).
+
+With Weibull event times observed only at visits every 3 time units up to 9
+(35 % left-censored, 19 % right-censored, the rest in intervals), the predicted
+median was off by 5.6 % on average; imputing interval midpoints gave 12 %.
+
+.. testcode::
+
+   import numpy as np
+   import bamboo
+
+   rng = np.random.default_rng(0)
+   z = rng.normal(2.0, 1.0, size=2000)
+   limit = 1.5  # values below the detection limit are only known to be < 1.5
+   y = np.where(z < limit, -np.inf, z)
+   upper = np.where(z < limit, limit, z)
+   model = bamboo.ProbabilisticRegressor("normal", n_estimators=1)
+   model.fit(np.zeros((len(z), 1)), y, y_upper=upper)
+   loc = model.predict_params(np.zeros((1, 1)))["loc"][0]
+   print(round(loc, 1))
+
+.. testoutput::
+
+   2.0
+
 Predictive distributions
 ------------------------
 

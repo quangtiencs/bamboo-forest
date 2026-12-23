@@ -122,6 +122,11 @@ test("censored survival times and the target encoder", () => {
   assert.ok(Math.abs(mean(fit) - 2) < 0.3, `censored mean ${mean(fit)}`);
   assert.ok(mean(naive) < 1.3, `naive mean ${mean(naive)}`);
   assert.throws(() => bb.fit("forest", x, { y, censored }), BambooError);
+  const yUpper = y.map((v, i) => (censored[i] ? Number.POSITIVE_INFINITY : v));
+  const viaUpper = bb.fit("probreg", x, { y, yUpper, params });
+  assert.equal(mean(viaUpper), mean(fit));
+  assert.throws(() => bb.fit("probreg", x, { y, censored, yUpper, params }), BambooError);
+  viaUpper.free();
   fit.free();
   naive.free();
 

@@ -629,13 +629,15 @@ impl Distribution {
         self.precondition(y, t, &g, out);
     }
 
-    /// Natural gradient of a right-censored observation: the gradient of
-    /// `-log S(y)` preconditioned by the Fisher information of the uncensored
-    /// distribution (an approximation: the censored Fisher has no closed form).
-    pub fn natural_grad_censored(&self, y: f64, t: &[f64], out: &mut [f64]) {
+    /// Natural gradient of an interval-censored observation (`lo < Y <= hi`):
+    /// the gradient of [`Self::nll_interval`] preconditioned by the Fisher
+    /// information of the uncensored distribution (an approximation: the
+    /// censored Fisher has no closed form).
+    pub fn natural_grad_interval(&self, lo: f64, hi: f64, t: &[f64], out: &mut [f64]) {
         let mut g = [0.0; 2];
-        self.grad_censored(y, t, &mut g[..self.n_params()]);
-        self.precondition(y, t, &g, out);
+        self.grad_interval(lo, hi, t, &mut g[..self.n_params()]);
+        // The Fisher matrices of continuous distributions do not depend on `y`.
+        self.precondition(0.0, t, &g, out);
     }
 
     /// `out = F(θ)^{-1} g` (small ridge for stability).
@@ -844,24 +846,90 @@ impl Distribution {
         }
     }
 
-    /// Negative log-likelihood of a right-censored observation (`Y > y`).
-    pub fn nll_censored(&self, y: f64, t: &[f64]) -> f64 {
-        -self.log_sf(y, t)
+    /// Support of the distribution as `(lower, upper)` bounds (open or closed).
+    pub fn support(&self) -> (f64, f64) {
+        match self {
+            Self::LogNormal
+            | Self::Gamma
+            | Self::Weibull
+            | Self::Exponential
+            | Self::LogLogistic
+            | Self::InverseGaussian
+            | Self::Lomax
+            | Self::Poisson
+            | Self::NegativeBinomial
+            | Self::ZeroInflatedPoisson => (0.0, f64::INFINITY),
+            Self::Beta => (0.0, 1.0),
+            _ => (f64::NEG_INFINITY, f64::INFINITY),
+        }
     }
 
-    /// Gradient of [`Self::nll_censored`] w.r.t. `θ` (central differences).
-    pub fn grad_censored(&self, y: f64, t: &[f64], g: &mut [f64]) {
+    /// Check interval-censored observations `lo[i] < Y <= hi[i]` (continuous
+    /// distributions only): `lo < hi` and the interval overlaps the support.
+    /// `lo` may be `-inf` (or the support's lower bound) for left censoring and
+    /// `hi` may be `+inf` for right censoring.
+    pub fn validate_interval(&self, lo: f64, hi: f64) -> Result<()> {
+        ensure_data!(
+            !self.is_discrete(),
+            "censored targets need a continuous distribution"
+        );
+        let (a, b) = self.support();
+        ensure_data!(
+            lo < hi && hi > a && lo < b && lo != f64::INFINITY && hi != f64::NEG_INFINITY,
+            "censoring interval ({lo}, {hi}] is empty or outside the support of {self:?}"
+        );
+        Ok(())
+    }
+
+    /// Negative log-likelihood of an interval-censored observation,
+    /// `-log P(lo < Y <= hi)`: right censoring is `hi = +inf` (`-log S(lo)`),
+    /// left censoring `lo = -inf` or the support's lower bound (`-log F(hi)`).
+    pub fn nll_interval(&self, lo: f64, hi: f64, t: &[f64]) -> f64 {
+        if hi == f64::INFINITY {
+            return -self.log_sf(lo, t);
+        }
+        // Bounds at or beyond the support's edges (e.g. `-inf`) are exact 0 / 1.
+        let (a, b) = self.support();
+        let f_lo = if lo <= a { 0.0 } else { self.cdf(lo, t) };
+        let f_hi = if hi >= b { 1.0 } else { self.cdf(hi, t) };
+        // In the right tail, differences of survival functions keep precision.
+        let mass = if f_lo > 0.5 && hi < b {
+            self.log_sf(lo, t).exp() - self.log_sf(hi, t).exp()
+        } else {
+            f_hi - f_lo
+        };
+        -mass.max(f64::MIN_POSITIVE).ln()
+    }
+
+    /// Gradient of [`Self::nll_interval`] w.r.t. `θ` (central differences).
+    pub fn grad_interval(&self, lo: f64, hi: f64, t: &[f64], g: &mut [f64]) {
         let mut tt = [0.0; 2];
         let p = self.n_params();
         tt[..p].copy_from_slice(&t[..p]);
         for j in 0..p {
             let h = 1e-5 * t[j].abs().max(1.0);
             tt[j] = t[j] + h;
-            let up = self.nll_censored(y, &tt[..p]);
+            let up = self.nll_interval(lo, hi, &tt[..p]);
             tt[j] = t[j] - h;
-            let down = self.nll_censored(y, &tt[..p]);
+            let down = self.nll_interval(lo, hi, &tt[..p]);
             tt[j] = t[j];
             g[j] = (up - down) / (2.0 * h);
+        }
+    }
+
+    /// A point inside the interval `(lo, hi]` and the support, standing in for
+    /// a censored outcome in moment-based initialisation.
+    pub fn interval_representative(&self, lo: f64, hi: f64) -> f64 {
+        let (a, b) = self.support();
+        let lo_in = lo > a && lo.is_finite();
+        match (lo_in, hi.is_finite() && hi < b) {
+            (true, true) => 0.5 * (lo + hi),
+            (true, false) => lo,
+            (false, true) if a.is_finite() => 0.5 * (a + hi),
+            (false, true) => hi,
+            (false, false) if a.is_finite() && b.is_finite() => 0.5 * (a + b),
+            (false, false) if a.is_finite() => a + 1.0,
+            (false, false) => 0.0,
         }
     }
 
@@ -1141,20 +1209,21 @@ mod tests {
                 // The censored gradient is that of -log S.
                 let mut g = [0.0; 2];
                 let y = d.quantile(0.7, t);
-                d.grad_censored(y, t, &mut g[..t.len()]);
+                d.grad_interval(y, f64::INFINITY, t, &mut g[..t.len()]);
                 for j in 0..t.len() {
                     let mut tp = t.to_vec();
                     tp[j] += 1e-4;
                     let mut tm = t.to_vec();
                     tm[j] -= 1e-4;
-                    let num = (d.nll_censored(y, &tp) - d.nll_censored(y, &tm)) / 2e-4;
+                    let inf = f64::INFINITY;
+                    let num = (d.nll_interval(y, inf, &tp) - d.nll_interval(y, inf, &tm)) / 2e-4;
                     assert!((g[j] - num).abs() < 1e-5 * num.abs().max(1.0), "{d:?} {j}");
                 }
             }
         }
         // Closed form: exponential, -log S = y / scale.
         let mut g = [0.0];
-        Distribution::Exponential.grad_censored(2.0, &[0.5], &mut g);
+        Distribution::Exponential.grad_interval(2.0, f64::INFINITY, &[0.5], &mut g);
         assert!((g[0] + 2.0 * (-0.5f64).exp()).abs() < 1e-8);
     }
 

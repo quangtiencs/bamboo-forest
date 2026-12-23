@@ -22,29 +22,27 @@ pub struct Eval<'a, 'b> {
     pub data: &'b Dataset<'a>,
     pub y: &'b [f64],
     pub sample_weight: Option<&'b [f64]>,
-    /// Right-censoring indicator (nonzero = censored); probabilistic regression only.
-    pub censored: Option<&'b [f64]>,
+    /// Censoring upper bounds (probabilistic regression only), as `y_upper` of
+    /// [`fit`].
+    pub y_upper: Option<&'b [f64]>,
 }
 
-/// Censoring indicator as booleans (nonzero = censored).
-fn censor_flags(c: Option<&[f64]>) -> Option<Vec<bool>> {
-    c.map(|c| c.iter().map(|&v| v != 0.0).collect())
-}
-
-/// Fit a model of `kind` (see [`params::MODEL_KINDS`]). `censored` marks
-/// right-censored targets (nonzero = censored; probabilistic regression only).
+/// Fit a model of `kind` (see [`params::MODEL_KINDS`]). `y_upper` holds
+/// censoring upper bounds (probabilistic regression only): where
+/// `y_upper[i] != y[i]` the outcome lies in `(y[i], y_upper[i]]`, so `+inf` is
+/// right censoring and `y[i] = -inf` left censoring.
 pub fn fit(
     kind: &str,
     data: &Dataset<'_>,
     y: Option<&[f64]>,
     sample_weight: Option<&[f64]>,
-    censored: Option<&[f64]>,
+    y_upper: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
     params_json: &str,
 ) -> Result<Model> {
     let mut p = Params::from_json(params_json)?;
-    let eval_censored = eval.as_ref().and_then(|e| e.censored).is_some();
-    if kind != "probreg" && (censored.is_some() || eval_censored) {
+    let eval_censored = eval.as_ref().and_then(|e| e.y_upper).is_some();
+    if kind != "probreg" && (y_upper.is_some() || eval_censored) {
         return Err(BambooError::InvalidData(format!(
             "'{kind}' does not support censored targets"
         )));
@@ -103,14 +101,12 @@ pub fn fit(
         "probreg" => {
             let cfg = params::probreg_config(&mut p)?;
             p.finish()?;
-            let flags = censor_flags(censored);
-            let eval_flags = censor_flags(eval.as_ref().and_then(|e| e.censored));
-            let ev = eval.map(|e| (e.data, e.y, eval_flags.as_deref()));
+            let ev = eval.map(|e| (e.data, e.y, e.y_upper));
             Model::ProbReg(ProbabilisticRegressor::fit(
                 data,
                 need_y()?,
                 sample_weight,
-                flags.as_deref(),
+                y_upper,
                 ev,
                 &cfg,
             )?)

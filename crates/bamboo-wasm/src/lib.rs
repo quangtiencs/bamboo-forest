@@ -143,7 +143,7 @@ fn store(model: Model, metadata: String) -> u32 {
 /// # Safety
 /// Every pointer must reference a readable buffer of the stated length
 /// (`x`: `n_rows * n_cols` f64, `kinds`/`cards`: `n_cols`, `y`/`w`/`c`:
-/// `y_len`/`w_len`/`c_len`; `c` holds right-censoring flags, nonzero = censored).
+/// `y_len`/`w_len`/`c_len`; `c` holds censoring upper bounds as in `api::fit`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_fit(
     kind_ptr: *const u8,
