@@ -101,6 +101,10 @@ pub enum Distribution {
     /// `θ = (logit π, log μ, log α)`: 0 with probability `π`, else NB2(μ, α).
     /// Counts with both excess zeros and over-dispersion (claim frequency).
     ZeroInflatedNegativeBinomial,
+    /// `θ = (log μ, log φ)` with a fixed power `1 < p < 2`: compound
+    /// Poisson-gamma with `Var = φ μ^p` and a point mass at 0 (pure premium,
+    /// rainfall, intermittent demand).
+    Tweedie { power: f64 },
     /// `θ = (μ, log s)`. Real-valued, heavier tails than the normal.
     Logistic,
     /// `θ = (μ, log s)` of `log y` (logistic). Positive; survival times with a
@@ -119,6 +123,86 @@ pub enum Distribution {
 
 /// Largest number of distribution parameters.
 pub const MAX_PARAMS: usize = 3;
+
+/// Tweedie compound Poisson-gamma (`1 < p < 2`) in `θ = (log μ, log φ)`:
+/// `N ~ Poisson(λ)` claims of `Gamma(shape, scale)` each, with
+/// `λ = μ^(2-p) / (φ (2-p))`, `shape = (2-p) / (p-1)`, `scale = φ (p-1) μ^(p-1)`.
+struct Tweedie {
+    power: f64,
+    mu: f64,
+    phi: f64,
+    lambda: f64,
+    shape: f64,
+    scale: f64,
+}
+
+impl Tweedie {
+    fn new(power: f64, t: &[f64]) -> Self {
+        let mu = t[0].clamp(-CLAMP, CLAMP).exp();
+        let phi = t[1].clamp(-CLAMP, CLAMP).exp();
+        Self {
+            power,
+            mu,
+            phi,
+            lambda: mu.powf(2.0 - power) / (phi * (2.0 - power)),
+            shape: (2.0 - power) / (power - 1.0),
+            scale: phi * (power - 1.0) * mu.powf(power - 1.0),
+        }
+    }
+
+    /// `(y θ - κ(θ)) / φ`, the exponential-family part of the log density.
+    fn exponent(&self, y: f64) -> f64 {
+        let p = self.power;
+        (y * self.mu.powf(1.0 - p) / (1.0 - p) - self.mu.powf(2.0 - p) / (2.0 - p)) / self.phi
+    }
+
+    /// `(log W(y), E_w[j])` of the series `W = sum_j W_j` of Dunn & Smyth
+    /// (2005), with `log W_j = j log z - log j! - log Γ(j a)`. Terms are summed
+    /// outwards from the largest one until they fall below `e^-37` of it.
+    fn series(&self, y: f64) -> (f64, f64) {
+        let (p, a) = (self.power, self.shape);
+        let log_z = a * y.ln() - a * (p - 1.0).ln() - (1.0 + a) * self.phi.ln() - (2.0 - p).ln();
+        let log_term = |j: f64| j * log_z - lgamma(j + 1.0) - lgamma(j * a);
+        let j_max = (y.powf(2.0 - p) / (self.phi * (2.0 - p))).round().max(1.0);
+        let top = log_term(j_max);
+        let (mut sum, mut sum_j) = (1.0, j_max);
+        for dir in [1.0, -1.0] {
+            let mut j = j_max + dir;
+            while j >= 1.0 && (j - j_max).abs() < 1e6 {
+                let w = (log_term(j) - top).exp();
+                sum += w;
+                sum_j += w * j;
+                if w < 1e-16 {
+                    break;
+                }
+                j += dir;
+            }
+        }
+        (top + sum.ln(), sum_j / sum)
+    }
+
+    /// `sum_{n >= 1} P(N = n) h(n)` over the Poisson claim count `N`, for
+    /// `0 <= h <= 1`: counts with probability below 1e-17 are skipped.
+    fn claims_sum(&self, h: impl Fn(f64) -> f64) -> f64 {
+        let lam = self.lambda;
+        let spread = 12.0 * lam.sqrt() + 30.0;
+        let (lo, hi) = ((lam - spread).max(1.0).floor(), (lam + spread).ceil());
+        let ln_lam = lam.ln();
+        let mut total = 0.0;
+        let mut n = lo;
+        let mut log_w = -lam + n * ln_lam - lgamma(n + 1.0);
+        while n <= hi {
+            if log_w > -39.0 {
+                total += log_w.exp() * h(n);
+            } else if n > lam {
+                break;
+            }
+            n += 1.0;
+            log_w += ln_lam - n.ln();
+        }
+        total
+    }
+}
 
 /// Exact Fisher information of the zero-inflated negative binomial in
 /// `θ = (logit π, log μ, log α)`: `Σ_y p(y) s(y) s(y)^T` with the score `s`,
@@ -231,8 +315,11 @@ fn sigmoid(x: f64) -> f64 {
 
 impl Distribution {
     /// Parse a lowercase name.
-    pub fn parse(name: &str, df: Option<f64>) -> Result<Self> {
+    pub fn parse(name: &str, df: Option<f64>, power: Option<f64>) -> Result<Self> {
         Ok(match name {
+            "tweedie" => Self::Tweedie {
+                power: power.unwrap_or(1.5),
+            },
             "normal" => Self::Normal,
             "lognormal" => Self::LogNormal,
             "laplace" => Self::Laplace,
@@ -283,6 +370,7 @@ impl Distribution {
             Self::Beta => &["alpha", "beta"],
             Self::ZeroInflatedPoisson => &["zero_prob", "rate"],
             Self::ZeroInflatedNegativeBinomial => &["zero_prob", "mu", "alpha"],
+            Self::Tweedie { .. } => &["mu", "dispersion"],
             Self::Logistic => &["loc", "scale"],
             Self::LogLogistic => &["mu", "s"],
             Self::InverseGaussian => &["mean", "shape"],
@@ -307,6 +395,13 @@ impl Distribution {
                 ensure_data!(y.iter().all(|&v| v > 0.0), "{self:?} target must be > 0")
             }
             Self::Lomax => ensure_data!(y.iter().all(|&v| v >= 0.0), "lomax target must be >= 0"),
+            Self::Tweedie { power } => {
+                crate::error::ensure_param!(
+                    *power > 1.0 && *power < 2.0,
+                    "tweedie power must be in (1, 2)"
+                );
+                ensure_data!(y.iter().all(|&v| v >= 0.0), "tweedie target must be >= 0")
+            }
             Self::Poisson
             | Self::NegativeBinomial
             | Self::ZeroInflatedPoisson
@@ -377,6 +472,10 @@ impl Distribution {
                 };
                 let pi = (1.0 - mean / lam).clamp(0.01, 0.99);
                 vec![(pi / (1.0 - pi)).ln(), lam.ln()]
+            }
+            Self::Tweedie { power } => {
+                let mu = mean.max(1e-12);
+                vec![mu.ln(), (var / mu.powf(*power)).max(1e-12).ln()]
             }
             Self::ZeroInflatedNegativeBinomial => {
                 // NB moments on the whole sample give the zero mass the NB part
@@ -497,6 +596,15 @@ impl Distribution {
                     softplus(a) + lam - y * ll + lgamma(y + 1.0)
                 }
             }
+            Self::Tweedie { power } => {
+                let tw = Tweedie::new(power, t);
+                if y == 0.0 {
+                    tw.lambda
+                } else {
+                    let (log_w, _) = tw.series(y);
+                    -log_w + y.ln() - tw.exponent(y)
+                }
+            }
             Self::ZeroInflatedNegativeBinomial => {
                 let a = t[0].clamp(-CLAMP, CLAMP);
                 let nb = Self::NegativeBinomial.nll(y, &t[1..3]);
@@ -586,6 +694,17 @@ impl Distribution {
                     g[0] = pi;
                     g[1] = lam - y;
                 }
+            }
+            Self::Tweedie { power } => {
+                let tw = Tweedie::new(power, t);
+                g[0] = (tw.mu - y) * tw.mu.powf(1.0 - power) / tw.phi;
+                g[1] = if y == 0.0 {
+                    -tw.lambda
+                } else {
+                    // d log W / d log φ = -(1 + a) E_w[j].
+                    let (_, mean_j) = tw.series(y);
+                    (1.0 + tw.shape) * mean_j + tw.exponent(y)
+                };
             }
             Self::ZeroInflatedNegativeBinomial => {
                 let pi = sigmoid(t[0].clamp(-CLAMP, CLAMP));
@@ -726,6 +845,16 @@ impl Distribution {
                 f[3] = p0 * g0b * g0b + (1.0 - pi) * (lam - lam * lam * el);
             }
             Self::ZeroInflatedNegativeBinomial => zinb_fisher(t, f),
+            Self::Tweedie { power } => {
+                // μ and φ are orthogonal. I(log μ) = μ^(2-p) / φ is exact; the
+                // dispersion has no closed form: the zero term is exact
+                // (score -λ) and the positive part takes the saddlepoint value
+                // 1/2 of exponential dispersion models.
+                let tw = Tweedie::new(power, t);
+                let p0 = (-tw.lambda).exp();
+                f[0] = tw.mu.powf(2.0 - power) / tw.phi;
+                f[3] = p0 * tw.lambda * tw.lambda + 0.5 * (1.0 - p0);
+            }
             Self::Logistic | Self::LogLogistic => {
                 let s2 = (2.0 * t[1].clamp(-CLAMP, CLAMP)).exp();
                 f[0] = 1.0 / (3.0 * s2);
@@ -813,6 +942,7 @@ impl Distribution {
             }
             Self::ZeroInflatedPoisson => vec![sigmoid(t[0]), e(t[1])],
             Self::ZeroInflatedNegativeBinomial => vec![sigmoid(t[0]), e(t[1]), e(t[2])],
+            Self::Tweedie { .. } => vec![e(t[0]), e(t[1])],
             Self::Logistic | Self::LogLogistic | Self::Gumbel => vec![t[0], e(t[1])],
             Self::InverseGaussian | Self::Lomax => vec![e(t[0]), e(t[1])],
         }
@@ -840,6 +970,7 @@ impl Distribution {
             }
             Self::ZeroInflatedPoisson => (1.0 - sigmoid(t[0])) * e(t[1]),
             Self::ZeroInflatedNegativeBinomial => (1.0 - sigmoid(t[0])) * e(t[1]),
+            Self::Tweedie { .. } => e(t[0]),
             Self::Logistic => t[0],
             Self::LogLogistic => {
                 // E[y] = e^μ · b / sin(b), b = π s, finite for s < 1.
@@ -954,6 +1085,14 @@ impl Distribution {
                     pi + (1.0 - pi) * Self::NegativeBinomial.cdf(y, &t[1..3])
                 }
             }
+            Self::Tweedie { power } => {
+                if y < 0.0 {
+                    0.0
+                } else {
+                    let tw = Tweedie::new(power, t);
+                    (-tw.lambda).exp() + tw.claims_sum(|n| gamma_p(n * tw.shape, y / tw.scale))
+                }
+            }
         }
     }
 
@@ -992,6 +1131,11 @@ impl Distribution {
             }
             Self::Lomax => -e(t[0]) * (y.max(0.0) / e(t[1])).ln_1p(),
             Self::Gumbel => ln(-(-(-(y - t[0]) / e(t[1])).exp()).exp_m1()),
+            Self::Tweedie { .. } if y < 0.0 => 0.0,
+            Self::Tweedie { power } => {
+                let tw = Tweedie::new(power, t);
+                ln(tw.claims_sum(|n| gamma_q(n * tw.shape, y / tw.scale)))
+            }
             Self::Poisson
             | Self::NegativeBinomial
             | Self::ZeroInflatedPoisson
@@ -1012,7 +1156,8 @@ impl Distribution {
             | Self::Poisson
             | Self::NegativeBinomial
             | Self::ZeroInflatedPoisson
-            | Self::ZeroInflatedNegativeBinomial => (0.0, f64::INFINITY),
+            | Self::ZeroInflatedNegativeBinomial
+            | Self::Tweedie { .. } => (0.0, f64::INFINITY),
             Self::Beta => (0.0, 1.0),
             _ => (f64::NEG_INFINITY, f64::INFINITY),
         }
@@ -1140,6 +1285,13 @@ impl Distribution {
                 t[0] + e(t[1]) * invert(|z| student_t_cdf(z, df), p, 0.0)
             }
             Self::Gamma | Self::InverseGaussian => positive(self.mean(t)),
+            Self::Tweedie { power } => {
+                if p <= (-Tweedie::new(power, t).lambda).exp() {
+                    0.0
+                } else {
+                    positive(self.mean(t))
+                }
+            }
             Self::Lomax => e(t[1]) * ((-p).ln_1p() * (-1.0 / e(t[0]))).exp_m1(),
             Self::Gumbel => t[0] - e(t[1]) * (-p.ln()).ln(),
             Self::Beta => {
@@ -1226,6 +1378,26 @@ impl Distribution {
                     - a / b * (2.0 * gamma_p(a + 1.0, b * y) - 1.0)
                     - 1.0 / (b * beta_half_a)
             }
+            Self::Tweedie { .. } if y >= 0.0 => {
+                // Quantiles cost a root search each: integrate
+                // (F(x) - 1{x >= y})^2 directly with Simpson's rule in
+                // u = x^(1/4), which smooths the x^(shape - 1) density at 0.
+                let hi = self.quantile(1.0 - 1e-10, t).max(y);
+                let simpson = |a: f64, b: f64, step: f64| {
+                    const N: usize = 256;
+                    let (ua, ub) = (a.powf(0.25), b.powf(0.25));
+                    let h = (ub - ua) / N as f64;
+                    let f = |u: f64| {
+                        let x = u.powi(4);
+                        (self.cdf(x, t) - step).powi(2) * 4.0 * u.powi(3)
+                    };
+                    let inner: f64 = (1..N)
+                        .map(|i| f(ua + i as f64 * h) * if i % 2 == 1 { 4.0 } else { 2.0 })
+                        .sum();
+                    (f(ua) + inner + f(ub)) * h / 3.0
+                };
+                simpson(0.0, y, 0.0) + simpson(y, hi, 1.0)
+            }
             _ => {
                 let m = CRPS_LEVELS as f64;
                 let mut acc = 0.0;
@@ -1277,6 +1449,7 @@ impl Distribution {
                 let (pi, lam) = (sigmoid(t[0]), e(t[1]));
                 (1.0 - pi) * lam * (1.0 + pi * lam)
             }
+            Self::Tweedie { power } => e(t[1]) * e(t[0]).powf(power),
             Self::ZeroInflatedNegativeBinomial => {
                 let (pi, mu, alpha) = (sigmoid(t[0]), e(t[1]), e(t[2]));
                 (1.0 - pi) * mu * (1.0 + mu * (pi + alpha))
@@ -1309,7 +1482,7 @@ impl Distribution {
 mod tests {
     use super::*;
 
-    const ALL: [Distribution; 17] = [
+    const ALL: [Distribution; 18] = [
         Distribution::Normal,
         Distribution::LogNormal,
         Distribution::Laplace,
@@ -1327,6 +1500,7 @@ mod tests {
         Distribution::Lomax,
         Distribution::Gumbel,
         Distribution::ZeroInflatedNegativeBinomial,
+        Distribution::Tweedie { power: 1.5 },
     ];
 
     #[test]
@@ -1338,7 +1512,10 @@ mod tests {
                 for p in [0.001, 0.05, 0.3, 0.5, 0.8, 0.975, 0.9999] {
                     let q = d.quantile(p, t);
                     assert!(q.is_finite(), "{d:?} {t:?} {p}: {q}");
-                    if d.is_discrete() {
+                    if matches!(d, Distribution::Tweedie { .. }) && d.cdf(0.0, t) >= p {
+                        // Point mass at zero (Tweedie).
+                        assert_eq!(q, 0.0, "{d:?} {p}");
+                    } else if d.is_discrete() {
                         assert_eq!(q, q.floor());
                         assert!(d.cdf(q, t) >= p - 1e-12, "{d:?} {p}");
                         assert!(q == 0.0 || d.cdf(q - 1.0, t) < p, "{d:?} {p}");
@@ -1358,6 +1535,9 @@ mod tests {
             for t in thetas {
                 let t = &t[..d.n_params()];
                 for p in [0.01, 0.3, 0.5, 0.9, 0.999] {
+                    if matches!(d, Distribution::Tweedie { .. }) && d.cdf(0.0, t) >= p {
+                        continue; // inside the point mass at zero
+                    }
                     let q = d.quantile(p, t);
                     let ls = d.log_sf(q, t);
                     assert!((ls - (1.0 - p).ln()).abs() < 1e-7, "{d:?} {t:?} {p}: {ls}");
@@ -1461,6 +1641,16 @@ mod tests {
                 vec![0.0, 1.0, 7.0],
             ),
             (
+                Distribution::Tweedie { power: 1.5 },
+                vec![0.3, -0.2],
+                vec![0.0, 0.7, 3.0],
+            ),
+            (
+                Distribution::Tweedie { power: 1.2 },
+                vec![1.5, 0.4],
+                vec![0.0, 0.2, 12.0],
+            ),
+            (
                 Distribution::Logistic,
                 vec![0.3, -0.2],
                 vec![-2.0, 0.5, 3.0],
@@ -1485,7 +1675,12 @@ mod tests {
     #[test]
     fn crps_closed_forms_match_the_quantile_integral() {
         let numeric = |d: &Distribution, y: f64, t: &[f64]| {
-            let m = 20_000;
+            // Tweedie quantiles are root searches: fewer levels.
+            let m = if matches!(d, Distribution::Tweedie { .. }) {
+                1_500
+            } else {
+                20_000
+            };
             let mut acc = 0.0;
             for i in 0..m {
                 let u = (i as f64 + 0.5) / m as f64;
@@ -1642,6 +1837,23 @@ mod tests {
                 }),
             ),
             (
+                Distribution::Tweedie { power: 1.5 },
+                vec![0.4, -0.3],
+                Box::new(|r: &mut Rng| {
+                    // p = 1.5: Poisson(λ) exponential claims (gamma shape 1).
+                    let (mu, phi) = (0.4f64.exp(), (-0.3f64).exp());
+                    let lam = mu.sqrt() / (phi * 0.5);
+                    let scale = phi * 0.5 * mu.sqrt();
+                    let limit = (-lam).exp();
+                    let (mut total, mut p) = (0.0, r.next_f64());
+                    while p > limit {
+                        total -= scale * (1.0 - r.next_f64()).ln();
+                        p *= r.next_f64();
+                    }
+                    total
+                }),
+            ),
+            (
                 Distribution::ZeroInflatedNegativeBinomial,
                 vec![-0.4, 0.9, 0.5f64.ln()],
                 Box::new(|r: &mut Rng| {
@@ -1673,7 +1885,9 @@ mod tests {
             }
             let mut f = [0.0; MAX_PARAMS * MAX_PARAMS];
             d.fisher(1.0, &t, &mut f[..p * p]);
-            for i in 0..p * p {
+            // Only I(log μ) and the zero cross terms are exact for the Tweedie.
+            let exact = |i: usize| !matches!(d, Distribution::Tweedie { .. }) || i < 3;
+            for i in (0..p * p).filter(|&i| exact(i)) {
                 let mc = acc[i] / n as f64;
                 assert!(
                     (mc - f[i]).abs() < 0.05 * (1.0 + f[i].abs()),
@@ -1681,6 +1895,45 @@ mod tests {
                     f[i]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn tweedie_density_integrates_to_one_with_the_right_moments() {
+        for (power, t) in [(1.5, [0.3, -0.2]), (1.2, [1.5, 0.4]), (1.8, [-0.5, 0.6])] {
+            let d = Distribution::Tweedie { power };
+            let p0 = (-d.nll(0.0, &t)).exp();
+            assert!((p0 - d.cdf(0.0, &t)).abs() < 1e-14);
+            // y = top v^4 removes the y^(shape - 1) singularity at 0.
+            let top = d.quantile(1.0 - 1e-13, &t);
+            let steps = 40_000;
+            let h = 1.0 / steps as f64;
+            let (mut mass, mut m1, mut m2) = (p0, 0.0, 0.0);
+            for i in 0..steps {
+                let v = (i as f64 + 0.5) * h;
+                let y = top * v.powi(4);
+                let f = (-d.nll(y, &t)).exp() * 4.0 * top * v.powi(3) * h;
+                mass += f;
+                m1 += f * y;
+                m2 += f * y * y;
+            }
+            let (mean, var) = (d.mean(&t), d.variance(&t));
+            assert!((mass - 1.0).abs() < 1e-4, "{power}: mass {mass}");
+            assert!(
+                (m1 / mean - 1.0).abs() < 1e-3,
+                "{power}: mean {m1} vs {mean}"
+            );
+            assert!(((m2 - m1 * m1) / var - 1.0).abs() < 5e-3, "{power}: var");
+            // The cdf is the integral of the density (plus the atom).
+            let q = d.quantile(0.7, &t);
+            let n = 20_000;
+            let part: f64 = (0..n)
+                .map(|i| {
+                    let v = (i as f64 + 0.5) / n as f64;
+                    (-d.nll(q * v.powi(4), &t)).exp() * 4.0 * q * v.powi(3) / n as f64
+                })
+                .sum();
+            assert!((p0 + part - 0.7).abs() < 1e-4, "{power}: {}", p0 + part);
         }
     }
 }

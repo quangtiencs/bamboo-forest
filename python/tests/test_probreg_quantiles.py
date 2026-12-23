@@ -173,3 +173,37 @@ def test_zero_inflated_negative_binomial():
             at_k, below = (pi + (1 - pi) * nb.cdf(j) for j in (k, k - 1))
             assert at_k >= level - 1e-12
             assert k == 0 or below < level
+
+
+def _tweedie_sample(rng: np.random.Generator, mu: np.ndarray, phi: float, p: float) -> np.ndarray:
+    """Compound Poisson-gamma draws with mean ``mu`` and variance ``phi mu^p``."""
+    lam = mu ** (2 - p) / (phi * (2 - p))
+    shape, scale = (2 - p) / (p - 1), phi * (p - 1) * mu ** (p - 1)
+    n = rng.poisson(lam)
+    return np.where(n > 0, rng.gamma(np.maximum(n, 1) * shape, scale), 0.0)
+
+
+@pytest.mark.parametrize("power", [1.3, 1.7])
+def test_tweedie_recovers_mean_and_dispersion(power):
+    rng = np.random.default_rng(4)
+    x = rng.uniform(size=(12000, 2))
+    y = _tweedie_sample(rng, np.exp(-1 + 2 * x[:, 0]), 1.2, power)
+    m = bamboo.ProbabilisticRegressor("tweedie", tweedie_power=power, n_estimators=300)
+    m.fit(x, y)
+    test = rng.uniform(size=(2000, 2))
+    fitted = m.predict_params(test)
+    assert np.mean(np.abs(fitted["mu"] / np.exp(-1 + 2 * test[:, 0]) - 1)) < 0.06
+    assert abs(np.median(fitted["dispersion"]) / 1.2 - 1) < 0.08
+    grid = np.column_stack([[0.1, 0.5, 0.9], [0.5, 0.5, 0.5]])
+    p = m.predict_params(grid)
+    np.testing.assert_allclose(m.predict(grid), p["mu"], rtol=1e-12)
+    # The point mass at zero: P(Y = 0) = exp(-lambda), quantiles below it are 0.
+    lam = p["mu"] ** (2 - power) / (p["dispersion"] * (2 - power))
+    np.testing.assert_allclose(m.predict_cdf(grid, np.zeros(3)), np.exp(-lam), rtol=1e-10)
+    q = m.predict_quantiles(grid, [0.5 * np.exp(-lam[0]), 0.9])
+    assert q[0, 0] == 0
+    assert np.all(q[:, 1] > 0)
+    np.testing.assert_allclose(m.predict_cdf(grid, q[:, 1]), 0.9, atol=1e-7)
+    assert np.all(m.crps(grid, np.ones(3)) > 0)
+    with pytest.raises(ValueError, match="power"):
+        bamboo.ProbabilisticRegressor("tweedie", tweedie_power=2.5).fit(x, y)

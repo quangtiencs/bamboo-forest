@@ -432,7 +432,8 @@ pub fn target_encoder_config(p: &mut Params) -> Result<TargetEncoderConfig> {
 pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
     let name = p.str("distribution", "normal")?;
     let df = p.opt_f64("df")?;
-    let dist = Distribution::parse(&name, df)?;
+    let power = p.opt_f64("tweedie_power")?;
+    let dist = Distribution::parse(&name, df, power)?;
     let d = ProbRegConfig::default_for(dist);
     Ok(ProbRegConfig {
         distribution: dist,

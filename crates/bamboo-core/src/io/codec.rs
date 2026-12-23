@@ -439,6 +439,7 @@ fn encode_dist(w: &mut Writer, d: &Distribution) {
         Distribution::Lomax => (14, 0.0),
         Distribution::Gumbel => (15, 0.0),
         Distribution::ZeroInflatedNegativeBinomial => (16, 0.0),
+        Distribution::Tweedie { power } => (17, power),
     };
     w.u8(tag);
     w.f64(p);
@@ -465,6 +466,7 @@ fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
         14 => Distribution::Lomax,
         15 => Distribution::Gumbel,
         16 => Distribution::ZeroInflatedNegativeBinomial,
+        17 => Distribution::Tweedie { power: p },
         _ => return Err(bad("distribution")),
     })
 }

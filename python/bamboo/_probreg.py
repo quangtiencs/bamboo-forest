@@ -49,7 +49,8 @@ AUTO_VALIDATION_MIN_ROWS = 500
     counts, ``gamma`` / ``lognormal`` / ``inverse_gaussian`` for severities and
     prices, ``lomax`` for heavy-tailed
     losses, ``weibull`` / ``loglogistic`` for durations, ``gumbel`` for extremes,
-    ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
+    ``tweedie`` for pure premiums (a point mass at zero plus a continuous
+    part), ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
     Each iteration fits one multi-output tree to the natural gradients of all
     parameters, followed by a line search.
     """,
@@ -81,6 +82,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         early_stopping_rounds: int | None = 50,
         validation_fraction: float | str | None = "auto",
         df: float = 3.0,
+        tweedie_power: float = 1.5,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -103,6 +105,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         self.early_stopping_rounds = early_stopping_rounds
         self.validation_fraction = validation_fraction
         self.df = df
+        self.tweedie_power = tweedie_power
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features

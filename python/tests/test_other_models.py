@@ -100,6 +100,14 @@ def test_density_tree_and_forest(rng):
                 * rng.negative_binomial(2, 2 / (2 + 1 + 4 * x)).astype(float)
             ),
         ),
+        (
+            "tweedie",
+            lambda rng, x: np.where(
+                (n := rng.poisson(2 * np.exp(-1 + 2 * x) ** 0.5)) > 0,
+                rng.gamma(np.maximum(n, 1), 0.5 * np.exp(-1 + 2 * x) ** 0.5),
+                0.0,
+            ),
+        ),
         ("logistic", lambda rng, x: 3 * x + rng.logistic(scale=0.2 + x)),
         ("loglogistic", lambda rng, x: np.exp(x + 0.3 * rng.logistic(size=x.shape))),
     ],

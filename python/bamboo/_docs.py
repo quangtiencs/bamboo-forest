@@ -175,13 +175,13 @@ PARAMS: dict[str, tuple[str, str]] = {
         "float",
         "Quantile level (``loss='quantile'``) or Huber threshold (``loss='huber'``).",
     ),
-    "tweedie_power": ("float", "Power of the Tweedie loss, in (1, 2)."),
+    "tweedie_power": ("float", "Power of the Tweedie loss or distribution, in (1, 2)."),
     # probabilistic regression
     "distribution": (
         "str",
         "Conditional distribution: 'normal', 'lognormal', 'laplace', 'student_t', "
         "'logistic', 'poisson', 'negative_binomial', 'zero_inflated_poisson', "
-        "'zero_inflated_negative_binomial' ('zinb'), "
+        "'zero_inflated_negative_binomial' ('zinb'), 'tweedie', "
         "'exponential', 'gamma', 'weibull', 'loglogistic', 'inverse_gaussian', "
         "'lomax', 'gumbel' or 'beta'.",
     ),

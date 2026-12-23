@@ -72,8 +72,11 @@ pub struct ProbabilisticRegressor {
 /// result does not depend on the number of threads.
 const CHUNK: usize = 8192;
 
+/// Threads for `n` rows: chunking is fixed, so this only decides whether the
+/// chunks run in parallel (some likelihoods, e.g. the Tweedie series, are
+/// costly enough to benefit from two chunks).
 fn chunk_threads(n: usize, threads: usize) -> usize {
-    if n >= 4 * CHUNK { threads } else { 1 }
+    if n > CHUNK { threads } else { 1 }
 }
 
 /// Upper bound of row `i` when its target is censored (`y[i] < upper[i]`):

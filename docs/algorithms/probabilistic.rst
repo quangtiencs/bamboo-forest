@@ -89,6 +89,10 @@ Distributions
    * - gumbel
      - :math:`\mu, \log\beta`
      - extremes: annual maxima, demand peaks
+   * - tweedie (``tweedie_power`` :math:`p \in (1, 2)`)
+     - :math:`\log\mu, \log\phi`
+     - pure premium, rainfall, intermittent demand: a point mass at 0 plus a
+       continuous part, :math:`\mathrm{Var} = \phi\mu^p`
 
 Fisher information is analytic for all of them except the dispersion of the
 negative binomial (empirical Fisher). For the zero-inflated Poisson it is the exact
@@ -100,7 +104,29 @@ incrementally, so each term costs a few flops, and the 3 × 3 natural-gradient
 system is solved by Gaussian elimination. On zero-inflated NB claim counts
 (6 000 rows, 23–47 % structural zeros, :math:`\alpha = 0.7`), the held-out NLL
 was 1.967 for ``zinb``, 2.014 for ``negative_binomial`` and 2.291 for
-``zero_inflated_poisson`` (0.6 s for 300 iterations). Tests check every gradient against finite
+``zero_inflated_poisson`` (0.6 s for 300 iterations).
+
+The Tweedie distribution with :math:`1 < p < 2` is a Poisson number of gamma
+claims: :math:`\lambda = \mu^{2-p} / (\phi (2-p))` claims of shape
+:math:`(2-p)/(p-1)` and scale :math:`\phi (p-1) \mu^{p-1}`. Its density has no
+closed form:
+
+* the log density sums the series of Dunn & Smyth (2005) outwards from its
+  largest term, and the same weights give :math:`\partial \log W / \partial
+  \log\phi = -(1 + a)\, E_w[j]`;
+* the CDF and survival function sum regularised incomplete gamma functions over
+  the Poisson claim count, so :math:`P(Y = 0) = e^{-\lambda}` is exact and
+  quantiles below it are 0;
+* CRPS integrates :math:`(F(x) - 1\{x \ge y\})^2` by Simpson's rule in
+  :math:`x^{1/4}` instead of 400 root searches;
+* :math:`\mu` and :math:`\phi` are orthogonal, :math:`I(\log\mu) =
+  \mu^{2-p}/\phi` is exact, and :math:`I(\log\phi)` takes the exact zero term
+  plus the saddlepoint value 1/2 for the continuous part (within a factor of 2
+  of Monte-Carlo estimates; the line search absorbs the rest).
+
+On 6 000 simulated policies (:math:`p = 1.3`, :math:`\phi = 1.2`, 31 % zeros)
+the held-out NLL was 1.534, against 1.527 for the same model trained on
+100 000 rows. Tests check every gradient against finite
 differences and Fisher matrices against Monte-Carlo estimates of
 :math:`E[\nabla \nabla^\top]`.
 
