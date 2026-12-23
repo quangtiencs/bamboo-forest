@@ -28,8 +28,10 @@ exact SHAP values.
 The library provides:
 
 - **Data in place:** numpy, pandas, polars and Arrow tables read without copying;
-  numerical, categorical, text, vector and geographic features; missing values handled
-  natively.
+  numerical, categorical, text and vector features; missing values handled natively.
+- **Geographic features, in training and serving:** containing region, nearest
+  geometry and distance to reference layers (WKT, WKB, GeoJSON), stored in the model
+  file, so predictions take raw coordinates in Python, Node.js and browsers.
 - **Configurable trees:** depth-wise, leaf-wise or oblivious growth; best or random
   splits; shared or honest leaves; monotone and interaction constraints.
 - **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
