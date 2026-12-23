@@ -197,6 +197,15 @@ fn totals_from_histogram(h: &Histogram, feature: usize, k: usize) -> Vec<f64> {
     t
 }
 
+/// Whether `rows` fall in more than one bin of `column` (a split can separate them).
+fn varies(column: &BinColumn, rows: &[u32]) -> bool {
+    let Some((&first, rest)) = rows.split_first() else {
+        return false;
+    };
+    let b = column.get(first as usize);
+    rest.iter().any(|&r| column.get(r as usize) != b)
+}
+
 /// Features evaluated at a node: `max_features` of the `n`, drawn among the
 /// `allowed` ones (by interaction constraints) when given.
 fn candidate_features(
@@ -409,12 +418,33 @@ fn grow_standard(
             return;
         }
         let allowed = inter.as_ref().map(|it| it.allowed(&open.active));
-        let features = candidate_features(n_features, cfg, allowed, rng);
+        let pool = (!full_hist).then(|| allowed.clone().unwrap_or_else(|| all_features.clone()));
+        let mut features = candidate_features(n_features, cfg, allowed, rng);
+        let node_rows = &rows[open.start..open.end];
+        if let Some(pool) = pool {
+            // Features constant in the node do not count towards `max_features`:
+            // skip them and draw others (in random order) until that many varying
+            // ones are found, so sparse or one-hot columns do not stop a tree early.
+            let target = features.len();
+            let varies = |f: &usize| varies(&bins.columns[*f], node_rows);
+            let mut chosen: Vec<usize> = features.iter().copied().filter(varies).collect();
+            if chosen.len() < target {
+                let mut rest: Vec<usize> =
+                    pool.into_iter().filter(|f| !features.contains(f)).collect();
+                while chosen.len() < target && !rest.is_empty() {
+                    let picks = rng.sample_indices(rest.len(), target - chosen.len());
+                    let batch: Vec<usize> = picks.iter().map(|&p| rest[p]).collect();
+                    rest.retain(|f| !batch.contains(f));
+                    chosen.extend(batch.into_iter().filter(varies));
+                }
+                chosen.sort_unstable();
+            }
+            features = chosen;
+        }
         if features.is_empty() {
             open.best = None;
             return;
         }
-        let node_rows = &rows[open.start..open.end];
         let hist_ok = open.hist.as_ref().is_some_and(|h| h.has_all(&features));
         if !hist_ok {
             let fs = if full_hist { &all_features } else { &features };

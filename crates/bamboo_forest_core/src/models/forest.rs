@@ -583,6 +583,34 @@ mod tests {
     }
 
     #[test]
+    fn constant_features_do_not_stop_trees() {
+        // One informative feature among 40 constant ones: with sqrt(41) = 6 candidate
+        // features per node, most draws hold only constant columns. They must not
+        // count, or most trees would stop at the root.
+        let n = 1000;
+        let mut rng = Rng::new(5);
+        let p = 41;
+        let mut x = vec![0.0; n * p];
+        let mut y = vec![0.0; n];
+        for i in 0..n {
+            let v = rng.next_f64();
+            x[i * p + 17] = v;
+            y[i] = f64::from(v > 0.5);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        let task = ForestTask::Classification { n_classes: 2 };
+        let mut cfg = ForestConfig::default_for(task);
+        cfg.n_trees = 20;
+        let f = RandomForest::fit(&ds, &y, None, task, &cfg).unwrap();
+        assert!(
+            f.trees.iter().all(|t| t.n_leaves() > 1),
+            "a tree stopped at its root"
+        );
+        let acc = Metric::Accuracy.evaluate(&y, &f.predict(&ds, 1).unwrap(), 2, None);
+        assert!(acc > 0.99, "accuracy {acc}");
+    }
+
+    #[test]
     fn deterministic_across_thread_counts() {
         let (x, y) = xor_data(500, 3);
         let ds = Dataset::from_row_major_f64(&x, y.len(), 3).unwrap();

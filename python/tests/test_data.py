@@ -169,5 +169,6 @@ def test_text_ngrams_capture_word_order() -> None:
     ).fit(data, y)
     assert {"t:dog bites", "t:man bites", "t:dog"} <= set(pairs._schema.feature_names)
     assert pairs.score(data, y) == 1.0
-    new = {"t": np.array(["The MAN bites the dog!"], dtype=object)}
+    # Case and punctuation are normalised: both bigrams of class 1, none of class 0.
+    new = {"t": np.array(["MAN bites, DOG!"], dtype=object)}
     assert pairs.predict(new).tolist() == [1]

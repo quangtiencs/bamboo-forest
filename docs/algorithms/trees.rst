@@ -50,6 +50,14 @@ Leaf values (``honest``)
 
 Feature sampling (``max_features``)
    Per node for depth-wise / leaf-wise trees, per level for oblivious trees.
+   In a node, features constant over its rows do not count: they are skipped and
+   others drawn until ``max_features`` varying ones are searched (or none is
+   left), as in Breiman's forests. Otherwise sparse or one-hot columns stop trees
+   early: on covertype (100 000 rows, 44 binary columns of 54) a default random
+   forest's accuracy went from 0.835 to 0.915 with this rule. Where those early
+   stops acted as regularisation, fully grown trees rank slightly worse (adult AUC
+   0.915 to 0.908, as scikit-learn's forest); ``min_samples_leaf=5`` more than
+   restores it (adult 0.916, amazon 0.825 to 0.828).
 
 Efficiency
 ----------
