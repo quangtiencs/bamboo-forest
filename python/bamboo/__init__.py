@@ -11,7 +11,7 @@
 from bamboo._base import BambooEstimator, NotFittedError, load
 from bamboo._boost import BoostClassifier, BoostRegressor
 from bamboo._core import core_version, param_names
-from bamboo._density import DensityForest, DensityTree
+from bamboo._density import DensityForest
 from bamboo._embedding import RandomTreesEmbedding
 from bamboo._encoding import FrequencyEncoder, OrderedTargetEncoder
 from bamboo._forest import RandomForestClassifier, RandomForestRegressor
@@ -25,7 +25,6 @@ __all__ = [
     "BoostClassifier",
     "BoostRegressor",
     "DensityForest",
-    "DensityTree",
     "FrequencyEncoder",
     "IsolationForest",
     "NotFittedError",

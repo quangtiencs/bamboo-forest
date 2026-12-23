@@ -24,7 +24,8 @@ Implemented
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
   sample weights); random trees
-  embedding; density estimation trees and forests.
+  embedding; density estimation forests (one class; a single tree is
+  ``n_estimators=1``, ADR-23).
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
   and proximities (in bag, or out of bag for bagged forests); monotone and

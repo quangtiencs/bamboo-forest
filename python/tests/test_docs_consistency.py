@@ -46,7 +46,6 @@ def test_all_estimators_exported():
         "BoostClassifier",
         "BoostRegressor",
         "DensityForest",
-        "DensityTree",
         "FrequencyEncoder",
         "IsolationForest",
         "OrderedTargetEncoder",

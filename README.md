@@ -7,7 +7,7 @@ Fast, accurate tree ensembles with a dependency-free Rust core, for **Python**,
 |---|---|---|
 | Bamboo Random Forest | `RandomForestClassifier`, `RandomForestRegressor` | scikit-learn |
 | Bamboo Boost | `BoostClassifier`, `BoostRegressor` | CatBoost |
-| Bamboo Density Estimation | `DensityTree`, `DensityForest` | mlpack DET |
+| Bamboo Density Estimation | `DensityForest` | mlpack DET |
 | Bamboo Probabilistic Regression | `ProbabilisticRegressor` | NGBoost |
 | Bamboo Isolation Forest | `IsolationForest` | scikit-learn |
 | Bamboo Random Embeddings | `RandomTreesEmbedding` | scikit-learn |

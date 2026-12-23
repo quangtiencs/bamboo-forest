@@ -10,12 +10,59 @@ from bamboo._base import BambooEstimator
 from bamboo._docs import document
 
 
-class _BaseDensity(BambooEstimator):
+@document(
+    "Density estimation forest: bagged, feature-randomised density estimation trees.",
+    overrides={"max_depth": ("int or None", "Maximum depth; ``None`` = unlimited.")},
+    extra="""
+    Notes
+    -----
+    Each tree is a density estimation tree (Ram & Gray, KDD 2011, the algorithm of
+    mlpack's DET): a leaf holding ``n_l`` of ``N`` points in a box of volume ``V_l``
+    has density ``n_l / (N V_l)``, and splits minimise the integrated squared error.
+    Averaging many randomised trees smooths the piecewise-constant estimate of a
+    single tree and lowers its variance (cf. random-forest density estimation,
+    Wen & Hang, ICML 2022). A single tree on all rows is
+    ``DensityForest(n_estimators=1, sample_fraction=1.0)``, best combined with
+    ``cv_folds`` pruning; it can win on flat densities with sharp edges.
+    """,
+)
+class DensityForest(BambooEstimator):
     _estimator_type: ClassVar[str | None] = "density_estimator"
     _kind: ClassVar[str] = "density"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_trees"}
 
-    def fit(self, X: Any, y: Any = None) -> _BaseDensity:
+    def __init__(
+        self,
+        n_estimators: int = 100,
+        *,
+        min_leaf_size: int = 5,
+        max_leaf_size: int = 20,
+        max_depth: int | None = None,
+        max_features: str | int | float | None = None,
+        sample_fraction: float = 0.5,
+        prune_alpha: float = 0.0,
+        cv_folds: int = 0,
+        splitter: str = "best",
+        tail_weight: float = 1e-3,
+        leaf_model: str = "constant",
+        n_jobs: int = -1,
+        random_state: Any = 0,
+    ) -> None:
+        self.n_estimators = n_estimators
+        self.min_leaf_size = min_leaf_size
+        self.max_leaf_size = max_leaf_size
+        self.max_depth = max_depth
+        self.max_features = max_features
+        self.sample_fraction = sample_fraction
+        self.prune_alpha = prune_alpha
+        self.cv_folds = cv_folds
+        self.splitter = splitter
+        self.tail_weight = tail_weight
+        self.leaf_model = leaf_model
+        self.n_jobs = n_jobs
+        self.random_state = random_state
+
+    def fit(self, X: Any, y: Any = None) -> DensityForest:
         """Fit on unlabeled numerical data.
 
         Parameters
@@ -30,11 +77,8 @@ class _BaseDensity(BambooEstimator):
         self
         """
         columns, _ = self._prepare_fit(X, None)
-        self._fit_core(columns, None, None, self._density_extra())
+        self._fit_core(columns, None, None, {})
         return self
-
-    def _density_extra(self) -> dict[str, Any]:
-        return {}
 
     def density(self, X: Any) -> np.ndarray:
         """Estimated probability density (0 outside the training bounding box).
@@ -83,88 +127,3 @@ class _BaseDensity(BambooEstimator):
             Sum of log-densities.
         """
         return float(np.sum(self.score_samples(X)))
-
-
-@document(
-    "Density estimation tree (Ram & Gray, KDD 2011), the algorithm of mlpack's DET.",
-    overrides={"max_depth": ("int or None", "Maximum depth; ``None`` = unlimited.")},
-    extra="""
-    Notes
-    -----
-    Piecewise-constant density: a leaf holding ``n_l`` of ``N`` points in a box of
-    volume ``V_l`` has density ``n_l / (N V_l)``. Splits minimise the integrated
-    squared error.
-    """,
-)
-class DensityTree(_BaseDensity):
-    def __init__(
-        self,
-        *,
-        min_leaf_size: int = 5,
-        max_leaf_size: int = 10,
-        max_depth: int | None = None,
-        prune_alpha: float = 0.0,
-        cv_folds: int = 0,
-        splitter: str = "best",
-        tail_weight: float = 1e-3,
-        leaf_model: str = "constant",
-        n_jobs: int = -1,
-        random_state: Any = 0,
-    ) -> None:
-        self.min_leaf_size = min_leaf_size
-        self.max_leaf_size = max_leaf_size
-        self.max_depth = max_depth
-        self.prune_alpha = prune_alpha
-        self.cv_folds = cv_folds
-        self.splitter = splitter
-        self.tail_weight = tail_weight
-        self.leaf_model = leaf_model
-        self.n_jobs = n_jobs
-        self.random_state = random_state
-
-    def _density_extra(self) -> dict[str, Any]:
-        return {"n_trees": 1}
-
-
-@document(
-    "Density estimation forest: bagged, feature-randomised density estimation trees.",
-    overrides={"max_depth": ("int or None", "Maximum depth; ``None`` = unlimited.")},
-    extra="""
-    Notes
-    -----
-    Averaging many randomised trees smooths the piecewise-constant estimate of a
-    single tree and lowers its variance (cf. random-forest density estimation,
-    Wen & Hang, ICML 2022).
-    """,
-)
-class DensityForest(_BaseDensity):
-    def __init__(
-        self,
-        n_estimators: int = 100,
-        *,
-        min_leaf_size: int = 5,
-        max_leaf_size: int = 20,
-        max_depth: int | None = None,
-        max_features: str | int | float | None = None,
-        sample_fraction: float = 0.5,
-        prune_alpha: float = 0.0,
-        cv_folds: int = 0,
-        splitter: str = "best",
-        tail_weight: float = 1e-3,
-        leaf_model: str = "constant",
-        n_jobs: int = -1,
-        random_state: Any = 0,
-    ) -> None:
-        self.n_estimators = n_estimators
-        self.min_leaf_size = min_leaf_size
-        self.max_leaf_size = max_leaf_size
-        self.max_depth = max_depth
-        self.max_features = max_features
-        self.sample_fraction = sample_fraction
-        self.prune_alpha = prune_alpha
-        self.cv_folds = cv_folds
-        self.splitter = splitter
-        self.tail_weight = tail_weight
-        self.leaf_model = leaf_model
-        self.n_jobs = n_jobs
-        self.random_state = random_state

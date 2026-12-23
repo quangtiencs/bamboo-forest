@@ -184,3 +184,14 @@ ADR-22 — Forests store one seed per tree to recover their bags
    deterministic (ADR-6). Forests whose trees see every row store nothing. This
    is format version 7; older files load without bags, and asking them for
    out-of-bag proximities is an error rather than a silent in-bag answer.
+
+ADR-23 — One density estimator class
+   ``DensityTree`` and ``DensityForest`` built the same core model
+   (``DensityModel``): a tree was a forest with one tree on all rows, and its
+   predictions matched ``DensityForest(n_estimators=1, sample_fraction=1.0,
+   max_leaf_size=10)`` bit for bit. The class added no method of its own (no leaf
+   boxes or rules to read), so it was removed before the first release to keep one
+   way of doing it. The single tree stays documented as that configuration (with
+   ``cv_folds`` pruning it is the best of the two on flat densities with sharp
+   edges), and files saved from ``DensityTree`` load as the equivalent
+   ``DensityForest``; pickles of the old class do not.

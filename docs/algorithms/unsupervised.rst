@@ -108,6 +108,11 @@ scikit-learn's ``RandomTreesEmbedding``.
 Density estimation trees and forests
 ------------------------------------
 
+:class:`~bamboo.DensityForest` averages density estimation trees; a single tree
+on all rows, the estimator of mlpack's DET, is ``DensityForest(n_estimators=1,
+sample_fraction=1.0)`` (a separate ``DensityTree`` class was removed: it was this
+configuration under another name, ADR-23). The tables below call it "one tree".
+
 A density estimation tree (Ram & Gray, KDD 2011; mlpack's ``DET``) is a
 piecewise-constant density: a leaf with :math:`n_l` of :math:`N` points and
 volume :math:`V_l` has density :math:`n_l/(N V_l)`. Minimising the integrated
@@ -142,7 +147,7 @@ Held-out mean log-likelihood on 5 000 training / 5 000 test points (higher is
 better); KDE bandwidth tuned by 3-fold cross-validation:
 
 ==========================  ============  ============  =============
-Data                        KDE (CV)      DensityTree   DensityForest
+Data                        KDE (CV)      One tree      DensityForest
 ==========================  ============  ============  =============
 Gaussian, 2-D               **-2.839**    -3.006        -2.868
 Gaussian mixture, 2-D       **-2.712**    -2.906        -2.765
@@ -181,7 +186,7 @@ along the path.
 Held-out mean log-likelihood on the benchmarks above, constant / linear leaves:
 
 ========================  ===============  ===================  ===================
-Data                      DensityTree      Tree, ``cv_folds``   DensityForest
+Data                      One tree         Tree, ``cv_folds``   DensityForest
 ========================  ===============  ===================  ===================
 Gaussian, 2-D             -3.008 / -3.004  -2.969 / **-2.914**  -2.868 / -2.862
 Gaussian mixture, 2-D     -3.532 / -3.534  -3.518 / **-3.448**  -3.395 / -3.386

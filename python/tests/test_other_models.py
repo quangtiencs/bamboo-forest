@@ -1,3 +1,4 @@
+import json
 import pickle
 from typing import Any
 
@@ -10,7 +11,6 @@ from sklearn.metrics import roc_auc_score
 import bamboo
 from bamboo import (
     DensityForest,
-    DensityTree,
     IsolationForest,
     ProbabilisticRegressor,
     RandomTreesEmbedding,
@@ -66,12 +66,17 @@ def test_linear_density_leaves(rng, tmp_path):
     assert isinstance(loaded, DensityForest)
     np.testing.assert_array_equal(loaded.density(Xt[:50]), linear.density(Xt[:50]))
     with pytest.raises(ValueError, match="leaf_model"):
-        DensityTree(leaf_model="cubic").fit(X)
+        DensityForest(leaf_model="cubic").fit(X)
+
+
+def _single_tree(**kw: Any) -> DensityForest:
+    """One density tree on all rows (mlpack's DET)."""
+    return DensityForest(n_estimators=1, sample_fraction=1.0, max_leaf_size=10, **kw)
 
 
 def test_density_tree_and_forest(rng):
     X = rng.normal(size=(3000, 2))
-    tree = DensityTree().fit(X)
+    tree = _single_tree().fit(X)
     forest = DensityForest(n_estimators=50).fit(X)
     probe = np.array([[0.0, 0.0], [2.5, 2.5], [50.0, 50.0]])
     true = np.exp(-0.5 * (probe**2).sum(axis=1)) / (2 * np.pi)
@@ -82,7 +87,7 @@ def test_density_tree_and_forest(rng):
     # so log-likelihoods stay finite; without it the density is exactly zero.
     assert 0.0 < d[2] < 1e-100
     assert np.isfinite(tree.score_samples(probe)[2])
-    bare = DensityTree(tail_weight=0.0).fit(X)
+    bare = _single_tree(tail_weight=0.0).fit(X)
     assert np.isneginf(bare.score_samples(probe)[2])
     # Held-out log-likelihood: the forest beats the single tree.
     Xt = rng.normal(size=(2000, 2))
@@ -204,12 +209,28 @@ def test_extended_isolation_forest_detects_off_axis_outliers() -> None:
 def test_density_tree_cross_validated_pruning() -> None:
     rng = np.random.default_rng(0)
     train, test = rng.uniform(size=(3000, 3)), rng.uniform(size=(3000, 3))
-    plain = DensityTree().fit(train).score_samples(test).mean()
-    cv = DensityTree(cv_folds=5).fit(train).score_samples(test).mean()
+    plain = _single_tree().fit(train).score_samples(test).mean()
+    cv = _single_tree(cv_folds=5).fit(train).score_samples(test).mean()
     assert cv > plain + 0.05
     assert abs(cv) < 0.1  # the true log-density is 0
     with pytest.raises(ValueError, match="cv_folds"):
-        DensityTree(cv_folds=1).fit(train)
+        _single_tree(cv_folds=1).fit(train)
+
+
+def test_density_tree_files_load_as_one_tree_forests() -> None:
+    # Files saved by the removed DensityTree carry its name and parameters.
+    X = np.random.default_rng(1).normal(size=(500, 2))
+    forest = _single_tree().fit(X)
+    meta = json.loads(forest._metadata())
+    meta["estimator"] = "DensityTree"
+    for k in ("n_estimators", "max_features", "sample_fraction"):
+        del meta["params"][k]
+    old = forest._model.to_bytes(json.dumps(meta))
+    loaded = bamboo.DensityForest.from_bytes(old)
+    assert isinstance(loaded, DensityForest)
+    assert loaded.get_params() == forest.get_params()
+    np.testing.assert_array_equal(loaded.density(X), forest.density(X))
+    assert not hasattr(bamboo, "DensityTree")
 
 
 def test_isolation_forest_sample_weight_acts_like_repeated_rows() -> None:

@@ -18,7 +18,7 @@ becomes wrong, fix the rule in the same change.
 |---|---|---|---|
 | Bamboo Random Forest | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTrees*` (via `splitter="random"`) | `models::forest` | scikit-learn RandomForest |
 | Bamboo Boost | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
-| Bamboo Density Estimation | `DensityTree`, `DensityForest` | `models::density` | mlpack DET (Ram & Gray 2011) |
+| Bamboo Density Estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | mlpack DET (Ram & Gray 2011) |
 | Bamboo Probabilistic Regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Bamboo Isolation Forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Bamboo Random Embeddings | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |

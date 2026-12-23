@@ -30,6 +30,16 @@ from bamboo._geo import GeoPoint, geo_section, parse_layers, parse_points, store
 
 _REGISTRY: dict[str, type[BambooEstimator]] = {}
 
+# Estimators removed from the API whose saved files still load: old name ->
+# (current class name, parameters that reproduce the old estimator).
+_RENAMED: dict[str, tuple[str, dict[str, Any]]] = {
+    # A density tree was a one-tree forest on all rows (same core model).
+    "DensityTree": (
+        "DensityForest",
+        {"n_estimators": 1, "max_features": None, "sample_fraction": 1.0},
+    ),
+}
+
 
 class NotFittedError(ValueError, AttributeError):
     """Raised when a method needs a fitted estimator."""
@@ -605,9 +615,13 @@ class BambooEstimator:
         """
         model, meta_text = _core.CoreModel.from_bytes(bytes(data))
         meta = json.loads(meta_text)
-        cls = _REGISTRY[meta["estimator"]]
+        name, params = meta["estimator"], meta["params"]
+        if name in _RENAMED:
+            name, implied = _RENAMED[name]
+            params = {**implied, **params}
+        cls = _REGISTRY[name]
         est = cls.__new__(cls)
-        for k, v in meta["params"].items():
+        for k, v in params.items():
             setattr(est, k, v)
         est._model = model
         est._summary = json.loads(model.summary_json())

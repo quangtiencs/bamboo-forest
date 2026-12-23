@@ -17,7 +17,6 @@ Unsupervised
 
 .. autoclass:: IsolationForest
 .. autoclass:: RandomTreesEmbedding
-.. autoclass:: DensityTree
 .. autoclass:: DensityForest
 
 Encoders

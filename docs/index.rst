@@ -10,7 +10,7 @@ Product                                    Estimators
 ========================================  ===========================================
 Bamboo Random Forest                       :class:`~bamboo.RandomForestClassifier`, :class:`~bamboo.RandomForestRegressor`
 Bamboo Boost                               :class:`~bamboo.BoostClassifier`, :class:`~bamboo.BoostRegressor`
-Bamboo Density Estimation                  :class:`~bamboo.DensityTree`, :class:`~bamboo.DensityForest`
+Bamboo Density Estimation                  :class:`~bamboo.DensityForest`
 Bamboo Probabilistic Regression            :class:`~bamboo.ProbabilisticRegressor`
 Bamboo Isolation Forest                    :class:`~bamboo.IsolationForest`
 Bamboo Random Embeddings                   :class:`~bamboo.RandomTreesEmbedding`

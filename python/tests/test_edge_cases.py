@@ -41,7 +41,7 @@ ESTIMATORS: dict[str, Callable[[], Any]] = {
     "probreg_gamma": lambda: bamboo.ProbabilisticRegressor("gamma", n_estimators=10),
     "isolation": lambda: bamboo.IsolationForest(n_estimators=5),
     "embedding": lambda: bamboo.RandomTreesEmbedding(n_estimators=5),
-    "density_tree": lambda: bamboo.DensityTree(),
+    "density_tree": lambda: bamboo.DensityForest(n_estimators=1, sample_fraction=1.0),
     "density_forest": lambda: bamboo.DensityForest(n_estimators=5),
     "target_encoder": lambda: bamboo.OrderedTargetEncoder(),
     "frequency_encoder": lambda: bamboo.FrequencyEncoder(),
