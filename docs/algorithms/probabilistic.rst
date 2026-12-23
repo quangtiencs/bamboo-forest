@@ -152,6 +152,64 @@ amounts driven by another), the held-out NLL was 1.890 for ``hurdle_gamma``,
 1.912 for ``hurdle_lognormal`` and 1.936 for the Tweedie (:math:`p = 1.5`),
 which also took six times longer to fit.
 
+Multivariate normal and Student-t
+---------------------------------
+
+``multivariate_normal`` and ``multivariate_student_t`` (fixed ``df``) model a
+``d``-dimensional outcome jointly: prices of related products, positions,
+channels of a sensor, the outputs of a simulation. A 2-D ``y`` selects
+``n_outputs = d``. As in NGBoost's ``MultivariateNormal``, the parameters are the
+location :math:`\mu` and the lower-triangular Cholesky factor :math:`L` of the
+precision matrix, :math:`\Sigma^{-1} = L L^\top`, with the logarithm of its
+diagonal: :math:`d + d(d+1)/2` unconstrained values, each a valid distribution.
+With the whitened residual :math:`z = L^\top (y - \mu)`,
+
+.. math::
+
+   -\log p = \tfrac d2 \log 2\pi - \textstyle\sum_i \log L_{ii} + \tfrac12 |z|^2
+   \quad\text{or}\quad
+   c_{\nu,d} - \textstyle\sum_i \log L_{ii} + \tfrac{\nu+d}2 \log(1 + |z|^2/\nu).
+
+The Fisher information is block diagonal. With :math:`M = L^{-\top}`,
+:math:`\Sigma = M M^\top` and :math:`c = (\nu+d)/(\nu+d+2)` (:math:`c = 1` for the
+normal), it is :math:`c\,\Sigma^{-1}` for :math:`\mu` and, for entries
+:math:`L_{ij}, L_{kl}`,
+
+.. math::
+
+   c\,(\delta_{jl}\Sigma_{ik} + M_{il} M_{kj}) - (1 - c) M_{ij} M_{kl}
+
+(times :math:`L_{ii}` for each log-diagonal entry). The Student-t case follows
+from writing :math:`z` through a vector uniform on the sphere of dimension
+:math:`\nu + d`, whose fourth moments are :math:`(\delta\delta + \delta\delta +
+\delta\delta)/((\nu+d)(\nu+d+2))` (Lange, Little & Taylor 1989). The natural
+gradient of the location is closed-form, :math:`(w/c)(\mu - y)` with
+:math:`w = (\nu+d)/(\nu+|z|^2)` (1 for the normal); the factor's solves a
+:math:`d(d+1)/2` system per row. The starting point is the sample mean and
+covariance (normal) or 50 EM iterations (Student-t). Tests check gradients against
+finite differences, the Fisher information against Monte-Carlo estimates and the
+density's integral.
+
+``predict`` returns the means (``n × d``), ``predict_covariance`` the covariance
+matrices (``n × d × d``; :math:`\nu/(\nu-2)` times the scale matrix for the
+Student-t), ``predict_variance`` their diagonals, ``predict_params`` the locations
+and the lower triangle of the covariance (normal) or scale (Student-t) matrices,
+and ``log_likelihood`` / ``score`` the joint log-density. CDFs, quantiles, CRPS
+and censoring are univariate only. On 5 000 rows of two outputs whose correlation
+varies with a feature from −0.8 to 0.8, the held-out log-likelihood was −1.994
+(normal) and −1.998 (Student-t, ``df=10``) against −2.082 for two independent
+normals; the predicted correlation was off by 0.06 on average (0.35 s to fit).
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(0)
+   >>> X = rng.uniform(-1, 1, size=(2000, 2))
+   >>> e = rng.multivariate_normal([0, 0], [[1, 0.6], [0.6, 1]], size=2000)
+   >>> Y = np.column_stack([X[:, 0], -X[:, 1]]) + e
+   >>> m = bamboo.ProbabilisticRegressor("multivariate_normal").fit(X, Y)
+   >>> m.predict(X[:3]).shape, m.predict_covariance(X[:3]).shape
+   ((3, 2), (3, 2, 2))
+
 Censored targets (survival analysis)
 ------------------------------------
 
@@ -264,5 +322,4 @@ and of ``scipy.integrate`` in the Python tests.
    >>> bool(crps.mean() < mae.mean())   # a calibrated distribution beats its mean
    True
 
-Planned: zero-inflated negative binomial, Tweedie (compound Poisson–gamma),
-mixtures (see :doc:`../design/roadmap`).
+Planned: mixtures (see :doc:`../design/roadmap`).

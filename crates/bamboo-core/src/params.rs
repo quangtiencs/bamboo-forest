@@ -467,7 +467,16 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
     let name = p.str("distribution", "normal")?;
     let df = p.opt_f64("df")?;
     let power = p.opt_f64("tweedie_power")?;
-    let dist = Distribution::parse(&name, df, power)?;
+    let mut dist = Distribution::parse(&name, df, power)?;
+    let n_outputs = p.opt_usize("n_outputs")?;
+    match &mut dist {
+        Distribution::Multivariate(m) => m.dim = n_outputs.unwrap_or(2),
+        _ => ensure_param!(
+            n_outputs.is_none_or(|k| k == 1),
+            "distribution '{name}' has one output; use 'multivariate_normal' or \
+             'multivariate_student_t' for several"
+        ),
+    }
     let d = ProbRegConfig::default_for(dist);
     Ok(ProbRegConfig {
         distribution: dist,

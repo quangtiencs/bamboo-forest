@@ -216,7 +216,8 @@ pub fn kind(model: &Model) -> &'static str {
 /// `score_samples`, `decision_function`; target encoder — `transform`, `ordered`
 /// (leakage-free training encoding, needs `y`); embedding — `leaves` (global one-hot
 /// column per tree); density — `density`, `log_density`; probreg — `predict`
-/// (mean), `params`, `raw`, `variance`, `leaves`, `shap`. `leaves` is the leaf
+/// (mean, `n x d` for a `d`-dimensional distribution), `params`, `raw`,
+/// `variance` (marginal, `n x d`), `covariance` (`n x d x d`), `leaves`, `shap`. `leaves` is the leaf
 /// index of each row in each tree (`n x n_trees`). `shap` is row-major
 /// `n x (n_features + 1) x k` SHAP values of the raw output (`shap_interactions`:
 /// `n x (n_features + 1) x (n_features + 1) x k` interaction values) (forest: prediction;
@@ -409,12 +410,21 @@ pub fn predict(
                 y.ok_or_else(|| BambooError::InvalidData("the 'ordered' view requires y".into()))?;
             (m.ordered(data, y)?, m.specs.len())
         }
-        (Model::ProbReg(m), "predict") => (m.predict_mean(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "predict") => {
+            (m.predict_mean(data, n_jobs)?, m.distribution.target_dim())
+        }
         (Model::ProbReg(m), "params") => {
             (m.predict_params(data, n_jobs)?, m.distribution.n_params())
         }
         (Model::ProbReg(m), "raw") => (m.predict_raw(data, n_jobs)?, m.distribution.n_params()),
-        (Model::ProbReg(m), "variance") => (m.predict_variance(data, n_jobs)?, 1),
+        (Model::ProbReg(m), "variance") => (
+            m.predict_variance(data, n_jobs)?,
+            m.distribution.target_dim(),
+        ),
+        (Model::ProbReg(m), "covariance") => (
+            m.predict_covariance(data, n_jobs)?,
+            m.distribution.target_dim().pow(2),
+        ),
         (Model::ProbReg(m), "cdf") => {
             let y =
                 y.ok_or_else(|| BambooError::InvalidData("the 'cdf' view requires y".into()))?;
@@ -543,6 +553,7 @@ pub fn summary_json(model: &Model) -> String {
             fields.push(("priors".into(), json_list(&priors)));
         }
         Model::ProbReg(m) => {
+            fields.push(("n_outputs".into(), m.distribution.target_dim().to_string()));
             fields.push((
                 "feature_importances".into(),
                 json_list(&m.feature_importances),

@@ -1,7 +1,7 @@
 //! Primitive and structural encoders / decoders of the binary format.
 
 use crate::data::{FeatureKind, FeatureSpec};
-use crate::distribution::{Distribution, Positive};
+use crate::distribution::{Distribution, Multivariate, MvFamily, Positive};
 use crate::encoding::OrderedTargetEncoder;
 use crate::error::{BambooError, Result};
 use crate::features::{
@@ -446,6 +446,17 @@ fn encode_dist(w: &mut Writer, d: &Distribution) {
         Distribution::Tweedie { power } => (17, power),
         Distribution::Hurdle(Positive::Gamma) => (18, 0.0),
         Distribution::Hurdle(Positive::LogNormal) => (19, 0.0),
+        Distribution::Multivariate(m) => {
+            // Tag, degrees of freedom (0 for the normal), then the dimension.
+            let (tag, df) = match m.family {
+                MvFamily::Normal => (20, 0.0),
+                MvFamily::StudentT { df } => (21, df),
+            };
+            w.u8(tag);
+            w.f64(df);
+            w.u32(m.dim as u32);
+            return;
+        }
     };
     w.u8(tag);
     w.f64(p);
@@ -475,6 +486,14 @@ fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
         17 => Distribution::Tweedie { power: p },
         18 => Distribution::Hurdle(Positive::Gamma),
         19 => Distribution::Hurdle(Positive::LogNormal),
+        20 | 21 => Distribution::Multivariate(Multivariate {
+            family: if tag == 20 {
+                MvFamily::Normal
+            } else {
+                MvFamily::StudentT { df: p }
+            },
+            dim: r.u32()? as usize,
+        }),
         _ => return Err(bad("distribution")),
     })
 }

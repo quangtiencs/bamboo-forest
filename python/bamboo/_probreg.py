@@ -53,7 +53,10 @@ AUTO_VALIDATION_MIN_ROWS = 500
     ``tweedie`` for pure premiums (a point mass at zero plus a continuous
     part), ``hurdle_gamma`` / ``hurdle_lognormal`` when the zeros and the
     positive amounts have separate drivers (claim costs, healthcare spending),
-    ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
+    ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails,
+    ``multivariate_normal`` / ``multivariate_student_t`` for several correlated
+    outputs (a 2-D ``y``; the predicted covariance matrices come from
+    ``predict_covariance``).
     Each iteration fits one multi-output tree to the natural gradients of all
     parameters, followed by a line search.
     """,
@@ -140,8 +143,9 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         ----------
         X : array-like, pandas/polars DataFrame or mapping
             Training data.
-        y : array-like of shape (n_samples,) or str
+        y : array-like of shape (n_samples,) or (n_samples, n_outputs), or str
             Targets (in the support of the distribution), or a column name of ``X``.
+            2-D for the multivariate distributions.
         sample_weight : array-like of shape (n_samples,), optional
             Sample weights.
         eval_set : tuple, optional
@@ -168,6 +172,16 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         """
         columns, y = self._prepare_fit(X, y)
         y = np.asarray(y, dtype=np.float64)
+        multivariate = str(self.distribution).startswith("multivariate_")
+        if multivariate and y.ndim != 2:
+            raise ValueError(f"{self.distribution} needs a 2-D y (n_samples, n_outputs)")
+        if not multivariate and y.ndim != 1:
+            raise ValueError(
+                "a 2-D y needs distribution='multivariate_normal' or 'multivariate_student_t'"
+            )
+        if multivariate and (censored is not None or y_upper is not None):
+            raise ValueError("censored targets need a univariate distribution")
+        outputs = {"n_outputs": y.shape[1]} if multivariate else {}
         sample_weight = check_sample_weight(sample_weight, len(y))
         cens = _upper_bounds(y, censored, y_upper)
         eval_cens = None
@@ -197,7 +211,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
             extra_set = (*eval_set[2:], None, None)
             eval_cens = _upper_bounds(eval_data[1], extra_set[0], extra_set[1])
         # Early stopping applies whenever validation data exists.
-        extra = None if eval_data is not None else {"early_stopping_rounds": None}
+        extra = {**outputs, **({} if eval_data is not None else {"early_stopping_rounds": None})}
         self._fit_core(columns, y, sample_weight, extra, eval_data, cens, eval_cens)
         return self
 
@@ -206,6 +220,12 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         """Names of the distribution parameters returned by ``predict_params``."""
         self._check_fitted()
         return list(self._summary["param_names"])
+
+    @property
+    def n_outputs_(self) -> int:
+        """Dimension of the outcome (columns of a 2-D ``y``)."""
+        self._check_fitted()
+        return int(self._summary.get("n_outputs", 1))
 
     @property
     def best_iteration_(self) -> int | None:
@@ -223,10 +243,13 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
 
         Returns
         -------
-        ndarray of shape (n_samples,)
-            Means.
+        ndarray of shape (n_samples,) or (n_samples, n_outputs)
+            Means (2-D for a multivariate distribution).
         """
-        return self._predict_view(X, "predict")[:, 0]
+        return self._squeeze(self._predict_view(X, "predict"))
+
+    def _squeeze(self, values: np.ndarray) -> np.ndarray:
+        return values if self.n_outputs_ > 1 else values[:, 0]
 
     def predict_params(self, X: Any) -> dict[str, np.ndarray]:
         """Distribution parameters per sample.
@@ -254,10 +277,26 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
 
         Returns
         -------
-        ndarray of shape (n_samples,)
-            Variances.
+        ndarray of shape (n_samples,) or (n_samples, n_outputs)
+            Variances (marginal variances for a multivariate distribution).
         """
-        return self._predict_view(X, "variance")[:, 0]
+        return self._squeeze(self._predict_view(X, "variance"))
+
+    def predict_covariance(self, X: Any) -> np.ndarray:
+        """Conditional covariance matrices.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_outputs, n_outputs)
+            Covariance matrices (``1 x 1`` for a univariate distribution).
+        """
+        k = self.n_outputs_
+        return self._predict_view(X, "covariance").reshape(-1, k, k)
 
     def predict_cdf(self, X: Any, y: Any) -> np.ndarray:
         """Predicted probability ``P(Y <= y)`` for each sample.
@@ -285,7 +324,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         ----------
         X : array-like or DataFrame
             Input samples.
-        y : array-like of shape (n_samples,)
+        y : array-like of shape (n_samples,) or (n_samples, n_outputs)
             Observed targets.
 
         Returns
@@ -293,7 +332,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         ndarray of shape (n_samples,)
             Log-likelihoods.
         """
-        y = np.ascontiguousarray(y, dtype=np.float64)
+        y = np.ascontiguousarray(y, dtype=np.float64).ravel()
         return -self._predict_view(X, "nll", y)[:, 0]
 
     def crps(self, X: Any, y: Any) -> np.ndarray:

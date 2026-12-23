@@ -7,9 +7,11 @@
 //! Monte-Carlo estimates in the tests.
 
 mod hurdle;
+pub mod multivariate;
 pub mod special;
 
 pub use hurdle::Positive;
+pub use multivariate::{Multivariate, MvFamily};
 
 use crate::error::{BambooError, Result, ensure_data};
 use special::{beta_inc, digamma, gamma_p, gamma_q, lgamma, norm_cdf, norm_ppf, trigamma};
@@ -126,6 +128,11 @@ pub enum Distribution {
     /// `θ = (μ, log β)`, Gumbel (maximum) distribution. Extremes: annual maxima of
     /// floods, wind speeds, demand peaks.
     Gumbel,
+    /// `θ = (μ, L)`: multivariate normal or Student-t of a `d`-dimensional outcome,
+    /// `L` the Cholesky factor of the precision matrix (see [`multivariate`]).
+    /// Joint, correlated targets (several prices, positions, sensor channels).
+    /// Only the row-wise methods (`*_row`, `init`, `natural_params`) apply.
+    Multivariate(Multivariate),
 }
 
 /// Largest number of distribution parameters.
@@ -348,6 +355,16 @@ impl Distribution {
             "gumbel" => Self::Gumbel,
             "hurdle_gamma" => Self::Hurdle(Positive::Gamma),
             "hurdle_lognormal" => Self::Hurdle(Positive::LogNormal),
+            "multivariate_normal" => Self::Multivariate(Multivariate {
+                family: MvFamily::Normal,
+                dim: 2,
+            }),
+            "multivariate_student_t" => Self::Multivariate(Multivariate {
+                family: MvFamily::StudentT {
+                    df: df.unwrap_or(3.0),
+                },
+                dim: 2,
+            }),
             _ => {
                 return Err(BambooError::InvalidParameter(format!(
                     "unknown distribution '{name}'"
@@ -359,6 +376,7 @@ impl Distribution {
     /// Number of parameters.
     pub fn n_params(&self) -> usize {
         match self {
+            Self::Multivariate(m) => m.n_params(),
             Self::Poisson | Self::Exponential => 1,
             Self::ZeroInflatedNegativeBinomial | Self::Hurdle(_) => 3,
             _ => 2,
@@ -366,8 +384,9 @@ impl Distribution {
     }
 
     /// Names of the natural (constrained) parameters returned by [`Self::natural_params`].
-    pub fn param_names(&self) -> &'static [&'static str] {
-        match self {
+    pub fn param_names(&self) -> Vec<String> {
+        let names: &[&str] = match self {
+            Self::Multivariate(m) => return m.param_names(),
             Self::Normal | Self::StudentT { .. } => &["loc", "scale"],
             Self::LogNormal => &["mu", "sigma"],
             Self::Laplace => &["loc", "scale"],
@@ -387,7 +406,8 @@ impl Distribution {
             Self::InverseGaussian => &["mean", "shape"],
             Self::Lomax => &["shape", "scale"],
             Self::Gumbel => &["loc", "scale"],
-        }
+        };
+        names.iter().map(|s| s.to_string()).collect()
     }
 
     /// Check the support of the targets.
@@ -429,6 +449,21 @@ impl Distribution {
             Self::StudentT { df } => {
                 crate::error::ensure_param!(*df > 0.0, "student_t df must be > 0")
             }
+            Self::Multivariate(m) => {
+                crate::error::ensure_param!(
+                    m.dim >= 1,
+                    "a multivariate distribution needs n_outputs >= 1"
+                );
+                if let MvFamily::StudentT { df } = m.family {
+                    crate::error::ensure_param!(df > 0.0, "multivariate_student_t df must be > 0")
+                }
+                ensure_data!(
+                    y.len() % m.dim == 0,
+                    "target length {} is not a multiple of n_outputs {}",
+                    y.len(),
+                    m.dim
+                );
+            }
             _ => {}
         }
         Ok(())
@@ -440,6 +475,7 @@ impl Distribution {
         let mean = y.iter().sum::<f64>() / n;
         let var = (y.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n).max(1e-12);
         match self {
+            Self::Multivariate(m) => m.init(y),
             Self::Normal | Self::StudentT { .. } => vec![mean, 0.5 * var.ln()],
             Self::LogNormal => {
                 let l: Vec<f64> = y.iter().map(|v| v.ln()).collect();
@@ -537,6 +573,7 @@ impl Distribution {
     /// Negative log-likelihood of one observation.
     pub fn nll(&self, y: f64, t: &[f64]) -> f64 {
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Hurdle(b) => hurdle::nll(b, y, t),
             Self::Normal => {
                 let (mu, ls) = (t[0], t[1].clamp(-CLAMP, CLAMP));
@@ -661,6 +698,7 @@ impl Distribution {
     /// Gradient of the NLL with respect to `θ`.
     pub fn grad(&self, y: f64, t: &[f64], g: &mut [f64]) {
         match *self {
+            Self::Multivariate(_) => g.iter_mut().for_each(|v| *v = f64::NAN),
             Self::Hurdle(b) => hurdle::grad(b, y, t, g),
             Self::Normal | Self::LogNormal => {
                 let x = if matches!(self, Self::LogNormal) {
@@ -798,6 +836,7 @@ impl Distribution {
     pub fn fisher(&self, y: f64, t: &[f64], f: &mut [f64]) {
         f.iter_mut().for_each(|v| *v = 0.0);
         match *self {
+            Self::Multivariate(m) => m.fisher(t, f),
             Self::Hurdle(b) => hurdle::fisher(b, y, t, f),
             Self::Normal | Self::LogNormal => {
                 f[0] = (-2.0 * t[1].clamp(-CLAMP, CLAMP)).exp();
@@ -900,6 +939,59 @@ impl Distribution {
         }
     }
 
+    /// Values per outcome (`d` for a multivariate distribution, else 1).
+    pub fn target_dim(&self) -> usize {
+        match self {
+            Self::Multivariate(m) => m.dim,
+            _ => 1,
+        }
+    }
+
+    /// True for a multivariate distribution.
+    pub fn is_multivariate(&self) -> bool {
+        matches!(self, Self::Multivariate(_))
+    }
+
+    /// Negative log-likelihood of one outcome `y` (`target_dim` values).
+    pub fn nll_row(&self, y: &[f64], t: &[f64]) -> f64 {
+        match self {
+            Self::Multivariate(m) => m.nll(y, t),
+            _ => self.nll(y[0], t),
+        }
+    }
+
+    /// Gradient of [`Self::nll_row`].
+    pub fn grad_row(&self, y: &[f64], t: &[f64], g: &mut [f64]) {
+        match self {
+            Self::Multivariate(m) => m.grad(y, t, g),
+            _ => self.grad(y[0], t, g),
+        }
+    }
+
+    /// Natural gradient of [`Self::nll_row`].
+    pub fn natural_grad_row(&self, y: &[f64], t: &[f64], out: &mut [f64]) {
+        match self {
+            Self::Multivariate(m) => m.natural_grad(y, t, out),
+            _ => self.natural_grad(y[0], t, out),
+        }
+    }
+
+    /// Mean of the outcome (`target_dim` values).
+    pub fn mean_row(&self, t: &[f64]) -> Vec<f64> {
+        match self {
+            Self::Multivariate(m) => m.mean(t),
+            _ => vec![self.mean(t)],
+        }
+    }
+
+    /// Covariance of the outcome (`target_dim²` values, row-major).
+    pub fn covariance_row(&self, t: &[f64]) -> Vec<f64> {
+        match self {
+            Self::Multivariate(m) => m.covariance(t),
+            _ => vec![self.variance(t)],
+        }
+    }
+
     /// Natural gradient `F^{-1} ∇` (with a small ridge for stability).
     pub fn natural_grad(&self, y: f64, t: &[f64], out: &mut [f64]) {
         let mut g = [0.0; MAX_PARAMS];
@@ -951,6 +1043,7 @@ impl Distribution {
     pub fn natural_params(&self, t: &[f64]) -> Vec<f64> {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
         match self {
+            Self::Multivariate(m) => m.natural_params(t),
             Self::Normal | Self::StudentT { .. } | Self::Laplace => vec![t[0], e(t[1])],
             Self::LogNormal => vec![t[0], e(t[1])],
             Self::Poisson | Self::Exponential => vec![e(t[0])],
@@ -970,6 +1063,7 @@ impl Distribution {
     pub fn mean(&self, t: &[f64]) -> f64 {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Normal | Self::Laplace => t[0],
             Self::StudentT { df } => {
                 if df > 1.0 {
@@ -1020,6 +1114,7 @@ impl Distribution {
             return f64::NAN;
         }
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Hurdle(b) => hurdle::cdf(b, y, t),
             Self::Normal => norm_cdf((y - t[0]) / e(t[1])),
             Self::LogNormal => {
@@ -1122,6 +1217,7 @@ impl Distribution {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
         let ln = |v: f64| v.max(f64::MIN_POSITIVE).ln();
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Hurdle(b) => hurdle::log_sf(b, y, t),
             Self::Normal => ln(norm_cdf(-(y - t[0]) / e(t[1]))),
             Self::LogNormal if y <= 0.0 => 0.0,
@@ -1167,6 +1263,7 @@ impl Distribution {
     /// Support of the distribution as `(lower, upper)` bounds (open or closed).
     pub fn support(&self) -> (f64, f64) {
         match self {
+            Self::Multivariate(_) => (f64::NEG_INFINITY, f64::INFINITY),
             Self::LogNormal
             | Self::Gamma
             | Self::Weibull
@@ -1282,6 +1379,7 @@ impl Distribution {
             }
         };
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Hurdle(b) => hurdle::quantile(b, p, t),
             Self::Normal => t[0] + e(t[1]) * norm_ppf(p),
             Self::LogNormal => (t[0] + e(t[1]) * norm_ppf(p)).exp(),
@@ -1364,6 +1462,7 @@ impl Distribution {
         let phi = |z: f64| (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
         let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Hurdle(b) => hurdle::crps(b, y, t),
             Self::Normal => {
                 let s = e(t[1]);
@@ -1440,6 +1539,7 @@ impl Distribution {
     pub fn variance(&self, t: &[f64]) -> f64 {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
         match *self {
+            Self::Multivariate(_) => f64::NAN,
             Self::Normal => e(2.0 * t[1]),
             Self::Laplace => 2.0 * e(2.0 * t[1]),
             Self::StudentT { df } => {

@@ -19,7 +19,8 @@ Implemented
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling, split-score noise);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
-  prediction intervals, CRPS); isolation forest (standard, extended and SCiForest, sample
+  prediction intervals, CRPS) and multivariate normal / Student-t outcomes
+  (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended and SCiForest, sample
   weights); random trees
   embedding; density estimation trees and forests.
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters

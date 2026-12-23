@@ -91,6 +91,10 @@ fn validate_targets(d: &Distribution, y: &[f64], upper: Option<&[f64]>) -> Resul
     let Some(u) = upper else {
         return d.validate(y);
     };
+    ensure_data!(
+        !d.is_multivariate(),
+        "censored targets need a univariate distribution"
+    );
     ensure_data!(u.len() == y.len(), "censoring bound length mismatch");
     let exact: Vec<f64> = (0..y.len())
         .filter(|&i| u[i] == y[i])
@@ -162,11 +166,13 @@ fn censored_init(
 /// [`ProbabilisticRegressor::fit`]).
 pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [f64]>);
 
+/// NLL of row `i` (`dim` target values; censored rows are univariate).
 #[inline]
-fn nll_at(d: &Distribution, y: f64, upper: Option<f64>, t: &[f64]) -> f64 {
-    match upper {
-        Some(hi) => d.nll_interval(y, hi, t),
-        None => d.nll(y, t),
+fn nll_at(d: &Distribution, y: &[f64], upper: Option<&[f64]>, i: usize, t: &[f64]) -> f64 {
+    let k = d.target_dim();
+    match censored_upper(upper, y, i) {
+        Some(hi) => d.nll_interval(y[i], hi, t),
+        None => d.nll_row(&y[i * k..(i + 1) * k], t),
     }
 }
 
@@ -182,7 +188,7 @@ fn mean_nll(
     threads: usize,
 ) -> f64 {
     let p = d.n_params();
-    let n = y.len();
+    let n = y.len() / d.target_dim();
     let parts = parallel::map_indexed(n.div_ceil(CHUNK), chunk_threads(n, threads), |c| {
         let mut s = 0.0;
         let mut sw = 0.0;
@@ -196,9 +202,9 @@ fn mean_nll(
                     for ((a, b), c) in t.iter_mut().zip(ti).zip(si) {
                         *a = b + scale * c;
                     }
-                    nll_at(d, y[i], censored_upper(upper, y, i), &t)
+                    nll_at(d, y, upper, i, &t)
                 }
-                None => nll_at(d, y[i], censored_upper(upper, y, i), ti),
+                None => nll_at(d, y, upper, i, ti),
             };
             s += wi * nll;
             sw += wi;
@@ -236,11 +242,15 @@ impl ProbabilisticRegressor {
             "subsample must be in (0, 1]"
         );
         let n = ds.n_rows();
-        ensure_data!(
-            n > 0 && y.len() == n,
-            "target length must match the number of rows"
-        );
         let d = cfg.distribution;
+        let dim = d.target_dim();
+        ensure_data!(
+            n > 0 && y.len() == n * dim,
+            "target length {} != {} rows x {} outputs",
+            y.len(),
+            n,
+            dim
+        );
         validate_targets(&d, y, upper)?;
         let p = d.n_params();
         let threads = parallel::resolve_threads(cfg.n_jobs);
@@ -277,7 +287,7 @@ impl ProbabilisticRegressor {
         let mut eval_state = match eval {
             Some((ed, ey, ec)) => {
                 ed.check_schema(&ds.specs())?;
-                ensure_data!(ey.len() == ed.n_rows(), "eval target length mismatch");
+                ensure_data!(ey.len() == ed.n_rows() * dim, "eval target length mismatch");
                 validate_targets(&d, ey, ec)?;
                 let eb = binner.transform(ed, cfg.n_jobs)?;
                 let et: Vec<f64> = (0..ed.n_rows())
@@ -310,9 +320,10 @@ impl ProbabilisticRegressor {
                     for (j, gi) in gc.chunks_mut(p).enumerate() {
                         let i = ci * CHUNK + j;
                         let t = &theta[i * p..(i + 1) * p];
+                        let yi = &y[i * dim..(i + 1) * dim];
                         match (censored_upper(upper, y, i), cfg.natural_gradient) {
-                            (None, true) => d.natural_grad(y[i], t, gi),
-                            (None, false) => d.grad(y[i], t, gi),
+                            (None, true) => d.natural_grad_row(yi, t, gi),
+                            (None, false) => d.grad_row(yi, t, gi),
                             (Some(hi), true) => d.natural_grad_interval(y[i], hi, t, gi),
                             (Some(hi), false) => d.grad_interval(y[i], hi, t, gi),
                         }
@@ -387,7 +398,7 @@ impl ProbabilisticRegressor {
                 theta[i] += factor * step[i];
             }
             if let Some((eb, et, ey, ec)) = eval_state.as_mut() {
-                for i in 0..ey.len() {
+                for i in 0..ey.len() / dim {
                     let v = tree.leaf_value(tree.leaf_index_binned(eb, i));
                     for j in 0..p {
                         et[i * p + j] += v[j];
@@ -499,25 +510,51 @@ impl ProbabilisticRegressor {
             .collect())
     }
 
-    /// Conditional means.
+    /// Conditional means, row-major `n x target_dim`.
     pub fn predict_mean(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
-        let p = self.distribution.n_params();
-        let raw = self.predict_raw(ds, n_jobs)?;
-        Ok(raw.chunks(p).map(|t| self.distribution.mean(t)).collect())
-    }
-
-    /// Conditional variances.
-    pub fn predict_variance(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
         let p = self.distribution.n_params();
         let raw = self.predict_raw(ds, n_jobs)?;
         Ok(raw
             .chunks(p)
-            .map(|t| self.distribution.variance(t))
+            .flat_map(|t| self.distribution.mean_row(t))
             .collect())
+    }
+
+    /// Conditional (marginal) variances, row-major `n x target_dim`.
+    pub fn predict_variance(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        let k = self.distribution.target_dim();
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .flat_map(|t| {
+                let c = self.distribution.covariance_row(t);
+                (0..k).map(move |a| c[a * k + a])
+            })
+            .collect())
+    }
+
+    /// Conditional covariance matrices, row-major `n x target_dim x target_dim`.
+    pub fn predict_covariance(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        let p = self.distribution.n_params();
+        let raw = self.predict_raw(ds, n_jobs)?;
+        Ok(raw
+            .chunks(p)
+            .flat_map(|t| self.distribution.covariance_row(t))
+            .collect())
+    }
+
+    fn univariate(&self, what: &str) -> Result<()> {
+        ensure_data!(
+            !self.distribution.is_multivariate(),
+            "{what} is only available for univariate distributions"
+        );
+        Ok(())
     }
 
     /// Per-row `P(Y <= y_i | x_i)`.
     pub fn cdf(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        self.univariate("the CDF")?;
         ensure_data!(y.len() == ds.n_rows(), "y length mismatch");
         let p = self.distribution.n_params();
         let raw = self.predict_raw(ds, n_jobs)?;
@@ -530,6 +567,7 @@ impl ProbabilisticRegressor {
 
     /// Per-row quantile of level `levels[i]` (in `[0, 1]`).
     pub fn quantile(&self, ds: &Dataset<'_>, levels: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        self.univariate("the quantile function")?;
         ensure_data!(levels.len() == ds.n_rows(), "levels length mismatch");
         ensure_data!(
             levels.iter().all(|q| (0.0..=1.0).contains(q)),
@@ -544,20 +582,22 @@ impl ProbabilisticRegressor {
             .collect())
     }
 
-    /// Per-row negative log-likelihood of `y`.
+    /// Per-row negative log-likelihood of `y` (row-major `n x target_dim`).
     pub fn nll(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
-        ensure_data!(y.len() == ds.n_rows(), "target length mismatch");
+        let k = self.distribution.target_dim();
+        ensure_data!(y.len() == ds.n_rows() * k, "target length mismatch");
         let p = self.distribution.n_params();
         let raw = self.predict_raw(ds, n_jobs)?;
         Ok(raw
             .chunks(p)
-            .zip(y)
-            .map(|(t, &yi)| self.distribution.nll(yi, t))
+            .zip(y.chunks(k))
+            .map(|(t, yi)| self.distribution.nll_row(yi, t))
             .collect())
     }
 
     /// Per-row continuous ranked probability score (lower is better).
     pub fn crps(&self, ds: &Dataset<'_>, y: &[f64], n_jobs: i32) -> Result<Vec<f64>> {
+        self.univariate("the CRPS")?;
         ensure_data!(y.len() == ds.n_rows(), "target length mismatch");
         ensure_data!(
             y.iter().all(|v| v.is_finite()),

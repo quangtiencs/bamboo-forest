@@ -244,9 +244,10 @@ PARAMS: dict[str, tuple[str, str]] = {
         "'zero_inflated_negative_binomial' ('zinb'), 'tweedie', 'hurdle_gamma', "
         "'hurdle_lognormal', "
         "'exponential', 'gamma', 'weibull', 'loglogistic', 'inverse_gaussian', "
-        "'lomax', 'gumbel' or 'beta'.",
+        "'lomax', 'gumbel' or 'beta'; for a 2-D ``y`` (several correlated outputs) "
+        "'multivariate_normal' or 'multivariate_student_t'.",
     ),
-    "df": ("float", "Degrees of freedom of the Student-t distribution."),
+    "df": ("float", "Degrees of freedom of the (multivariate) Student-t distribution."),
     "natural_gradient": (
         "bool",
         "Use natural gradients (NGBoost); ``False`` = ordinary gradients.",
