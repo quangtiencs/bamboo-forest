@@ -66,7 +66,7 @@ test-python: dev ## pytest (includes doctests)
 	cd $(PYDIR) && ../$(VENV)/bin/python -m pytest -q
 
 test-js: wasm ## node --test
-	cd $(JSDIR) && node --test test/
+	cd $(JSDIR) && node --test 'test/**/*.test.ts'
 
 test-interop: dev wasm ## A model saved from Python is loaded and used from JS
 	$(PY) scripts/interop_check.py

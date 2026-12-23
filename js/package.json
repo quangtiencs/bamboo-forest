@@ -27,7 +27,7 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "test": "node --test test/"
+    "test": "node --test 'test/**/*.test.ts'"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
