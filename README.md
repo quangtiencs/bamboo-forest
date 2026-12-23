@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#installation">Installation</a> ·
+  <a href="#gallery">Gallery</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#models">Models</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
@@ -57,6 +58,55 @@ make setup   # .venv, npm packages, wasm target
 make dev     # build the Python extension in place
 make dist    # wheel, sdist and npm tarball in dist/
 ```
+
+## Gallery
+
+Each figure comes from a script in [`examples/`](examples) that compares Bamboo Forest
+models on synthetic data; click a figure to read its script. `make gallery` redraws
+them all (`python examples/plot_<topic>.py` runs one).
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_decision_boundaries.py"><img src="docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
+<sub>Decision boundaries: random forest, extra trees and boosting</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_prediction_intervals.py"><img src="docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
+<sub>Prediction intervals when the noise grows with x</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_geographic_features.py"><img src="docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
+<sub>Districts and a river as geographic layers</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_multivariate_regression.py"><img src="docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
+<sub>Correlated outputs: predicted covariance</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_censored_survival.py"><img src="docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
+<sub>Right-censored durations: censored likelihood</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_monotone_constraints.py"><img src="docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
+<sub>Monotone constraints: demand falls with price</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_isolation_forest.py"><img src="docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
+<sub>Anomaly scores: standard, extended, generalized</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_density_forest.py"><img src="docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
+<sub>Density estimation: one tree against forests</sub>
+</td>
+</tr>
+</table>
 
 ## Quick start
 

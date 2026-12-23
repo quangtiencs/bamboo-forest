@@ -22,7 +22,7 @@ pandas = ["pandas>=1.5"]
 polars = ["polars>=0.20"]
 
 [dependency-groups]
-dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2"]
+dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2", "matplotlib>=3.8"]
 
 [tool.maturin]
 manifest-path = "../crates/bamboo_forest_python/Cargo.toml"
@@ -43,6 +43,10 @@ ignore = ["D105", "D107", "D203", "D213", "D413", "N803", "N806"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
+"../examples/*" = ["D103", "N816"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["bamboo_forest", "_gallery"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"

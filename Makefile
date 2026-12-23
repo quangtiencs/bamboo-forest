@@ -12,14 +12,14 @@ PYDIR     := python
 JSDIR     := js
 
 .PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
-        test-interop docs docs-check check bench dist clean commits hooks
+        test-interop docs docs-check check bench gallery dist clean commits hooks
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
 setup: ## Create .venv, install dev tools, wasm target and npm deps
 	$(UV) venv --python 3.12 $(VENV)
-	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime
+	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime matplotlib
 	rustup target add $(WASM_TGT)
 	cd $(JSDIR) && $(NPM) install
 
@@ -35,18 +35,18 @@ build: dev wasm ## Build every artifact (Python extension, wasm, JS dist)
 
 fmt: ## Format Rust, Python and TypeScript
 	cargo fmt --all
-	cd $(PYDIR) && ../$(VENV)/bin/ruff format . && ../$(VENV)/bin/ruff check --fix -q .
+	cd $(PYDIR) && ../$(VENV)/bin/ruff format . ../examples && ../$(VENV)/bin/ruff check --fix -q . ../examples
 	cd $(JSDIR) && npx biome format --write .
 
 fmt-check: ## Check formatting
 	cargo fmt --all -- --check
-	cd $(PYDIR) && ../$(VENV)/bin/ruff format --check .
+	cd $(PYDIR) && ../$(VENV)/bin/ruff format --check . ../examples
 	cd $(JSDIR) && npx biome format .
 
 lint: commits ## clippy -D warnings, ruff, biome, commit messages
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p bamboo_forest_wasm --target $(WASM_TGT) -- -D warnings
-	cd $(PYDIR) && ../$(VENV)/bin/ruff check .
+	cd $(PYDIR) && ../$(VENV)/bin/ruff check . ../examples
 	cd $(JSDIR) && npx biome lint .
 
 commits: ## Commit messages follow Conventional Commits (AGENTS.md)
@@ -82,6 +82,9 @@ check: fmt-check lint typecheck test docs ## Everything CI runs
 bench: ## Rough training timings of the core
 	cargo run --release -q --example bench -p bamboo_forest_core -- 500 30
 	cargo run --release -q --example bench -p bamboo_forest_core -- 50000 30
+
+gallery: ## Redraw the README gallery (examples/plot_*.py -> docs/_static/gallery/)
+	cd examples && for f in plot_*.py; do ../$(PY) $$f || exit 1; done
 
 dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs
 	rm -rf dist && mkdir -p dist
