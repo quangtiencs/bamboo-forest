@@ -32,6 +32,9 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/data/                Column views (zero-copy, strided), Dataset, feature types
   src/binning/             Discretizers: quantile (sklearn HGB-like, default), greedy log-sum (CatBoost-like)
   src/encoding/            Standalone categorical encoders (ordered target statistics, ...)
+  src/features/            Feature pipelines fitted and stored with a model (geographic features)
+  src/geo/                 WKT / WKB / GeoJSON readers, containment and distance indexes
+  src/json.rs              Full JSON parser for structured inputs (GeoJSON, pipeline specs)
   src/tree/                Tree config (incl. monotone constraints), histograms, split search,
                            growth policies, tree structures, TreeSHAP (tree::shap)
   src/objective/           Losses for boosting (grad/hess, init score, link)
@@ -92,7 +95,7 @@ it as a commit-msg hook). Commits before its `BASELINE` predate the convention a
 - `type`: `feat` (new capability), `fix` (bug), `perf` (faster, same results), `refactor`,
   `docs`, `test`, `build` (Makefile, Cargo, packaging), `ci`, `chore`, `revert`.
 - `scope` (optional, comma-separated): `core`, `data`, `binning`, `tree`, `forest`, `boost`,
-  `probreg`, `density`, `isolation`, `embedding`, `encoding`, `shap`, `onnx`, `io`, `params`,
+  `probreg`, `density`, `isolation`, `embedding`, `encoding`, `geo`, `shap`, `onnx`, `io`, `params`,
   `python`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
   means adding it to `SCOPES` in the script in the same commit.
 - Description: imperative, starts in lowercase (acronyms such as `ONNX` excepted), no final
@@ -114,7 +117,8 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   detected by duck typing (never imported at module import time).
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
-- Python dev: ruff, ty, pytest, sphinx (+ scikit-learn only in tests/benchmarks).
+- Python dev: ruff, ty, pytest, sphinx (+ scikit-learn only in tests/benchmarks, shapely only
+  in tests).
 
 ## Architecture rules
 

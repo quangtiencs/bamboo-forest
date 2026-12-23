@@ -33,13 +33,18 @@ Implemented
   isolation forests.
 * Python package (numpy, pandas, polars, mappings, vector and text features,
   label by column name, pickle); TypeScript package for Node and browsers.
+* Feature pipelines in the core, stored with the model (ADR-19): geographic
+  features from latitude / longitude or point-geometry columns against layers
+  of WKT / WKB / GeoJSON geometries (region of the first or of every containing
+  polygon, distance in metres to the nearest geometry), in Python and JavaScript.
 
 Planned
 -------
 
 Data
-   Text: multi-token categorical-set splits in the core, n-grams, text input in
-   JavaScript; Arrow C data interface input.
+   Text in the core feature pipeline (text input in JavaScript), n-grams,
+   multi-token categorical-set splits (then also as the representation of
+   ``mode="all"`` geographic regions); Arrow C data interface input.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.

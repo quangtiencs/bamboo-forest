@@ -24,6 +24,8 @@ export interface BambooExports {
     cLen: number,
     paramsPtr: number,
     paramsLen: number,
+    pipelinePtr: number,
+    pipelineLen: number,
   ): number;
   bb_predict(
     handle: number,

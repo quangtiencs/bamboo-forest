@@ -89,6 +89,8 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
+        geo_features: Any = None,
+        geo_processing: Any = None,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -112,6 +114,8 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
+        self.geo_features = geo_features
+        self.geo_processing = geo_processing
         self.n_jobs = n_jobs
         self.random_state = random_state
 

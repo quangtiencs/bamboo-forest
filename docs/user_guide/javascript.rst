@@ -36,5 +36,24 @@ outcome per row:
 ``"target_encoder"`` kind gives ordered target statistics through the
 ``"transform"`` and ``"ordered"`` views.
 
+Geographic features (see :ref:`geographic-features`) use the same specification
+as the core, with column indices for the points:
+
+.. code-block:: ts
+
+   const clf = new BoostClassifier(bb, { n_iter: 100 }, undefined, {
+     geo: {
+       points: [{ name: "home", lat: 0, lng: 1 }],
+       layers: [
+         { name: "district", calcer: "region", geometries: featureCollection,
+           ids: { property: "code" } },
+         { name: "road", calcer: "distance", geometries: ["LINESTRING (106.7 10.8, 106.8 10.9)"] },
+       ],
+     },
+   }).fit(rows, labels);
+
+A model trained with geographic features in Python predicts in JavaScript from
+the raw columns: the layers are stored in the model.
+
 ``make test-interop`` saves a model from Python and checks that JavaScript
 reproduces its predictions exactly.

@@ -21,7 +21,7 @@ pandas = ["pandas>=1.5"]
 polars = ["polars>=0.20"]
 
 [dependency-groups]
-dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1"]
+dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2"]
 
 [tool.maturin]
 manifest-path = "../crates/bamboo-python/Cargo.toml"

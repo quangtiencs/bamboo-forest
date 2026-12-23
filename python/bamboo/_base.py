@@ -15,15 +15,18 @@ import numpy as np
 from bamboo import _core
 from bamboo._data import (
     CoreColumn,
+    FeatureInfo,
     Schema,
     check_input,
     column_as_array,
     infer_schema,
     input_kind,
     n_rows,
+    raw_columns,
     take_rows,
     to_core_columns,
 )
+from bamboo._geo import GeoPoint, parse_layers, parse_points, pipeline_spec, stored_processing
 
 _REGISTRY: dict[str, type[BambooEstimator]] = {}
 
@@ -132,7 +135,7 @@ class BambooEstimator:
     _rename: ClassVar[dict[str, str]] = {}
     #: Python-only parameters (handled here, not forwarded to the core).
     _python_only: ClassVar[frozenset[str]] = frozenset(
-        {"categorical_features", "text_features", "random_state"}
+        {"categorical_features", "text_features", "geo_features", "geo_processing", "random_state"}
     )
 
     #: scikit-learn estimator type ("classifier", "regressor", "outlier_detector",
@@ -251,7 +254,8 @@ class BambooEstimator:
         if value is None:
             return None
         schema = self._schema
-        sources = list(dict.fromkeys(f.source for f in schema.features))
+        sources = schema.sources
+        derived = {f.name for f in schema.features if f.derived}
         if isinstance(value, (str, bytes)) or not all(
             isinstance(g, (list, tuple, set, frozenset, np.ndarray)) for g in value
         ):
@@ -264,14 +268,20 @@ class BambooEstimator:
                     if not 0 <= int(key) < len(sources):
                         raise ValueError(f"interaction_constraints: no feature at index {key}")
                     names.add(sources[int(key)])
-                elif str(key) in sources:
+                elif str(key) in sources or str(key) in derived:
                     names.add(str(key))
                 else:
                     raise ValueError(f"interaction_constraints: unknown feature {key!r}")
             groups.append(names)
         listed = set().union(*groups) if groups else set()
         groups += [{s} for s in sources if s not in listed]
-        core = [[i for i, f in enumerate(schema.features) if f.source in g] for g in groups if g]
+        # Derived features (geographic) are named by feature name; unlisted ones
+        # form groups of their own in the core.
+        core = [
+            [i for i, f in enumerate(schema.features) if (f.name if f.derived else f.source) in g]
+            for g in groups
+            if g
+        ]
         return ";".join(",".join(map(str, g)) for g in core)
 
     def _monotone_param(self, value: Any) -> str | None:
@@ -279,7 +289,8 @@ class BambooEstimator:
         if value is None:
             return None
         schema = self._schema
-        sources = list(dict.fromkeys(f.source for f in schema.features))
+        sources = schema.sources
+        derived = {f.name for f in schema.features if f.derived}
         if isinstance(value, Mapping):
             by_source: dict[str, int] = {}
             for key, c in value.items():
@@ -287,7 +298,7 @@ class BambooEstimator:
                     if not 0 <= int(key) < len(sources):
                         raise ValueError(f"monotone_constraints: no feature at index {key}")
                     by_source[sources[int(key)]] = c
-                elif str(key) in sources:
+                elif str(key) in sources or str(key) in derived:
                     by_source[str(key)] = c
                 else:
                     raise ValueError(f"monotone_constraints: unknown feature {key!r}")
@@ -301,7 +312,7 @@ class BambooEstimator:
             by_source = dict(zip(sources, values, strict=True))
         out = []
         for f in schema.features:
-            c = by_source.get(f.source, 0)
+            c = by_source.get(f.name if f.derived else f.source, 0)
             if c not in (-1, 0, 1):
                 raise ValueError(f"monotone_constraints must be -1, 0 or 1, got {c!r}")
             if c != 0 and f.kind == "categorical":
@@ -320,18 +331,61 @@ class BambooEstimator:
             y = column_as_array(x, y)
         if self._requires_y:
             y = _check_target(y, n_rows(x), type(self).__name__)
+        points = parse_points(
+            getattr(self, "geo_features", None), [n for n, _ in raw_columns(x) if n not in exclude]
+        )
         self._schema = infer_schema(
             x,
             categorical_features=getattr(self, "categorical_features", "auto"),
             text_features=getattr(self, "text_features", None),
+            geo_columns=[p.column for p in points if p.column is not None],
             exclude=exclude,
         )
-        self.n_features_in_ = len({f.source for f in self._schema.features})
+        self._pipeline_json = self._geo_pipeline(points)
+        sources = self._schema.sources
+        self.n_features_in_ = len(sources)
         if input_kind(x) != "numpy":
-            self.feature_names_in_ = np.array(
-                list(dict.fromkeys(f.source for f in self._schema.features)), dtype=object
-            )
+            self.feature_names_in_ = np.array(sources, dtype=object)
         return to_core_columns(x, self._schema), y
+
+    def _geo_pipeline(self, points: list[GeoPoint]) -> str | None:
+        """Append the derived geographic features to the schema.
+
+        Returns the core pipeline specification (JSON), or ``None`` without
+        geographic features.
+        """
+        processing = getattr(self, "geo_processing", None)
+        if not points:
+            if processing is not None:
+                raise ValueError("geo_processing needs geo_features (the point columns)")
+            return None
+        if processing is None:
+            raise ValueError(
+                "geo_features needs geo_processing (the layers to match points against)"
+            )
+        crs, layers = parse_layers(processing)
+        features = self._schema.features
+
+        def position(source: str, coord: str | None) -> int:
+            for i, f in enumerate(features):
+                if f.source == source and f.coord == coord and f.vector_index is None:
+                    if f.kind != "numerical" or f.token is not None:
+                        raise ValueError(f"geo_features: column {source!r} must be numerical")
+                    return i
+            raise ValueError(f"geo_features: column {source!r} is not a feature")
+
+        located = []
+        for p in points:
+            if p.column is not None:
+                located.append((p.name, position(p.column, "y"), position(p.column, "x")))
+            elif p.lat is not None and p.lng is not None:
+                located.append((p.name, position(p.lat, None), position(p.lng, None)))
+        for name, _, _ in located:
+            for layer in layers:
+                for fname, kind in layer.derived(name):
+                    card = len(layer.categories()) if kind == "categorical" else 0
+                    features.append(FeatureInfo(fname, kind, name, cardinality=card, derived=True))
+        return json.dumps(pipeline_spec(crs, located, layers))
 
     def _columns(self, x: Any) -> list[CoreColumn]:
         self._check_fitted()
@@ -370,8 +424,14 @@ class BambooEstimator:
             eval_sample_weight=None if eval_data is None else eval_data[2],
             y_upper=y_upper,
             eval_y_upper=eval_y_upper,
+            pipeline_json=getattr(self, "_pipeline_json", None),
         )
         self._summary = json.loads(self._model.summary_json())
+        if self._summary["feature_names"] != self._schema.feature_names:
+            raise RuntimeError(
+                "internal error: core features "
+                f"{self._summary['feature_names']} != {self._schema.feature_names}"
+            )
 
     def _predict_view(self, x: Any, view: str, y: np.ndarray | None = None) -> np.ndarray:
         columns = self._columns(x)
@@ -404,7 +464,10 @@ class BambooEstimator:
             {
                 "format": "bamboo-python/1",
                 "estimator": type(self).__name__,
-                "params": {k: _jsonable(v) for k, v in self.get_params().items()},
+                "params": {
+                    k: _jsonable(stored_processing(v) if k == "geo_processing" else v)
+                    for k, v in self.get_params().items()
+                },
                 "schema": self._schema.to_dict(),
                 "extra": self._extra_state(),
             }
@@ -498,10 +561,9 @@ class BambooEstimator:
         est._model = model
         est._summary = json.loads(model.summary_json())
         est._schema = Schema.from_dict(meta["schema"])
-        est.n_features_in_ = len({f.source for f in est._schema.features})
+        est.n_features_in_ = len(est._schema.sources)
         if est._schema.input_kind != "numpy":
-            sources = dict.fromkeys(f.source for f in est._schema.features)
-            est.feature_names_in_ = np.array(list(sources), dtype=object)
+            est.feature_names_in_ = np.array(est._schema.sources, dtype=object)
         est._restore_extra_state(meta["extra"])
         return est
 

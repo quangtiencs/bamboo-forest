@@ -17,6 +17,7 @@ class CoreModel:
         eval_sample_weight: np.ndarray | None = None,
         y_upper: np.ndarray | None = None,
         eval_y_upper: np.ndarray | None = None,
+        pipeline_json: str | None = None,
     ) -> CoreModel: ...
     def predict(
         self,
@@ -47,5 +48,6 @@ class CoreModel:
 
 def param_names(kind: str) -> list[str]: ...
 def core_version() -> str: ...
+def point_coordinates(items: list[Any]) -> np.ndarray: ...
 
 __all__: Any

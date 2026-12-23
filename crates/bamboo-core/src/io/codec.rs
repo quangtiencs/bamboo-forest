@@ -4,6 +4,8 @@ use crate::data::{FeatureKind, FeatureSpec};
 use crate::distribution::{Distribution, Positive};
 use crate::encoding::OrderedTargetEncoder;
 use crate::error::{BambooError, Result};
+use crate::features::{Calcer, FeaturePipeline, GeoFeatures, GeoLayer, GeoPoint};
+use crate::geo::{Coord, Crs, Geometry};
 use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
@@ -889,5 +891,135 @@ pub(super) fn decode_probreg(r: &mut Reader<'_>) -> Result<ProbabilisticRegresso
         best_iteration: r.opt_usize()?,
         eval_history: r.f64s()?,
         feature_importances: r.f64s()?,
+    })
+}
+
+// -- feature pipelines ----------------------------------------------------------------
+
+fn encode_path(w: &mut Writer, path: &[Coord]) {
+    w.len(path.len());
+    for c in path {
+        w.f64(c[0]);
+        w.f64(c[1]);
+    }
+}
+
+fn decode_path(r: &mut Reader<'_>) -> Result<Vec<Coord>> {
+    let n = r.len(16)?;
+    (0..n).map(|_| Ok([r.f64()?, r.f64()?])).collect()
+}
+
+fn encode_geometry(w: &mut Writer, g: &Geometry) {
+    encode_path(w, &g.points);
+    w.len(g.lines.len());
+    g.lines.iter().for_each(|l| encode_path(w, l));
+    w.len(g.polygons.len());
+    for p in &g.polygons {
+        w.len(p.len());
+        p.iter().for_each(|ring| encode_path(w, ring));
+    }
+}
+
+fn decode_geometry(r: &mut Reader<'_>) -> Result<Geometry> {
+    let points = decode_path(r)?;
+    let n = r.len(8)?;
+    let lines = (0..n).map(|_| decode_path(r)).collect::<Result<_>>()?;
+    let n = r.len(8)?;
+    let polygons = (0..n)
+        .map(|_| {
+            let k = r.len(8)?;
+            (0..k).map(|_| decode_path(r)).collect::<Result<Vec<_>>>()
+        })
+        .collect::<Result<_>>()?;
+    Ok(Geometry {
+        points,
+        lines,
+        polygons,
+    })
+}
+
+/// Pipeline layout: `has_geo`; geo = `crs` (0 wgs84, 1 planar), points (`name`,
+/// `lat`, `lng`), layers (`name`, `calcer` (0 region-first, 1 region-all,
+/// 2 distance), `categories`, geometries (`category`, parts)).
+pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
+    w.bool(p.geo.is_some());
+    if let Some(g) = &p.geo {
+        w.u8(match g.crs {
+            Crs::Wgs84 => 0,
+            Crs::Planar => 1,
+        });
+        w.len(g.points.len());
+        for pt in &g.points {
+            w.str(&pt.name);
+            w.u32(pt.lat);
+            w.u32(pt.lng);
+        }
+        w.len(g.layers.len());
+        for l in &g.layers {
+            w.str(&l.name);
+            w.u8(match l.calcer {
+                Calcer::RegionFirst => 0,
+                Calcer::RegionAll => 1,
+                Calcer::Distance => 2,
+            });
+            w.len(l.categories.len());
+            l.categories.iter().for_each(|c| w.str(c));
+            w.len(l.geometries.len());
+            for (g, &c) in l.geometries.iter().zip(&l.category_of) {
+                w.u32(c);
+                encode_geometry(w, g);
+            }
+        }
+    }
+}
+
+pub(super) fn decode_pipeline(r: &mut Reader<'_>) -> Result<FeaturePipeline> {
+    if !r.bool()? {
+        return Ok(FeaturePipeline::default());
+    }
+    let crs = match r.u8()? {
+        0 => Crs::Wgs84,
+        1 => Crs::Planar,
+        v => return Err(bad(&format!("crs {v}"))),
+    };
+    let n = r.len(16)?;
+    let points = (0..n)
+        .map(|_| {
+            Ok(GeoPoint {
+                name: r.str()?,
+                lat: r.u32()?,
+                lng: r.u32()?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let n = r.len(10)?;
+    let layers = (0..n)
+        .map(|_| {
+            let name = r.str()?;
+            let calcer = match r.u8()? {
+                0 => Calcer::RegionFirst,
+                1 => Calcer::RegionAll,
+                2 => Calcer::Distance,
+                v => return Err(bad(&format!("calcer {v}"))),
+            };
+            let k = r.len(8)?;
+            let categories = (0..k).map(|_| r.str()).collect::<Result<Vec<_>>>()?;
+            let k = r.len(28)?;
+            let mut geometries = Vec::with_capacity(k);
+            let mut category_of = Vec::with_capacity(k);
+            for _ in 0..k {
+                category_of.push(r.u32()?);
+                geometries.push(decode_geometry(r)?);
+            }
+            GeoLayer::new(name, calcer, crs, geometries, categories, category_of)
+                .map_err(|e| bad(&e.to_string()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(FeaturePipeline {
+        geo: Some(GeoFeatures {
+            crs,
+            points,
+            layers,
+        }),
     })
 }

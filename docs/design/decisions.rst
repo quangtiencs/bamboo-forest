@@ -130,3 +130,21 @@ ADR-18 — Releases are built by CI from a version tag
    matches ``Cargo.toml`` and ``js/package.json`` (``scripts/check_version.py``).
    PyPI uses trusted publishing (no stored token); npm publishes with provenance.
    Manual runs build and test everything without publishing.
+
+ADR-19 — Derived features are a core pipeline stored with the model
+   Geographic features (points matched against layers of polygons and lines) need
+   geometry parsing, containment and distances. Computing them in a binding would
+   give JavaScript and Python different code and results (rule 1), so the core
+   gets a *feature pipeline* (``features::FeaturePipeline``): bindings pass the
+   raw columns plus a JSON specification (``api::fit``'s ``pipeline_json``; the
+   geometries as GeoJSON, WKT or hex WKB), the core appends the derived columns,
+   and the model is trained on the extended dataset. Every raw column stays a
+   feature and derived columns come last, so feature indices, SHAP values and
+   constraints keep one layout. The pipeline is saved as model kind 9, which wraps
+   the inner model (an additive format change, like ADR-15: no version bump); the
+   geometries are stored and their indexes rebuilt on load. ``api::kind`` and the
+   prediction views see through the wrapper; ONNX export is ``Unsupported``.
+   Points refer to raw columns by position, so a model saved from Python runs in
+   JavaScript on the same column order. The core also gains a complete JSON
+   parser for these structured inputs (``json``); hyper-parameters keep their
+   flat parser. Text processing is meant to move into the same pipeline.

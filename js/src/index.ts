@@ -50,6 +50,50 @@ export type FeatureMatrix =
 /** Column index -> number of categories, for integer-coded categorical columns. */
 export type Categorical = Readonly<Record<number, number>>;
 
+/** A geometry: a GeoJSON object, or WKT / hex WKB / GeoJSON text. */
+export type Geometry = string | Readonly<Record<string, unknown>>;
+
+/** Reference geometries matched against every point of a {@link GeoFeatures}. */
+export interface GeoLayer {
+  name: string;
+  /**
+   * `region`: the region of the polygon containing the point (`mode: "first"`, the
+   * default: one categorical feature, the first polygon in layer order; `"all"`: one
+   * 0/1 feature per region). `distance`: distance to the nearest geometry (metres on
+   * the sphere for `wgs84`, zero inside polygons).
+   */
+  calcer: "region" | "distance";
+  mode?: "first" | "all";
+  /** Geometries, or a GeoJSON `FeatureCollection`. */
+  geometries: ReadonlyArray<Geometry> | Readonly<Record<string, unknown>>;
+  /** Region labels (one per geometry), or the feature property holding them. */
+  ids?: ReadonlyArray<string | number> | { property: string } | null;
+}
+
+/** A point: the columns holding its latitude and longitude. */
+export interface GeoPoint {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Geographic features computed by the core and stored with the model: one
+ * feature `point:layer` per point and layer (`point:layer=region` for `mode: "all"`),
+ * appended after the input columns.
+ */
+export interface GeoFeatures {
+  /** `wgs84` (default: longitude / latitude in degrees) or `planar`. */
+  crs?: "wgs84" | "planar";
+  points: ReadonlyArray<GeoPoint>;
+  layers: ReadonlyArray<GeoLayer>;
+}
+
+/** Features derived inside the core (same specification as the Python package). */
+export interface FeaturePipeline {
+  geo?: GeoFeatures;
+}
+
 export interface FitOptions {
   y?: ArrayLike<number>;
   sampleWeight?: ArrayLike<number>;
@@ -63,6 +107,8 @@ export interface FitOptions {
   yUpper?: ArrayLike<number>;
   params?: Params;
   categorical?: Categorical;
+  /** Derived features, fitted and saved with the model. */
+  pipeline?: FeaturePipeline;
 }
 
 /** Censoring upper bounds for the core (`Infinity` = right-censored). */
@@ -322,6 +368,7 @@ export class Bamboo {
       const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
       const [cp, cl] = upperBounds(options, arena);
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
+      const [fp, fl] = options.pipeline ? arena.str(JSON.stringify(options.pipeline)) : [0, 0];
       const handle = this.wasm.bb_fit(
         kp,
         kl,
@@ -338,6 +385,8 @@ export class Bamboo {
         cl,
         pp,
         pl,
+        fp,
+        fl,
       );
       if (handle === 0) raiseLastError(this.wasm);
       return new Model(this.wasm, handle, options.categorical);
@@ -397,16 +446,24 @@ abstract class Estimator {
   protected readonly bb: Bamboo;
   readonly params: Params;
   readonly categorical: Categorical | undefined;
+  readonly pipeline: FeaturePipeline | undefined;
 
   /**
    * @param bb - loaded module (`await loadBamboo()`).
    * @param params - core parameters, e.g. `{ n_trees: 200, max_depth: 8 }`.
    * @param categorical - integer-coded categorical columns: index -> cardinality.
+   * @param pipeline - derived features (geographic), fitted and saved with the model.
    */
-  constructor(bb: Bamboo, params: Params = {}, categorical?: Categorical) {
+  constructor(
+    bb: Bamboo,
+    params: Params = {},
+    categorical?: Categorical,
+    pipeline?: FeaturePipeline,
+  ) {
     this.bb = bb;
     this.params = params;
     this.categorical = categorical;
+    this.pipeline = pipeline;
   }
 
   protected fitted(): Model {
@@ -422,6 +479,7 @@ abstract class Estimator {
   protected opts(extra: FitOptions): FitOptions {
     const o: FitOptions = { ...extra, params: { ...this.params, ...extra.params } };
     if (this.categorical) o.categorical = this.categorical;
+    if (this.pipeline) o.pipeline = this.pipeline;
     return o;
   }
 }

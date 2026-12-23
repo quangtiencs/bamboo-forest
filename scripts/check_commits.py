@@ -43,6 +43,7 @@ SCOPES = (
     "isolation",
     "embedding",
     "encoding",
+    "geo",
     "shap",
     "onnx",
     "io",

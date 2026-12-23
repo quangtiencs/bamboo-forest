@@ -11,6 +11,11 @@
 //! checksum u64      FNV-1a 64 of every preceding byte
 //! ```
 //!
+//! Model kind 9 wraps another model with the feature pipeline it was trained
+//! behind (ADR-19): its payload is the pipeline (see `codec::encode_pipeline`)
+//! followed by the inner model's kind and payload. This is an additive change: no
+//! version bump.
+//!
 //! Readers reject unknown versions, truncated input and checksum mismatches, so a
 //! corrupted file never yields a silently wrong model.
 
@@ -18,6 +23,7 @@ mod codec;
 pub mod onnx;
 
 use crate::error::{BambooError, Result};
+use crate::features::Pipelined;
 use crate::models::boosting::Booster;
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
@@ -47,6 +53,8 @@ pub enum Model {
     ProbReg(ProbabilisticRegressor),
     TargetEncoder(TargetEncoderModel),
     FrequencyEncoder(FrequencyEncoderModel),
+    /// A model trained behind a feature pipeline.
+    Pipeline(Box<Pipelined>),
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -74,44 +82,89 @@ impl Model {
         let mut w = Writer::default();
         w.bytes(MAGIC);
         w.u32(FORMAT_VERSION);
-        match self {
-            Self::Forest(m) => {
-                w.u8(1);
-                codec::encode_forest(&mut w, m);
-            }
-            Self::Boost(m) => {
-                w.u8(2);
-                codec::encode_booster(&mut w, m);
-            }
-            Self::Isolation(m) => {
-                w.u8(3);
-                codec::encode_isolation(&mut w, m);
-            }
-            Self::Embedding(m) => {
-                w.u8(4);
-                codec::encode_embedding(&mut w, m);
-            }
-            Self::Density(m) => {
-                w.u8(5);
-                codec::encode_density(&mut w, m);
-            }
-            Self::ProbReg(m) => {
-                w.u8(6);
-                codec::encode_probreg(&mut w, m);
-            }
-            Self::TargetEncoder(m) => {
-                w.u8(7);
-                codec::encode_target_encoder(&mut w, m);
-            }
-            Self::FrequencyEncoder(m) => {
-                w.u8(8);
-                codec::encode_frequency_encoder(&mut w, m);
-            }
-        }
+        self.encode(&mut w);
         w.str(metadata);
         let sum = fnv1a(&w.buf);
         w.u64(sum);
         w.buf
+    }
+
+    /// Features of the model (for a pipeline: the raw columns, then the derived ones).
+    pub fn specs(&self) -> &[crate::data::FeatureSpec] {
+        match self {
+            Self::Forest(m) => &m.specs,
+            Self::Boost(m) => &m.specs,
+            Self::Isolation(m) => &m.specs,
+            Self::Embedding(m) => &m.specs,
+            Self::Density(m) => &m.specs,
+            Self::ProbReg(m) => &m.specs,
+            Self::TargetEncoder(m) => &m.specs,
+            Self::FrequencyEncoder(m) => &m.specs,
+            Self::Pipeline(p) => p.model.specs(),
+        }
+    }
+
+    /// Kind tag and payload.
+    fn encode(&self, w: &mut Writer) {
+        match self {
+            Self::Forest(m) => {
+                w.u8(1);
+                codec::encode_forest(w, m);
+            }
+            Self::Boost(m) => {
+                w.u8(2);
+                codec::encode_booster(w, m);
+            }
+            Self::Isolation(m) => {
+                w.u8(3);
+                codec::encode_isolation(w, m);
+            }
+            Self::Embedding(m) => {
+                w.u8(4);
+                codec::encode_embedding(w, m);
+            }
+            Self::Density(m) => {
+                w.u8(5);
+                codec::encode_density(w, m);
+            }
+            Self::ProbReg(m) => {
+                w.u8(6);
+                codec::encode_probreg(w, m);
+            }
+            Self::TargetEncoder(m) => {
+                w.u8(7);
+                codec::encode_target_encoder(w, m);
+            }
+            Self::FrequencyEncoder(m) => {
+                w.u8(8);
+                codec::encode_frequency_encoder(w, m);
+            }
+            Self::Pipeline(p) => {
+                w.u8(9);
+                codec::encode_pipeline(w, &p.pipeline);
+                p.model.encode(w);
+            }
+        }
+    }
+
+    /// Inverse of [`Model::encode`].
+    fn decode(r: &mut Reader<'_>, version: u32, nested: bool) -> Result<Self> {
+        Ok(match r.u8()? {
+            1 => Self::Forest(codec::decode_forest(r, version)?),
+            2 => Self::Boost(codec::decode_booster(r, version)?),
+            3 => Self::Isolation(codec::decode_isolation(r, version)?),
+            4 => Self::Embedding(codec::decode_embedding(r)?),
+            5 => Self::Density(codec::decode_density(r, version)?),
+            6 => Self::ProbReg(codec::decode_probreg(r)?),
+            7 => Self::TargetEncoder(codec::decode_target_encoder(r)?),
+            8 => Self::FrequencyEncoder(codec::decode_frequency_encoder(r)?),
+            9 if !nested => {
+                let pipeline = codec::decode_pipeline(r)?;
+                let model = Self::decode(r, version, true)?;
+                Self::Pipeline(Box::new(Pipelined::new(pipeline, model)?))
+            }
+            k => return Err(BambooError::Format(format!("unknown model kind {k}"))),
+        })
     }
 
     /// Deserialise from bytes, returning the model and its metadata string.
@@ -133,17 +186,7 @@ impl Model {
                 "unsupported format version {version} (this build reads {FORMAT_VERSION})"
             )));
         }
-        let model = match r.u8()? {
-            1 => Self::Forest(codec::decode_forest(&mut r, version)?),
-            2 => Self::Boost(codec::decode_booster(&mut r, version)?),
-            3 => Self::Isolation(codec::decode_isolation(&mut r, version)?),
-            4 => Self::Embedding(codec::decode_embedding(&mut r)?),
-            5 => Self::Density(codec::decode_density(&mut r, version)?),
-            6 => Self::ProbReg(codec::decode_probreg(&mut r)?),
-            7 => Self::TargetEncoder(codec::decode_target_encoder(&mut r)?),
-            8 => Self::FrequencyEncoder(codec::decode_frequency_encoder(&mut r)?),
-            k => return Err(BambooError::Format(format!("unknown model kind {k}"))),
-        };
+        let model = Self::decode(&mut r, version, false)?;
         let metadata = r.str()?;
         if !r.is_empty() {
             return Err(BambooError::Format("trailing bytes after model".into()));

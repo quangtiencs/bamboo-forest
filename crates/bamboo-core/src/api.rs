@@ -6,7 +6,9 @@
 
 use crate::data::Dataset;
 use crate::error::{BambooError, Result, ensure_data};
+use crate::features::{self, FeaturePipeline, Pipelined};
 use crate::io::Model;
+use crate::json::Json;
 use crate::models::boosting::{Booster, EvalSet};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
@@ -31,7 +33,56 @@ pub struct Eval<'a, 'b> {
 /// censoring upper bounds (probabilistic regression only): where
 /// `y_upper[i] != y[i]` the outcome lies in `(y[i], y_upper[i]]`, so `+inf` is
 /// right censoring and `y[i] = -inf` left censoring.
+///
+/// `pipeline_json` specifies derived features (see
+/// [`FeaturePipeline::from_json`]): the model is then trained on `data`
+/// followed by the derived columns, and stores the pipeline to compute them
+/// again at prediction time.
+#[allow(clippy::too_many_arguments)]
 pub fn fit(
+    kind: &str,
+    data: &Dataset<'_>,
+    y: Option<&[f64]>,
+    sample_weight: Option<&[f64]>,
+    y_upper: Option<&[f64]>,
+    eval: Option<Eval<'_, '_>>,
+    params_json: &str,
+    pipeline_json: Option<&str>,
+) -> Result<Model> {
+    let pipeline = match pipeline_json {
+        Some(text) => FeaturePipeline::from_json(text)?,
+        None => FeaturePipeline::default(),
+    };
+    if pipeline.is_empty() {
+        return fit_model(kind, data, y, sample_weight, y_upper, eval, params_json);
+    }
+    let n_jobs = n_jobs_of(params_json)?;
+    let derived = pipeline.transform(data, n_jobs)?;
+    let ds = features::extend(data, &derived)?;
+    let model = match eval {
+        Some(e) => {
+            let ed = pipeline.transform(e.data, n_jobs)?;
+            let eds = features::extend(e.data, &ed)?;
+            let ev = Eval { data: &eds, ..e };
+            fit_model(kind, &ds, y, sample_weight, y_upper, Some(ev), params_json)?
+        }
+        None => fit_model(kind, &ds, y, sample_weight, y_upper, None, params_json)?,
+    };
+    Ok(Model::Pipeline(Box::new(Pipelined::new(pipeline, model)?)))
+}
+
+/// The `n_jobs` parameter (all cores when absent).
+fn n_jobs_of(params_json: &str) -> Result<i32> {
+    match Json::parse(params_json)?
+        .get("n_jobs")
+        .and_then(Json::as_f64)
+    {
+        Some(v) => Ok(v as i32),
+        None => Ok(-1),
+    }
+}
+
+fn fit_model(
     kind: &str,
     data: &Dataset<'_>,
     y: Option<&[f64]>,
@@ -141,6 +192,7 @@ pub fn kind(model: &Model) -> &'static str {
         Model::TargetEncoder(_) => "target_encoder",
         Model::FrequencyEncoder(_) => "frequency_encoder",
         Model::ProbReg(_) => "probreg",
+        Model::Pipeline(p) => kind(&p.model),
     }
 }
 
@@ -199,6 +251,12 @@ pub fn proximity(
     b: Option<&Dataset<'_>>,
     n_jobs: i32,
 ) -> Result<(Vec<f64>, usize)> {
+    if let Model::Pipeline(p) = model {
+        return p.with_data(a, n_jobs, |m, a| match b {
+            Some(b) => p.with_data(b, n_jobs, |_, b| proximity(m, a, Some(b), n_jobs)),
+            None => proximity(m, a, None, n_jobs),
+        });
+    }
     let (la, trees) = tree_leaves(model, a, n_jobs)?;
     let t = trees.len();
     let (lb, n_b) = match b {
@@ -218,6 +276,11 @@ pub fn predict_pair(
     view: &str,
     n_jobs: i32,
 ) -> Result<(Vec<f64>, usize)> {
+    if let Model::Pipeline(p) = model {
+        return p.with_data(a, n_jobs, |m, a| {
+            p.with_data(b, n_jobs, |_, b| predict_pair(m, a, b, view, n_jobs))
+        });
+    }
     match view {
         "proximity" => proximity(model, a, Some(b), n_jobs),
         "shap_interventional" => shap_interventional(model, a, b, n_jobs),
@@ -237,6 +300,13 @@ pub fn shap_interventional(
     n_jobs: i32,
 ) -> Result<(Vec<f64>, usize)> {
     crate::error::ensure_param!(background.n_rows() > 0, "background must have rows");
+    if let Model::Pipeline(p) = model {
+        return p.with_data(data, n_jobs, |m, d| {
+            p.with_data(background, n_jobs, |_, bg| {
+                shap_interventional(m, d, bg, n_jobs)
+            })
+        });
+    }
     Ok(match model {
         Model::Forest(m) => (
             m.shap_values_interventional(data, background, n_jobs)?,
@@ -266,6 +336,9 @@ pub fn predict(
     y: Option<&[f64]>,
     n_jobs: i32,
 ) -> Result<(Vec<f64>, usize)> {
+    if let Model::Pipeline(p) = model {
+        return p.with_data(data, n_jobs, |m, d| predict(m, d, view, y, n_jobs));
+    }
     let n = data.n_rows();
     let as_f64 = |v: Vec<u32>| v.into_iter().map(f64::from).collect::<Vec<f64>>();
     let out = match (model, view) {
@@ -391,6 +464,15 @@ fn json_str(s: &str) -> String {
 
 /// Fitted attributes as a JSON object (feature names, importances, scores, ...).
 pub fn summary_json(model: &Model) -> String {
+    if let Model::Pipeline(p) = model {
+        // The inner model's summary, plus the number of raw input columns.
+        let inner = summary_json(&p.model);
+        return format!(
+            "{},\"n_input_features\":{}}}",
+            &inner[..inner.len() - 1],
+            p.n_raw_features()
+        );
+    }
     let mut fields: Vec<(String, String)> = vec![("kind".into(), json_str(kind(model)))];
     let (specs, n_trees) = match model {
         Model::Forest(m) => (&m.specs, m.trees.len()),
@@ -401,6 +483,7 @@ pub fn summary_json(model: &Model) -> String {
         Model::ProbReg(m) => (&m.specs, m.trees.len()),
         Model::TargetEncoder(m) => (&m.specs, 0),
         Model::FrequencyEncoder(m) => (&m.specs, 0),
+        Model::Pipeline(_) => unreachable!("handled above"),
     };
     let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
     fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
@@ -442,7 +525,7 @@ pub fn summary_json(model: &Model) -> String {
         Model::Embedding(m) => {
             fields.push(("n_output_features".into(), m.n_output_features.to_string()));
         }
-        Model::Density(_) | Model::FrequencyEncoder(_) => {}
+        Model::Density(_) | Model::FrequencyEncoder(_) | Model::Pipeline(_) => {}
         Model::TargetEncoder(m) => {
             let priors: Vec<f64> = m.encoders.iter().map(|e| e.prior).collect();
             fields.push(("priors".into(), json_list(&priors)));

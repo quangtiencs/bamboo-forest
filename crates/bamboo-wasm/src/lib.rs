@@ -143,7 +143,8 @@ fn store(model: Model, metadata: String) -> u32 {
 /// # Safety
 /// Every pointer must reference a readable buffer of the stated length
 /// (`x`: `n_rows * n_cols` f64, `kinds`/`cards`: `n_cols`, `y`/`w`/`c`:
-/// `y_len`/`w_len`/`c_len`; `c` holds censoring upper bounds as in `api::fit`).
+/// `y_len`/`w_len`/`c_len`; `c` holds censoring upper bounds as in `api::fit`;
+/// `pipeline`: `pipeline_len` bytes of UTF-8 JSON, or none when `pipeline_len == 0`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_fit(
     kind_ptr: *const u8,
@@ -161,6 +162,8 @@ pub unsafe extern "C" fn bb_fit(
     c_len: usize,
     params_ptr: *const u8,
     params_len: usize,
+    pipeline_ptr: *const u8,
+    pipeline_len: usize,
 ) -> u32 {
     // SAFETY: forwarded caller contract.
     let run = || -> Result<u32> {
@@ -179,7 +182,10 @@ pub unsafe extern "C" fn bb_fit(
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let w = (w_len > 0).then(|| unsafe { slice(w_ptr, w_len) });
         let c = (c_len > 0).then(|| unsafe { slice(c_ptr, c_len) });
-        let model = api::fit(kind, &ds, y, w, c, None, params)?;
+        let pipeline = (pipeline_len > 0)
+            .then(|| unsafe { string(pipeline_ptr, pipeline_len) })
+            .transpose()?;
+        let model = api::fit(kind, &ds, y, w, c, None, params, pipeline)?;
         Ok(store(model, String::new()))
     };
     run().unwrap_or_else(|e| {
@@ -464,6 +470,8 @@ mod tests {
                 0,
                 params.as_ptr(),
                 params.len(),
+                std::ptr::null(),
+                0,
             )
         };
         assert!(h > 0);
@@ -512,6 +520,8 @@ mod tests {
                 0,
                 bad.as_ptr(),
                 bad.len(),
+                std::ptr::null(),
+                0,
             )
         };
         assert_eq!(h3, 0);

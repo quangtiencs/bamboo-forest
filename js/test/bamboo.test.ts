@@ -4,7 +4,9 @@ import { before, test } from "node:test";
 import {
   type Bamboo,
   BambooError,
+  BoostClassifier,
   BoostRegressor,
+  type FeaturePipeline,
   IsolationForest,
   loadBamboo,
   RandomForestClassifier,
@@ -189,4 +191,79 @@ test("categorical columns and errors", () => {
   );
   assert.throws(() => bb.fit("forest", x, { y, params: { bogus: 1 } }), /bogus/);
   assert.ok(bb.paramNames("boost").includes("learning_rate"));
+});
+
+test("geographic features from lat / lng columns", () => {
+  const r = lcg(11);
+  const x: number[][] = [];
+  const y: string[] = [];
+  for (let i = 0; i < 800; i++) {
+    const lat = 10 + r();
+    const lng = 106 + r();
+    x.push([lat, lng]);
+    y.push(lat - 10 > lng - 106 ? "upper" : "lower");
+  }
+  const pipeline: FeaturePipeline = {
+    geo: {
+      points: [{ name: "home", lat: 0, lng: 1 }],
+      layers: [
+        {
+          name: "district",
+          calcer: "region",
+          ids: { property: "code" },
+          geometries: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: { code: "upper" },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [106, 10],
+                      [107, 11],
+                      [106, 11],
+                      [106, 10],
+                    ],
+                  ],
+                },
+              },
+              {
+                type: "Feature",
+                properties: { code: "lower" },
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [106, 10],
+                      [107, 10],
+                      [107, 11],
+                      [106, 10],
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        { name: "river", calcer: "distance", geometries: ["LINESTRING (106 10, 107 11)"] },
+      ],
+    },
+  };
+  const clf = new BoostClassifier<string>(bb, { n_iter: 30 }, undefined, pipeline).fit(x, y);
+  const pred = clf.predict(x);
+  const acc = pred.filter((p, i) => p === y[i]).length / y.length;
+  assert.ok(acc > 0.99, `accuracy ${acc}`);
+  const summary = clf.core.summary();
+  assert.deepEqual(summary.feature_names, ["f0", "f1", "home:district", "home:river"]);
+  assert.equal(summary.n_input_features, 2);
+  const back = bb.load(clf.core.toBytes());
+  assert.deepEqual(back.predict(x).values, clf.core.predict(x).values);
+  assert.throws(() => back.toOnnx(), /feature pipeline/);
+  assert.throws(() => back.predict([[106.5, 10.5]]), /swapped/);
+  assert.throws(
+    () => bb.fit("forest", x, { y: x.map(() => 0), pipeline: { geo: { points: [], layers: [] } } }),
+    /no point/,
+  );
 });

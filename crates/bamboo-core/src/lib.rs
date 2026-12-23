@@ -8,6 +8,10 @@
 //! * [`tree`] — histogram-based tree learner, growth policies and tree structures.
 //! * [`objective`], [`distribution`], [`metrics`] — losses, distributions and metrics.
 //! * [`models`] — the user-facing model families built from the pieces above.
+//! * [`features`] — feature pipelines fitted and stored with a model (geographic
+//!   features).
+//! * [`geo`] — geometry (WKT / WKB / GeoJSON, containment and distances) for
+//!   geographic features.
 //! * [`io`] — the native binary model format.
 #![forbid(unsafe_code)]
 
@@ -17,7 +21,10 @@ pub mod data;
 pub mod distribution;
 pub mod encoding;
 pub mod error;
+pub mod features;
+pub mod geo;
 pub mod io;
+pub mod json;
 pub mod metrics;
 pub mod models;
 pub mod objective;

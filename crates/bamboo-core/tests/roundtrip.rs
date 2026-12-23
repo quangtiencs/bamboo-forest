@@ -266,3 +266,69 @@ fn quantile_forest_roundtrips_and_version_4_forests_load() {
     v4.extend_from_slice(&sum.to_le_bytes());
     assert_eq!(Model::from_bytes(&v4).unwrap(), Model::Forest(plain));
 }
+
+#[test]
+fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
+    use bamboo_core::api;
+    // Points in two districts; the label is the district, which no axis-aligned
+    // split of lat / lng separates as cleanly as the region feature.
+    let mut rng = Rng::new(7);
+    let n = 400;
+    let lat: Vec<f64> = (0..n).map(|_| 10.0 + rng.next_f64()).collect();
+    let lng: Vec<f64> = (0..n).map(|_| 106.0 + rng.next_f64()).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| f64::from(lat[i] - 10.0 > lng[i] - 106.0))
+        .collect();
+    let mut ds = Dataset::new();
+    ds.push("lat", ColumnData::Numerical(NumericView::from_f64(&lat)))
+        .unwrap();
+    ds.push("lng", ColumnData::Numerical(NumericView::from_f64(&lng)))
+        .unwrap();
+    let pipeline = r#"{"geo": {"points": [{"name": "home", "lat": 0, "lng": 1}], "layers": [
+        {"name": "district", "calcer": "region", "ids": ["upper", "lower"], "geometries": [
+            "POLYGON ((106 10, 107 11, 106 11, 106 10))",
+            "POLYGON ((106 10, 107 10, 107 11, 106 10))"]},
+        {"name": "river", "calcer": "distance", "geometries": ["LINESTRING (106 10, 107 11)"]}]}}"#;
+    let params = r#"{"loss": "log_loss", "n_classes": 2, "n_iter": 20, "seed": 1}"#;
+    let model = api::fit(
+        "boost",
+        &ds,
+        Some(&y),
+        None,
+        None,
+        None,
+        params,
+        Some(pipeline),
+    )
+    .unwrap();
+    assert_eq!(api::kind(&model), "boost");
+    let summary = api::summary_json(&model);
+    assert!(summary.contains(r#""feature_names":["lat","lng","home:district","home:river"]"#));
+    assert!(summary.ends_with(r#","n_input_features":2}"#), "{summary}");
+
+    let (p, k) = api::predict(&model, &ds, "predict", None, 1).unwrap();
+    assert_eq!(k, 1);
+    let acc = p
+        .iter()
+        .zip(&y)
+        .filter(|(p, y)| (**p > 0.5) == (**y > 0.5))
+        .count();
+    assert!(acc as f64 / n as f64 > 0.98, "accuracy {acc}/{n}");
+
+    roundtrip(model.clone());
+    let back = Model::from_bytes(&model.to_bytes()).unwrap();
+    assert_eq!(api::predict(&back, &ds, "predict", None, 1).unwrap().0, p);
+    // SHAP has one column per raw and derived feature (+ expected value).
+    assert_eq!(api::predict(&model, &ds, "shap", None, 1).unwrap().1, 5);
+    assert!(bamboo_core::io::onnx::to_onnx(&model).is_err());
+
+    // The derived columns are not passed by the caller.
+    let mut wrong = ds.clone();
+    wrong
+        .push(
+            "home:district",
+            ColumnData::Numerical(NumericView::from_f64(&lat)),
+        )
+        .unwrap();
+    assert!(api::predict(&model, &wrong, "predict", None, 1).is_err());
+}

@@ -134,6 +134,28 @@ PARAMS: dict[str, tuple[str, str]] = {
         "the up to 1000 most frequent tokens appearing in at least two rows become 0/1 "
         "features named ``column:token``. Missing texts contain no token.",
     ),
+    "geo_features": (
+        "list or dict",
+        "Point inputs matched against the layers of ``geo_processing``: point-geometry "
+        "columns (shapely points, WKB, WKT or GeoJSON; they become the features "
+        "``column:lat`` and ``column:lng``) or ``(lat, lng)`` pairs of numerical "
+        "columns, given by name or index; a dict names the points. Each point gets one "
+        "derived feature per layer, ``point:layer`` (``point:layer=region`` for "
+        "``mode='all'``); a pair is named ``lat_lng``. See :ref:`geographic-features`.",
+    ),
+    "geo_processing": (
+        "dict",
+        "Layers of reference geometries for ``geo_features``: ``{'crs': 'wgs84' | "
+        "'planar', 'layers': [{'name', 'calcer', 'geometries', 'ids', 'mode'}, ...]}``. "
+        "``calcer='region'`` gives the region (``ids``, else the geometry position) of "
+        "the polygon containing the point (``mode='first'``: one categorical feature, "
+        "the first polygon in layer order; ``mode='all'``: one 0/1 feature per "
+        "region); ``calcer='distance'`` gives the distance to the nearest geometry "
+        "(metres on the sphere for ``'wgs84'``, zero inside polygons). Geometries may "
+        "be shapely objects, WKB, WKT / GeoJSON strings, GeoJSON mappings, a "
+        "GeoDataFrame or a FeatureCollection (then ``ids`` may name a column / "
+        "property). They are stored in the saved model.",
+    ),
     # density
     "tail_weight": (
         "float",

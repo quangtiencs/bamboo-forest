@@ -150,7 +150,7 @@ struct CoreModel {
 impl CoreModel {
     /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
     #[staticmethod]
-    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None))]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline_json=None))]
     #[allow(clippy::too_many_arguments)]
     fn fit(
         py: Python<'_>,
@@ -164,6 +164,7 @@ impl CoreModel {
         eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
         y_upper: Option<PyReadonlyArray1<'_, f64>>,
         eval_y_upper: Option<PyReadonlyArray1<'_, f64>>,
+        pipeline_json: Option<String>,
     ) -> PyResult<Self> {
         let cols = extract_columns(columns)?;
         let ds = build_dataset(&cols)?;
@@ -192,6 +193,7 @@ impl CoreModel {
                 c.as_deref(),
                 eval,
                 &params,
+                pipeline_json.as_deref(),
             )
         });
         Ok(Self {
@@ -294,6 +296,45 @@ impl CoreModel {
     }
 }
 
+/// Coordinates `(x, y)` of point geometries given as WKB bytes or WKT / hex WKB /
+/// GeoJSON text; `None` and empty points give NaN. Returns an `(n, 2)` array.
+#[pyfunction]
+fn point_coordinates<'py>(
+    py: Python<'py>,
+    items: &Bound<'py, PyList>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut out = Vec::with_capacity(2 * items.len());
+    for (i, item) in items.iter().enumerate() {
+        let geometry = if item.is_none() {
+            None
+        } else if let Ok(b) = item.extract::<&[u8]>() {
+            Some(bamboo_core::geo::Geometry::parse_bytes(b))
+        } else if let Ok(t) = item.extract::<&str>() {
+            Some(bamboo_core::geo::Geometry::parse_text(t))
+        } else {
+            return Err(PyValueError::new_err(format!(
+                "point {i}: expected bytes or str, got {}",
+                item.get_type().name()?
+            )));
+        };
+        let c = match geometry.transpose().map_err(to_py_err)? {
+            None => [f64::NAN, f64::NAN],
+            Some(g) if g.is_empty() => [f64::NAN, f64::NAN],
+            Some(g) if g.lines.is_empty() && g.polygons.is_empty() && g.points.len() == 1 => {
+                g.points[0]
+            }
+            Some(_) => {
+                return Err(PyValueError::new_err(format!(
+                    "point {i}: geographic features need point geometries"
+                )));
+            }
+        };
+        out.extend(c);
+    }
+    let n = items.len();
+    Ok(PyArray1::from_vec(py, out).reshape([n, 2])?.into_any())
+}
+
 /// Parameter names accepted by a model kind (single source of truth: the core).
 #[pyfunction]
 fn param_names(kind: &str) -> PyResult<Vec<&'static str>> {
@@ -311,5 +352,6 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CoreModel>()?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
+    m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;
     Ok(())
 }

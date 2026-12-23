@@ -9,6 +9,11 @@ Text columns (opt-in through ``text_features``) are tokenised (lower case, word
 characters) and expanded into one 0/1 feature per frequent token ("the text contains
 token t"), the single-token form of YDF's categorical-set splits.
 
+Point-geometry columns listed in ``geo_features`` become two numerical features,
+``column:lat`` and ``column:lng``; the features the core derives from points (see
+:mod:`bamboo._geo`) are recorded in the schema as ``derived`` features, which the
+caller does not pass.
+
 Numerical columns of dtype float32/float64/int32/int64/uint8 (and bool, viewed as
 uint8) are passed to the core as strided views of the caller's memory. Categorical
 columns given as strings are encoded with a vocabulary learned at fit time.
@@ -41,6 +46,10 @@ class FeatureInfo:
     categories: list[Any] | None = None
     cardinality: int = 0
     token: str | None = None
+    #: Coordinate ("x" = longitude, "y" = latitude) of a point-geometry column.
+    coord: str | None = None
+    #: Computed by the core's feature pipeline from other features.
+    derived: bool = False
 
 
 @dataclass
@@ -63,6 +72,11 @@ class Schema:
     def feature_names(self) -> list[str]:
         """Names of the core features."""
         return [f.name for f in self.features]
+
+    @property
+    def sources(self) -> list[str]:
+        """Input columns, in order (derived features excluded)."""
+        return list(dict.fromkeys(f.source for f in self.features if not f.derived))
 
 
 def _module_root(obj: object) -> str:
@@ -92,7 +106,7 @@ def n_rows(x: Any) -> int:
     return int(np.asarray(x).shape[0])
 
 
-def _raw_columns(x: Any) -> list[tuple[str, Any]]:
+def raw_columns(x: Any) -> list[tuple[str, Any]]:
     """List ``(name, column)`` pairs of the input, in order."""
     kind = input_kind(x)
     if kind == "pandas":
@@ -389,6 +403,7 @@ def infer_schema(
     *,
     categorical_features: str | Sequence[Any] | None = "auto",
     text_features: Sequence[Any] | None = None,
+    geo_columns: Sequence[str] = (),
     exclude: Sequence[str] = (),
 ) -> Schema:
     """Learn the feature layout of ``x``.
@@ -396,10 +411,10 @@ def infer_schema(
     ``categorical_features``: ``"auto"`` (strings / categorical dtypes), ``None``
     (same as "auto"), ``"all"``, or a list of column names, indices, or a boolean
     mask that forces columns to be categorical. ``text_features``: columns to
-    tokenise.
+    tokenise. ``geo_columns``: point-geometry columns.
     """
     kind = input_kind(x)
-    raw = [(n, c) for n, c in _raw_columns(x) if n not in exclude]
+    raw = [(n, c) for n, c in raw_columns(x) if n not in exclude]
     text = _resolve_columns(text_features, raw, "text_features") if text_features else set()
     forced: set[str] = set()
     if categorical_features == "all":
@@ -409,8 +424,17 @@ def infer_schema(
         forced = _resolve_columns(categorical_features, raw, "categorical_features")
     if forced & text:
         raise ValueError(f"columns both categorical and text: {sorted(forced & text)}")
+    geo = set(geo_columns)
+    if geo & (forced | text):
+        raise ValueError(
+            f"point columns cannot be categorical or text: {sorted(geo & (forced | text))}"
+        )
     schema = Schema(kind)
     for name, col in raw:
+        if name in geo:
+            schema.features.append(FeatureInfo(f"{name}:lat", "numerical", name, coord="y"))
+            schema.features.append(FeatureInfo(f"{name}:lng", "numerical", name, coord="x"))
+            continue
         if name in text:
             for tok in _text_vocabulary(col):
                 schema.features.append(FeatureInfo(f"{name}:{tok}", "numerical", name, token=tok))
@@ -444,29 +468,39 @@ def infer_schema(
 def to_core_columns(x: Any, schema: Schema, owner: str = "the model") -> list[CoreColumn]:
     """Convert ``x`` into the core column list described by ``schema``."""
     kind = input_kind(x)
-    names = [n for n, _ in _raw_columns(x)] if kind != "numpy" else None
+    names = [n for n, _ in raw_columns(x)] if kind != "numpy" else None
     if kind == "numpy":
         arr = np.asarray(x)
         if arr.ndim != 2:
             raise ValueError(f"expected a 2-D array, got shape {arr.shape}")
-        n_sources = len({f.source for f in schema.features})
+        n_sources = len(schema.sources)
         if arr.shape[1] != n_sources:
             raise ValueError(
                 f"X has {arr.shape[1]} features, but {owner} is expecting {n_sources} "
                 "features as input."
             )
     elif names is not None:
-        missing = {f.source for f in schema.features} - set(names)
+        missing = set(schema.sources) - set(names)
         if missing:
             raise ValueError(f"missing columns: {sorted(missing)}")
     out: list[CoreColumn] = []
     vector_cache: dict[str, np.ndarray] = {}
     token_cache: dict[str, np.ndarray] = {}
     token_pos: dict[str, int] = {}
-    positions = {s: i for i, s in enumerate(dict.fromkeys(f.source for f in schema.features))}
+    point_cache: dict[str, np.ndarray] = {}
+    positions = {s: i for i, s in enumerate(schema.sources)}
     for f in schema.features:
+        if f.derived:
+            continue
         col = get_column(x, f.source, positions[f.source])
-        if f.token is not None:
+        if f.coord is not None:
+            if f.source not in point_cache:
+                from bamboo._geo import point_matrix
+
+                point_cache[f.source] = point_matrix(_to_numpy(col).tolist())
+            j = 0 if f.coord == "x" else 1
+            out.append((f.name, "numerical", point_cache[f.source][:, j], 0))
+        elif f.token is not None:
             if f.source not in token_cache:
                 vocab = [g.token for g in schema.features if g.source == f.source]
                 token_cache[f.source] = _token_matrix(col, [t for t in vocab if t is not None])

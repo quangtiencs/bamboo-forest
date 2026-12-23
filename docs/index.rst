@@ -32,6 +32,7 @@ Categorical encoding                       :class:`~bamboo.OrderedTargetEncoder`
    :caption: Algorithms
 
    algorithms/binning
+   algorithms/geo
    algorithms/trees
    algorithms/boosting
    algorithms/probabilistic

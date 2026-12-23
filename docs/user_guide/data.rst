@@ -69,3 +69,69 @@ Text
       >>> clf = bamboo.RandomForestClassifier(n_estimators=10, text_features=["title"])
       >>> clf.fit(data, spam).predict({"title": np.array(["CHEAP stuff"], dtype=object)})
       array([1])
+
+.. _geographic-features:
+
+Geographic features
+-------------------
+
+Points, given as a latitude and a longitude column or as a point-geometry column,
+can be matched against *layers* of reference geometries. The configuration
+follows CatBoost's ``text_features`` / ``text_processing``: ``geo_features``
+names the points, ``geo_processing`` holds the layers.
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(0)
+   >>> X = {"lat": 10 + rng.random(500), "lng": 106 + rng.random(500)}
+   >>> y = (X["lat"] - 10 > X["lng"] - 106).astype(int)
+   >>> layers = {"layers": [
+   ...     {"name": "district", "calcer": "region", "ids": ["upper", "lower"],
+   ...      "geometries": ["POLYGON ((106 10, 107 11, 106 11, 106 10))",
+   ...                     "POLYGON ((106 10, 107 10, 107 11, 106 10))"]},
+   ...     {"name": "river", "calcer": "distance",
+   ...      "geometries": [{"type": "LineString", "coordinates": [[106, 10], [107, 11]]}]},
+   ... ]}
+   >>> clf = bamboo.BoostClassifier(n_estimators=20, geo_features={"home": ("lat", "lng")},
+   ...                              geo_processing=layers).fit(X, y)
+   >>> clf.score(X, y) > 0.99
+   True
+   >>> clf.shap_values(X).shape  # lat, lng, home:district, home:river, expected value
+   (500, 5)
+
+Points
+   ``geo_features`` lists ``(lat, lng)`` pairs of numerical columns or
+   point-geometry columns (shapely points or any object with
+   ``__geo_interface__``, WKB bytes, WKT / hex WKB / GeoJSON strings, GeoJSON
+   mappings), by name or index; a dict gives the points names. A geometry column
+   ``geom`` becomes the numerical features ``geom:lat`` and ``geom:lng``; a pair is
+   named ``lat_lng``. The coordinates stay features themselves.
+
+Layers
+   Each layer of ``geo_processing["layers"]`` has a ``name``, a ``calcer`` and
+   ``geometries``: a list (shapely objects, WKB, WKT / GeoJSON strings, GeoJSON
+   mappings), a GeoSeries / GeoDataFrame or a GeoJSON ``FeatureCollection``.
+   ``ids`` labels the geometries: a list, or the column / property holding them.
+   Every point gets one derived feature per layer, appended after the input
+   columns:
+
+   * ``calcer="region"`` with ``mode="first"`` (default): ``point:layer``, a
+     categorical feature holding the region of the first polygon (in layer order)
+     that contains the point; outside every polygon it is missing. Several
+     geometries may share an id: the regions are the distinct ids.
+   * ``calcer="region"`` with ``mode="all"``: one 0/1 feature
+     ``point:layer=region`` per region, for overlapping polygons.
+   * ``calcer="distance"``: ``point:layer``, the distance to the nearest geometry
+     of the layer (points, lines or polygons; zero inside a polygon).
+
+Coordinates
+   ``geo_processing["crs"]`` is ``"wgs84"`` (default: degrees, distances in metres
+   on the sphere) or ``"planar"`` (projected coordinates, Euclidean distances in
+   their unit). With ``"wgs84"``, a latitude outside [-90, 90] is an error
+   (usually swapped columns). Missing coordinates give missing derived features.
+
+The derived features are computed by the core, which stores the layers in the
+model file: a loaded model, in Python or JavaScript, predicts from the raw
+coordinates alone. The parameters saved with the model omit the geometries, so
+refitting a loaded model needs ``geo_processing`` again. See
+:doc:`../algorithms/geo` for the algorithms.

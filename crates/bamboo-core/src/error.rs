@@ -31,6 +31,19 @@ impl fmt::Display for BambooError {
 
 impl std::error::Error for BambooError {}
 
+impl BambooError {
+    /// The same error with `context: ` prepended to its message.
+    pub fn context(self, context: &str) -> Self {
+        match self {
+            Self::InvalidData(m) => Self::InvalidData(format!("{context}: {m}")),
+            Self::InvalidParameter(m) => Self::InvalidParameter(format!("{context}: {m}")),
+            Self::NotFitted(m) => Self::NotFitted(format!("{context}: {m}")),
+            Self::Format(m) => Self::Format(format!("{context}: {m}")),
+            Self::Unsupported(m) => Self::Unsupported(format!("{context}: {m}")),
+        }
+    }
+}
+
 /// Crate-wide result alias.
 pub type Result<T> = std::result::Result<T, BambooError>;
 
