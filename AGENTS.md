@@ -86,6 +86,22 @@ CI (`.github/workflows/check.yml`) runs `make setup dev wasm check dist` on Linu
 Releases: `.github/workflows/release.yml` builds wheels for every platform plus the sdist and
 npm tarball, and publishes them only from a `v*` tag matching the package versions (ADR-18).
 
+## Releasing
+
+Versions follow SemVer; before 1.0 a minor version may break the API.
+
+1. Set the same version in `Cargo.toml` (`[workspace.package]`, also the Python
+   version) and `js/package.json` (`npm version X.Y.Z --no-git-tag-version` in `js/`).
+2. `make check dist`, then commit `chore(release): vX.Y.Z` on `main`.
+3. Dry run: `gh workflow run release.yml` builds and smoke-tests every wheel, the
+   sdist and the npm tarball without publishing.
+4. `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`: CI checks the tag
+   against both versions (`scripts/check_version.py`), builds, then publishes to
+   PyPI (trusted publishing, environment `pypi`) and npm (environment `npm`,
+   secret `NPM_TOKEN`).
+5. Check `pip install bamboo_forest==X.Y.Z` and `npm view bamboo_forest version`.
+   A published version cannot be replaced: fix forward with X.Y.Z+1.
+
 ## Commit messages
 
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), checked by
