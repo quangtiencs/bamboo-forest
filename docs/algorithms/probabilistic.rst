@@ -93,11 +93,18 @@ Distributions
      - :math:`\log\mu, \log\phi`
      - pure premium, rainfall, intermittent demand: a point mass at 0 plus a
        continuous part, :math:`\mathrm{Var} = \phi\mu^p`
+   * - hurdle_gamma
+     - :math:`\mathrm{logit}\,\pi`, :math:`\log` shape, :math:`\log` rate
+     - semicontinuous amounts whose zeros and sizes have separate drivers:
+       claim costs, healthcare spending, rainfall
+   * - hurdle_lognormal
+     - :math:`\mathrm{logit}\,\pi, \mu, \log\sigma` of :math:`\log y`
+     - the same with log-normal positive amounts
 
 Fisher information is analytic for all of them except the dispersion of the
 negative binomial (empirical Fisher). For the zero-inflated Poisson it is the exact
 expectation: the zero term plus closed-form sums over :math:`y > 0`. The
-zero-inflated negative binomial, the only three-parameter family, sums
+zero-inflated negative binomial (three parameters) sums
 :math:`p(y)\, s(y) s(y)^\top` over the support until the remaining mass is below
 :math:`10^{-12}`; the NB probabilities and digamma differences are updated
 incrementally, so each term costs a few flops, and the 3 × 3 natural-gradient
@@ -129,6 +136,21 @@ the held-out NLL was 1.534, against 1.527 for the same model trained on
 100 000 rows. Tests check every gradient against finite
 differences and Fisher matrices against Monte-Carlo estimates of
 :math:`E[\nabla \nabla^\top]`.
+
+Hurdle (two-part) models put a point mass :math:`\pi = P(Y = 0)` next to a
+positive continuous distribution :math:`G`, each with its own parameters: unlike
+the Tweedie, whose zero probability is tied to the mean and dispersion, the
+probability of a claim and its size can depend on different features. The
+likelihood factorises into a Bernoulli term and :math:`G`'s likelihood on the
+positive rows, so the Fisher information is block diagonal, :math:`\pi(1-\pi)`
+for :math:`\mathrm{logit}\,\pi` and :math:`(1-\pi) I_G` for the positive part,
+and exact. The CRPS has a closed form,
+:math:`(1-\pi)^2 \mathrm{CRPS}_G(y) + 2\pi(1-\pi) \int_0^y G + \pi^2 y`,
+with :math:`\int_0^y G = y G(y) - E[Y_G; Y_G \le y]` (an incomplete gamma or
+normal CDF). On 8 000 simulated costs (50 % zeros driven by one feature, gamma
+amounts driven by another), the held-out NLL was 1.890 for ``hurdle_gamma``,
+1.912 for ``hurdle_lognormal`` and 1.936 for the Tweedie (:math:`p = 1.5`),
+which also took six times longer to fit.
 
 Censored targets (survival analysis)
 ------------------------------------

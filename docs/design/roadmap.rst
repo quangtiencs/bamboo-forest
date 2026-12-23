@@ -16,7 +16,7 @@ Implemented
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling, split-score noise);
-  NGBoost-style probabilistic regression with 18 distributions (CDF, quantiles,
+  NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS); isolation forest (standard, extended and SCiForest, sample
   weights); random trees
   embedding; density estimation trees and forests.
@@ -53,8 +53,7 @@ Trees / boosting
    boosting, so the default stays 0.08); interventional SHAP; faster oblivious levels
    (histogram pooling).
 Probabilistic regression
-   Hurdle models, mixtures,
-   separate trees per parameter.
+   Mixtures, hurdle counts, separate trees per parameter.
 Isolation forest
    Generalized isolation forest.
 Embeddings

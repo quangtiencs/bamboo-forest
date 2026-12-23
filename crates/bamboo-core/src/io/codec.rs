@@ -1,7 +1,7 @@
 //! Primitive and structural encoders / decoders of the binary format.
 
 use crate::data::{FeatureKind, FeatureSpec};
-use crate::distribution::Distribution;
+use crate::distribution::{Distribution, Positive};
 use crate::encoding::OrderedTargetEncoder;
 use crate::error::{BambooError, Result};
 use crate::models::boosting::Booster;
@@ -440,6 +440,8 @@ fn encode_dist(w: &mut Writer, d: &Distribution) {
         Distribution::Gumbel => (15, 0.0),
         Distribution::ZeroInflatedNegativeBinomial => (16, 0.0),
         Distribution::Tweedie { power } => (17, power),
+        Distribution::Hurdle(Positive::Gamma) => (18, 0.0),
+        Distribution::Hurdle(Positive::LogNormal) => (19, 0.0),
     };
     w.u8(tag);
     w.f64(p);
@@ -467,6 +469,8 @@ fn decode_dist(r: &mut Reader<'_>) -> Result<Distribution> {
         15 => Distribution::Gumbel,
         16 => Distribution::ZeroInflatedNegativeBinomial,
         17 => Distribution::Tweedie { power: p },
+        18 => Distribution::Hurdle(Positive::Gamma),
+        19 => Distribution::Hurdle(Positive::LogNormal),
         _ => return Err(bad("distribution")),
     })
 }

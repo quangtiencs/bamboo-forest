@@ -193,7 +193,8 @@ PARAMS: dict[str, tuple[str, str]] = {
         "str",
         "Conditional distribution: 'normal', 'lognormal', 'laplace', 'student_t', "
         "'logistic', 'poisson', 'negative_binomial', 'zero_inflated_poisson', "
-        "'zero_inflated_negative_binomial' ('zinb'), 'tweedie', "
+        "'zero_inflated_negative_binomial' ('zinb'), 'tweedie', 'hurdle_gamma', "
+        "'hurdle_lognormal', "
         "'exponential', 'gamma', 'weibull', 'loglogistic', 'inverse_gaussian', "
         "'lomax', 'gumbel' or 'beta'.",
     ),

@@ -50,7 +50,9 @@ AUTO_VALIDATION_MIN_ROWS = 500
     prices, ``lomax`` for heavy-tailed
     losses, ``weibull`` / ``loglogistic`` for durations, ``gumbel`` for extremes,
     ``tweedie`` for pure premiums (a point mass at zero plus a continuous
-    part), ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
+    part), ``hurdle_gamma`` / ``hurdle_lognormal`` when the zeros and the
+    positive amounts have separate drivers (claim costs, healthcare spending),
+    ``beta`` for rates, ``student_t`` / ``laplace`` / ``logistic`` for heavy tails.
     Each iteration fits one multi-output tree to the natural gradients of all
     parameters, followed by a line search.
     """,

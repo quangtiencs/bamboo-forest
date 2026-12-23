@@ -6,7 +6,10 @@
 //! Gradients and Fisher matrices are verified against finite differences and
 //! Monte-Carlo estimates in the tests.
 
+mod hurdle;
 pub mod special;
+
+pub use hurdle::Positive;
 
 use crate::error::{BambooError, Result, ensure_data};
 use special::{beta_inc, digamma, gamma_p, gamma_q, lgamma, norm_cdf, norm_ppf, trigamma};
@@ -105,6 +108,10 @@ pub enum Distribution {
     /// Poisson-gamma with `Var = φ μ^p` and a point mass at 0 (pure premium,
     /// rainfall, intermittent demand).
     Tweedie { power: f64 },
+    /// `θ = (logit π, θ_G)`: 0 with probability `π`, else a positive continuous
+    /// distribution `G` (gamma or log-normal). Semicontinuous outcomes: claim
+    /// amounts, healthcare costs, rainfall, sales of intermittent items.
+    Hurdle(Positive),
     /// `θ = (μ, log s)`. Real-valued, heavier tails than the normal.
     Logistic,
     /// `θ = (μ, log s)` of `log y` (logistic). Positive; survival times with a
@@ -339,6 +346,8 @@ impl Distribution {
             "inverse_gaussian" => Self::InverseGaussian,
             "lomax" | "pareto2" => Self::Lomax,
             "gumbel" => Self::Gumbel,
+            "hurdle_gamma" => Self::Hurdle(Positive::Gamma),
+            "hurdle_lognormal" => Self::Hurdle(Positive::LogNormal),
             _ => {
                 return Err(BambooError::InvalidParameter(format!(
                     "unknown distribution '{name}'"
@@ -351,7 +360,7 @@ impl Distribution {
     pub fn n_params(&self) -> usize {
         match self {
             Self::Poisson | Self::Exponential => 1,
-            Self::ZeroInflatedNegativeBinomial => 3,
+            Self::ZeroInflatedNegativeBinomial | Self::Hurdle(_) => 3,
             _ => 2,
         }
     }
@@ -371,6 +380,8 @@ impl Distribution {
             Self::ZeroInflatedPoisson => &["zero_prob", "rate"],
             Self::ZeroInflatedNegativeBinomial => &["zero_prob", "mu", "alpha"],
             Self::Tweedie { .. } => &["mu", "dispersion"],
+            Self::Hurdle(Positive::Gamma) => &["zero_prob", "shape", "rate"],
+            Self::Hurdle(Positive::LogNormal) => &["zero_prob", "mu", "sigma"],
             Self::Logistic => &["loc", "scale"],
             Self::LogLogistic => &["mu", "s"],
             Self::InverseGaussian => &["mean", "shape"],
@@ -394,7 +405,9 @@ impl Distribution {
             | Self::InverseGaussian => {
                 ensure_data!(y.iter().all(|&v| v > 0.0), "{self:?} target must be > 0")
             }
-            Self::Lomax => ensure_data!(y.iter().all(|&v| v >= 0.0), "lomax target must be >= 0"),
+            Self::Lomax | Self::Hurdle(_) => {
+                ensure_data!(y.iter().all(|&v| v >= 0.0), "{self:?} target must be >= 0")
+            }
             Self::Tweedie { power } => {
                 crate::error::ensure_param!(
                     *power > 1.0 && *power < 2.0,
@@ -473,6 +486,7 @@ impl Distribution {
                 let pi = (1.0 - mean / lam).clamp(0.01, 0.99);
                 vec![(pi / (1.0 - pi)).ln(), lam.ln()]
             }
+            Self::Hurdle(b) => hurdle::init(*b, y),
             Self::Tweedie { power } => {
                 let mu = mean.max(1e-12);
                 vec![mu.ln(), (var / mu.powf(*power)).max(1e-12).ln()]
@@ -523,6 +537,7 @@ impl Distribution {
     /// Negative log-likelihood of one observation.
     pub fn nll(&self, y: f64, t: &[f64]) -> f64 {
         match *self {
+            Self::Hurdle(b) => hurdle::nll(b, y, t),
             Self::Normal => {
                 let (mu, ls) = (t[0], t[1].clamp(-CLAMP, CLAMP));
                 let z = (y - mu) * (-ls).exp();
@@ -646,6 +661,7 @@ impl Distribution {
     /// Gradient of the NLL with respect to `θ`.
     pub fn grad(&self, y: f64, t: &[f64], g: &mut [f64]) {
         match *self {
+            Self::Hurdle(b) => hurdle::grad(b, y, t, g),
             Self::Normal | Self::LogNormal => {
                 let x = if matches!(self, Self::LogNormal) {
                     y.ln()
@@ -782,6 +798,7 @@ impl Distribution {
     pub fn fisher(&self, y: f64, t: &[f64], f: &mut [f64]) {
         f.iter_mut().for_each(|v| *v = 0.0);
         match *self {
+            Self::Hurdle(b) => hurdle::fisher(b, y, t, f),
             Self::Normal | Self::LogNormal => {
                 f[0] = (-2.0 * t[1].clamp(-CLAMP, CLAMP)).exp();
                 f[3] = 2.0;
@@ -943,6 +960,7 @@ impl Distribution {
             Self::ZeroInflatedPoisson => vec![sigmoid(t[0]), e(t[1])],
             Self::ZeroInflatedNegativeBinomial => vec![sigmoid(t[0]), e(t[1]), e(t[2])],
             Self::Tweedie { .. } => vec![e(t[0]), e(t[1])],
+            Self::Hurdle(b) => hurdle::natural_params(*b, t),
             Self::Logistic | Self::LogLogistic | Self::Gumbel => vec![t[0], e(t[1])],
             Self::InverseGaussian | Self::Lomax => vec![e(t[0]), e(t[1])],
         }
@@ -971,6 +989,7 @@ impl Distribution {
             Self::ZeroInflatedPoisson => (1.0 - sigmoid(t[0])) * e(t[1]),
             Self::ZeroInflatedNegativeBinomial => (1.0 - sigmoid(t[0])) * e(t[1]),
             Self::Tweedie { .. } => e(t[0]),
+            Self::Hurdle(b) => hurdle::mean(b, t),
             Self::Logistic => t[0],
             Self::LogLogistic => {
                 // E[y] = e^μ · b / sin(b), b = π s, finite for s < 1.
@@ -1001,6 +1020,7 @@ impl Distribution {
             return f64::NAN;
         }
         match *self {
+            Self::Hurdle(b) => hurdle::cdf(b, y, t),
             Self::Normal => norm_cdf((y - t[0]) / e(t[1])),
             Self::LogNormal => {
                 if y <= 0.0 {
@@ -1102,6 +1122,7 @@ impl Distribution {
         let e = |v: f64| v.clamp(-CLAMP, CLAMP).exp();
         let ln = |v: f64| v.max(f64::MIN_POSITIVE).ln();
         match *self {
+            Self::Hurdle(b) => hurdle::log_sf(b, y, t),
             Self::Normal => ln(norm_cdf(-(y - t[0]) / e(t[1]))),
             Self::LogNormal if y <= 0.0 => 0.0,
             Self::LogNormal => ln(norm_cdf(-(y.ln() - t[0]) / e(t[1]))),
@@ -1157,7 +1178,8 @@ impl Distribution {
             | Self::NegativeBinomial
             | Self::ZeroInflatedPoisson
             | Self::ZeroInflatedNegativeBinomial
-            | Self::Tweedie { .. } => (0.0, f64::INFINITY),
+            | Self::Tweedie { .. }
+            | Self::Hurdle(_) => (0.0, f64::INFINITY),
             Self::Beta => (0.0, 1.0),
             _ => (f64::NEG_INFINITY, f64::INFINITY),
         }
@@ -1260,6 +1282,7 @@ impl Distribution {
             }
         };
         match *self {
+            Self::Hurdle(b) => hurdle::quantile(b, p, t),
             Self::Normal => t[0] + e(t[1]) * norm_ppf(p),
             Self::LogNormal => (t[0] + e(t[1]) * norm_ppf(p)).exp(),
             Self::Laplace => {
@@ -1341,6 +1364,7 @@ impl Distribution {
         let phi = |z: f64| (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt();
         let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
         match *self {
+            Self::Hurdle(b) => hurdle::crps(b, y, t),
             Self::Normal => {
                 let s = e(t[1]);
                 let z = (y - t[0]) / s;
@@ -1450,6 +1474,7 @@ impl Distribution {
                 (1.0 - pi) * lam * (1.0 + pi * lam)
             }
             Self::Tweedie { power } => e(t[1]) * e(t[0]).powf(power),
+            Self::Hurdle(b) => hurdle::variance(b, t),
             Self::ZeroInflatedNegativeBinomial => {
                 let (pi, mu, alpha) = (sigmoid(t[0]), e(t[1]), e(t[2]));
                 (1.0 - pi) * mu * (1.0 + mu * (pi + alpha))
@@ -1482,7 +1507,12 @@ impl Distribution {
 mod tests {
     use super::*;
 
-    const ALL: [Distribution; 18] = [
+    /// Distributions with a point mass at zero.
+    fn has_atom(d: &Distribution) -> bool {
+        matches!(d, Distribution::Tweedie { .. } | Distribution::Hurdle(_))
+    }
+
+    const ALL: [Distribution; 20] = [
         Distribution::Normal,
         Distribution::LogNormal,
         Distribution::Laplace,
@@ -1501,6 +1531,8 @@ mod tests {
         Distribution::Gumbel,
         Distribution::ZeroInflatedNegativeBinomial,
         Distribution::Tweedie { power: 1.5 },
+        Distribution::Hurdle(Positive::Gamma),
+        Distribution::Hurdle(Positive::LogNormal),
     ];
 
     #[test]
@@ -1512,8 +1544,8 @@ mod tests {
                 for p in [0.001, 0.05, 0.3, 0.5, 0.8, 0.975, 0.9999] {
                     let q = d.quantile(p, t);
                     assert!(q.is_finite(), "{d:?} {t:?} {p}: {q}");
-                    if matches!(d, Distribution::Tweedie { .. }) && d.cdf(0.0, t) >= p {
-                        // Point mass at zero (Tweedie).
+                    if has_atom(&d) && d.cdf(0.0, t) >= p {
+                        // Point mass at zero.
                         assert_eq!(q, 0.0, "{d:?} {p}");
                     } else if d.is_discrete() {
                         assert_eq!(q, q.floor());
@@ -1535,7 +1567,7 @@ mod tests {
             for t in thetas {
                 let t = &t[..d.n_params()];
                 for p in [0.01, 0.3, 0.5, 0.9, 0.999] {
-                    if matches!(d, Distribution::Tweedie { .. }) && d.cdf(0.0, t) >= p {
+                    if has_atom(d) && d.cdf(0.0, t) >= p {
                         continue; // inside the point mass at zero
                     }
                     let q = d.quantile(p, t);
@@ -1667,6 +1699,16 @@ mod tests {
             ),
             (Distribution::Lomax, vec![0.8, 0.2], vec![0.0, 0.7, 30.0]),
             (Distribution::Gumbel, vec![0.5, -0.3], vec![-1.0, 0.5, 4.0]),
+            (
+                Distribution::Hurdle(Positive::Gamma),
+                vec![-0.6, 0.7, 0.2],
+                vec![0.0, 0.4, 3.0],
+            ),
+            (
+                Distribution::Hurdle(Positive::LogNormal),
+                vec![0.4, 0.3, -0.2],
+                vec![0.0, 0.8, 4.0],
+            ),
         ]
     }
 
@@ -1676,11 +1718,7 @@ mod tests {
     fn crps_closed_forms_match_the_quantile_integral() {
         let numeric = |d: &Distribution, y: f64, t: &[f64]| {
             // Tweedie quantiles are root searches: fewer levels.
-            let m = if matches!(d, Distribution::Tweedie { .. }) {
-                1_500
-            } else {
-                20_000
-            };
+            let m = if has_atom(d) { 1_500 } else { 20_000 };
             let mut acc = 0.0;
             for i in 0..m {
                 let u = (i as f64 + 0.5) / m as f64;
@@ -1704,6 +1742,16 @@ mod tests {
             ),
             (Distribution::Exponential, vec![0.4], vec![0.0, 0.5, 4.0]),
             (Distribution::Gamma, vec![0.7, 0.2], vec![0.2, 1.5, 6.0]),
+            (
+                Distribution::Hurdle(Positive::Gamma),
+                vec![-0.6, 0.7, 0.2],
+                vec![0.0, 0.4, 3.0],
+            ),
+            (
+                Distribution::Hurdle(Positive::LogNormal),
+                vec![0.4, 0.3, -0.2],
+                vec![0.0, 0.8, 4.0],
+            ),
         ];
         for (d, t, ys) in cases {
             for y in ys {
@@ -1866,6 +1914,18 @@ mod tests {
                     let q = 2.0 / (2.0 + 0.9f64.exp());
                     let geo = |r: &mut Rng| ((1.0 - r.next_f64()).ln() / (1.0 - q).ln()).floor();
                     geo(r) + geo(r)
+                }),
+            ),
+            (
+                Distribution::Hurdle(Positive::LogNormal),
+                vec![-0.4, 0.3, -0.2],
+                Box::new(|r: &mut Rng| {
+                    let pi = 1.0 / (1.0 + 0.4f64.exp());
+                    if r.next_f64() < pi {
+                        0.0
+                    } else {
+                        (0.3 + (-0.2f64).exp() * r.normal()).exp()
+                    }
                 }),
             ),
         ];

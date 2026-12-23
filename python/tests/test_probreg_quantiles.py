@@ -175,6 +175,35 @@ def test_zero_inflated_negative_binomial():
             assert k == 0 or below < level
 
 
+def test_hurdle_gamma_separates_zeros_from_amounts():
+    rng = np.random.default_rng(5)
+    n = 8000
+    x = rng.uniform(size=(n, 3))
+    pi = 1 / (1 + np.exp(-(1.5 - 3 * x[:, 0])))
+    mean = np.exp(1 + 1.5 * x[:, 1])
+    y = np.where(rng.uniform(size=n) < pi, 0.0, rng.gamma(2.0, mean / 2.0))
+    tr, te = slice(0, 6000), slice(6000, None)
+    nll = {}
+    for dist, kw in [("hurdle_gamma", {}), ("hurdle_lognormal", {}), ("tweedie", {})]:
+        m = bamboo.ProbabilisticRegressor(dist, n_estimators=300, **kw).fit(x[tr], y[tr])
+        nll[dist] = -m.score(x[te], y[te])
+    assert nll["hurdle_gamma"] < nll["hurdle_lognormal"] < nll["tweedie"]
+    m = bamboo.ProbabilisticRegressor("hurdle_gamma", n_estimators=300).fit(x[tr], y[tr])
+    assert m.param_names_ == ["zero_prob", "shape", "rate"]
+    p = m.predict_params(x[te])
+    assert np.mean(np.abs(p["zero_prob"] - pi[te])) < 0.04
+    assert abs(np.median(p["shape"]) / 2.0 - 1) < 0.1
+    pi0, a, b = p["zero_prob"][:3], p["shape"][:3], p["rate"][:3]
+    np.testing.assert_allclose(m.predict(x[te][:3]), (1 - pi0) * a / b, rtol=1e-12)
+    for i, row in enumerate(m.predict_quantiles(x[te][:3], [0.1, 0.5, 0.9])):
+        for level, q in zip([0.1, 0.5, 0.9], row, strict=True):
+            if level <= pi0[i]:
+                assert q == 0.0
+            else:
+                g = stats.gamma(a[i], scale=1 / b[i]).cdf(q)
+                assert pi0[i] + (1 - pi0[i]) * g == pytest.approx(level, abs=1e-8)
+
+
 def _tweedie_sample(rng: np.random.Generator, mu: np.ndarray, phi: float, p: float) -> np.ndarray:
     """Compound Poisson-gamma draws with mean ``mu`` and variance ``phi mu^p``."""
     lam = mu ** (2 - p) / (phi * (2 - p))

@@ -112,6 +112,20 @@ def test_density_tree_and_forest(rng):
                 0.0,
             ),
         ),
+        (
+            "hurdle_gamma",
+            lambda rng, x: np.where(
+                rng.uniform(size=x.shape) < 0.7 - 0.5 * x, 0.0, rng.gamma(2, 1 + 3 * x)
+            ),
+        ),
+        (
+            "hurdle_lognormal",
+            lambda rng, x: np.where(
+                rng.uniform(size=x.shape) < 0.3 + 0.5 * x,
+                0.0,
+                np.exp(x + 0.5 * rng.normal(size=x.shape)),
+            ),
+        ),
         ("logistic", lambda rng, x: 3 * x + rng.logistic(scale=0.2 + x)),
         ("loglogistic", lambda rng, x: np.exp(x + 0.3 * rng.logistic(size=x.shape))),
     ],
