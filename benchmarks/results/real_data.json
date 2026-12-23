@@ -1,0 +1,1520 @@
+{
+ "meta": {
+  "protocol": "default parameters, 3 random 75/25 splits (seeds 0-2), all threads",
+  "machine": "Apple M2, 8 cores",
+  "versions": {
+   "bamboo_forest": "0.1.0",
+   "sklearn": "1.10.0",
+   "catboost": "1.2.10",
+   "lightgbm": "4.7.0",
+   "xgboost": "3.5.0",
+   "ngboost": "0.6.2"
+  }
+ },
+ "results": [
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9067406680706662,
+    0.9084626012868842,
+    0.9078830111849118
+   ],
+   "fit_seconds": [
+    0.5973521249834448,
+    0.6435057920170948,
+    0.6306175419595093
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9285373491229129,
+    0.9287484206478279,
+    0.9297549617650693
+   ],
+   "fit_seconds": [
+    0.9380582500016317,
+    0.9283883749740198,
+    0.9377320830244571
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9060894374415169,
+    0.9091123029461812,
+    0.9080826983318903
+   ],
+   "fit_seconds": [
+    0.4438073330093175,
+    0.4023887909715995,
+    0.41780649998690933
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9280721001760415,
+    0.9289573552992141,
+    0.9295795355011693
+   ],
+   "fit_seconds": [
+    0.4775480420794338,
+    0.39366333303041756,
+    0.3914320410694927
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.9302036683634181,
+    0.9298980401848645,
+    0.9314437365989476
+   ],
+   "fit_seconds": [
+    13.237496708985418,
+    13.060476916027255,
+    13.020450542098843
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.9290068533955178,
+    0.9297955807834353,
+    0.9300424817826004
+   ],
+   "fit_seconds": [
+    0.14750458404887468,
+    0.124378209002316,
+    0.11907662497833371
+   ]
+  },
+  {
+   "dataset": "adult",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.9273979718417543,
+    0.9281471486480704,
+    0.9306505144080908
+   ],
+   "fit_seconds": [
+    0.18824979092460126,
+    0.12984662503004074,
+    0.1275381250306964
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9298906576049714,
+    0.9275978746911113,
+    0.9279873059872759
+   ],
+   "fit_seconds": [
+    0.4706513750134036,
+    0.4685217080404982,
+    0.4649370840052143
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9387311686455401,
+    0.9342219960739322,
+    0.9345756180312942
+   ],
+   "fit_seconds": [
+    0.9355474170297384,
+    0.9373995000496507,
+    0.9383227919461206
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9266140841577817,
+    0.9256952809430201,
+    0.9249302115774889
+   ],
+   "fit_seconds": [
+    0.4497377910884097,
+    0.44223741604946554,
+    0.46102616703137755
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9358666489022032,
+    0.9328232719322538,
+    0.9322835550935582
+   ],
+   "fit_seconds": [
+    0.36857974994927645,
+    0.38646275002975017,
+    0.40153779194224626
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.9382523466295493,
+    0.9336429079092939,
+    0.9349919915918915
+   ],
+   "fit_seconds": [
+    11.852134582935832,
+    11.956799207953736,
+    11.865380291012116
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.9375582896459399,
+    0.9343002082170951,
+    0.9334995947671225
+   ],
+   "fit_seconds": [
+    0.11898895807098597,
+    0.11666429205797613,
+    0.11620849999599159
+   ]
+  },
+  {
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.9340077463367994,
+    0.9281657842790866,
+    0.9297750445968369
+   ],
+   "fit_seconds": [
+    0.19201279198750854,
+    0.1252724169753492,
+    0.12648758303839713
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.8410067382637942,
+    0.8004562144043712,
+    0.8097522798421124
+   ],
+   "fit_seconds": [
+    0.5785000000614673,
+    0.5799470830243081,
+    0.5637778340606019
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.8651669424396919,
+    0.8578139972439096,
+    0.8438174912799422
+   ],
+   "fit_seconds": [
+    0.6994319999357685,
+    0.6969980000285432,
+    0.7033615000545979
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.8308542458933322,
+    0.8399412267280637,
+    0.8382658167719196
+   ],
+   "fit_seconds": [
+    0.38663345796521753,
+    0.39031958393752575,
+    0.36863195803016424
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.8480120290608467,
+    0.8335122168270196,
+    0.8290123881944
+   ],
+   "fit_seconds": [
+    0.24835587502457201,
+    0.24359429208561778,
+    0.23302462499123067
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.9036084449407811,
+    0.8990487607159275,
+    0.8830265939216236
+   ],
+   "fit_seconds": [
+    11.656894667074084,
+    11.732866709004156,
+    11.541076999972574
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.866684787332261,
+    0.8582854625252063,
+    0.8516123839307138
+   ],
+   "fit_seconds": [
+    0.2309996250551194,
+    0.23549937503412366,
+    0.2327127499738708
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.8326645359169083,
+    0.8176328561831373,
+    0.8140268983925356
+   ],
+   "fit_seconds": [
+    0.2861859160475433,
+    0.23218266700860113,
+    0.23302299994975328
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.8086857142857142,
+    0.810095238095238,
+    0.7404190476190476
+   ],
+   "fit_seconds": [
+    0.0182087910361588,
+    0.018251667032018304,
+    0.01764729106798768
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.8084571428571428,
+    0.8134857142857143,
+    0.7449904761904762
+   ],
+   "fit_seconds": [
+    0.2235974579816684,
+    0.22099120798520744,
+    0.22137954097706825
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.8024380952380952,
+    0.7989333333333333,
+    0.7468952380952381
+   ],
+   "fit_seconds": [
+    0.0666540419915691,
+    0.07074833405204117,
+    0.0719927919562906
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.8064761904761905,
+    0.8150857142857143,
+    0.7552
+   ],
+   "fit_seconds": [
+    0.07425004197284579,
+    0.0789353339932859,
+    0.07915554090868682
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.8191238095238095,
+    0.8289523809523809,
+    0.7500952380952381
+   ],
+   "fit_seconds": [
+    2.300438915961422,
+    2.2975724999560043,
+    2.3009982920484617
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.7943619047619046,
+    0.7907047619047619,
+    0.737447619047619
+   ],
+   "fit_seconds": [
+    0.036435583024285734,
+    0.03816604206804186,
+    0.03774358402006328
+   ]
+  },
+  {
+   "dataset": "credit-g",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.8075428571428572,
+    0.7971047619047619,
+    0.7641904761904763
+   ],
+   "fit_seconds": [
+    0.08232220797799528,
+    0.08229587506502867,
+    0.06000858300831169
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9742709946079203,
+    0.9680519738023803,
+    0.9702716001606514
+   ],
+   "fit_seconds": [
+    0.44472045893780887,
+    0.44578591699246317,
+    0.4448090000078082
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9551692892133433,
+    0.9510289691463165,
+    0.9520714136271884
+   ],
+   "fit_seconds": [
+    0.722889208002016,
+    0.7207779589807615,
+    0.721765041933395
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9723730920615271,
+    0.9658223633519895,
+    0.9682286092979457
+   ],
+   "fit_seconds": [
+    0.4973651251057163,
+    0.4875421669567004,
+    0.5018475420074537
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9590386033805369,
+    0.9555154628865936,
+    0.9556828000982843
+   ],
+   "fit_seconds": [
+    0.39017866598442197,
+    0.3904279170092195,
+    0.38983837503474206
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.9568664891794931,
+    0.9523987514972551,
+    0.9560797235816377
+   ],
+   "fit_seconds": [
+    8.328415625030175,
+    8.260082833003253,
+    8.28373762499541
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.9562029138812087,
+    0.9532848476473794,
+    0.9550144560403454
+   ],
+   "fit_seconds": [
+    0.11444870894774795,
+    0.12059508298989385,
+    0.1274059999268502
+   ]
+  },
+  {
+   "dataset": "electricity",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.9725245121423306,
+    0.9695358076593042,
+    0.969278820955914
+   ],
+   "fit_seconds": [
+    0.19915529200807214,
+    0.13589737506117672,
+    0.1348413749365136
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9622481358083453,
+    0.9537265867169389,
+    0.9630784282616742
+   ],
+   "fit_seconds": [
+    0.05063950002659112,
+    0.05093633302021772,
+    0.05118408298585564
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9554947379554709,
+    0.9524922241760796,
+    0.9539293458141624
+   ],
+   "fit_seconds": [
+    0.21164291608147323,
+    0.21196216600947082,
+    0.20942987489979714
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9628655666613781,
+    0.9568052321129645,
+    0.9624715743825691
+   ],
+   "fit_seconds": [
+    0.10459579201415181,
+    0.10170870798174292,
+    0.0965156250167638
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9541038658839704,
+    0.9515100148387541,
+    0.9511052937754509
+   ],
+   "fit_seconds": [
+    0.06821874994784594,
+    0.168498000013642,
+    0.1726711249211803
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "CatBoost",
+   "scores": [
+    0.9532391982653763,
+    0.9487666935982131,
+    0.9507298112010154
+   ],
+   "fit_seconds": [
+    1.0523467910243198,
+    1.0413554590195417,
+    1.0440681249601766
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "LightGBM",
+   "scores": [
+    0.9536199693267756,
+    0.9503957881173793,
+    0.9519911153419007
+   ],
+   "fit_seconds": [
+    0.047162082977592945,
+    0.05107929208315909,
+    0.04423837491776794
+   ]
+  },
+  {
+   "dataset": "phoneme",
+   "task": "binary",
+   "metric": "ROC AUC",
+   "library": "XGBoost",
+   "scores": [
+    0.9574805648104079,
+    0.9501951216936245,
+    0.9513062562800781
+   ],
+   "fit_seconds": [
+    0.12365591689012945,
+    0.10227370902430266,
+    0.07381770806387067
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.91684,
+    0.91432,
+    0.91424
+   ],
+   "fit_seconds": [
+    5.56494020903483,
+    5.516693332931027,
+    5.56264158396516
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.85156,
+    0.8514,
+    0.85268
+   ],
+   "fit_seconds": [
+    6.177062999922782,
+    6.150047082919627,
+    6.140810874989256
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.89852,
+    0.89752,
+    0.89784
+   ],
+   "fit_seconds": [
+    1.626916625071317,
+    1.6046362920897081,
+    1.6018073750892654
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.81976,
+    0.82844,
+    0.83512
+   ],
+   "fit_seconds": [
+    2.5068404170451686,
+    3.374229207984172,
+    3.298438790952787
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "CatBoost",
+   "scores": [
+    0.86164,
+    0.8584,
+    0.86236
+   ],
+   "fit_seconds": [
+    11.09120066696778,
+    11.04385762498714,
+    11.106405499973334
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "LightGBM",
+   "scores": [
+    0.84644,
+    0.84408,
+    0.84676
+   ],
+   "fit_seconds": [
+    1.2230704999528825,
+    1.2072391250403598,
+    1.2088880409719422
+   ]
+  },
+  {
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "metric": "accuracy",
+   "library": "XGBoost",
+   "scores": [
+    0.86572,
+    0.86268,
+    0.86364
+   ],
+   "fit_seconds": [
+    1.802705124951899,
+    1.7567201249767095,
+    1.7541296249255538
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.7932663660739843,
+    0.7996794740554579,
+    0.8037232857533381
+   ],
+   "fit_seconds": [
+    1.2546495420392603,
+    1.2640350419096649,
+    1.2584277080604807
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.8451730025126266,
+    0.8395440554995709,
+    0.8436808046463022
+   ],
+   "fit_seconds": [
+    0.4720822920789942,
+    0.4700680000241846,
+    0.4712115000002086
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.793896945037811,
+    0.8020764572013477,
+    0.802316102689628
+   ],
+   "fit_seconds": [
+    0.9012719999300316,
+    0.8859687501098961,
+    0.889024541946128
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.8346912149775001,
+    0.8299444634105893,
+    0.8315738102035893
+   ],
+   "fit_seconds": [
+    0.2282257080078125,
+    0.23100145801436156,
+    0.2345072920434177
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "CatBoost",
+   "scores": [
+    0.8513171049721836,
+    0.8446573602015321,
+    0.8497905508789271
+   ],
+   "fit_seconds": [
+    1.0906700829509646,
+    1.0659268329618499,
+    1.0637491669040173
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "LightGBM",
+   "scores": [
+    0.834104088579189,
+    0.8317649265484113,
+    0.8325032223053416
+   ],
+   "fit_seconds": [
+    0.06770424998831004,
+    0.06738666701130569,
+    0.08020079205743968
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "XGBoost",
+   "scores": [
+    0.8341972827911377,
+    0.8323405981063843,
+    0.8295282125473022
+   ],
+   "fit_seconds": [
+    0.18369854206684977,
+    0.11860104196239263,
+    0.11443795799277723
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "Bamboo Forest",
+   "scores": [
+    0.4654053842457289,
+    0.4372276715081585,
+    0.44002282764858164
+   ],
+   "fit_seconds": [
+    1.034631249960512,
+    0.8256032499484718,
+    0.9267131250817329
+   ]
+  },
+  {
+   "dataset": "california",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "NGBoost",
+   "scores": [
+    0.5711555164979936,
+    0.573337359762524,
+    0.5657553087331597
+   ],
+   "fit_seconds": [
+    24.09904258302413,
+    24.095927791902795,
+    24.0777228330262
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.8928969791921137,
+    0.8434952774560166,
+    0.8593025000810017
+   ],
+   "fit_seconds": [
+    2.161872708937153,
+    2.16005787497852,
+    2.1511512079741806
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9090105224937217,
+    0.8771523217220664,
+    0.8999172707448384
+   ],
+   "fit_seconds": [
+    0.6543597499839962,
+    0.658114374964498,
+    0.6549613330280408
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.8878679357246005,
+    0.8660456657668,
+    0.8791996308761865
+   ],
+   "fit_seconds": [
+    1.4976526660611853,
+    1.6392861250787973,
+    1.7118345419876277
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9015802823307524,
+    0.8654706377579514,
+    0.8925948930408236
+   ],
+   "fit_seconds": [
+    0.365526832989417,
+    0.3445933749899268,
+    0.3415461248951033
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "CatBoost",
+   "scores": [
+    0.9200484968834423,
+    0.8925734473481522,
+    0.9026014065939082
+   ],
+   "fit_seconds": [
+    2.340054166968912,
+    2.3194880000082776,
+    2.313606375013478
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "LightGBM",
+   "scores": [
+    0.8975871954703261,
+    0.873188659542684,
+    0.8959777823578493
+   ],
+   "fit_seconds": [
+    0.12408666592091322,
+    0.18571354099549353,
+    0.15117195795755833
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "XGBoost",
+   "scores": [
+    0.9007254838943481,
+    0.8777964115142822,
+    0.8854604363441467
+   ],
+   "fit_seconds": [
+    0.19543204200454056,
+    0.12677945801988244,
+    0.12481279100757092
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "Bamboo Forest",
+   "scores": [
+    -0.16791879948199115,
+    -0.04807938959669725,
+    -0.15579701598815418
+   ],
+   "fit_seconds": [
+    0.6261274589924142,
+    0.7850868330569938,
+    0.8224967500427738
+   ]
+  },
+  {
+   "dataset": "house_sales",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "NGBoost",
+   "scores": [
+    -0.03176311347218391,
+    0.012913490462471474,
+    -0.009359724517612156
+   ],
+   "fit_seconds": [
+    30.361801958060823,
+    30.37066550005693,
+    30.38929729105439
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9801777440400494,
+    0.9805383852319429,
+    0.9810888611797624
+   ],
+   "fit_seconds": [
+    2.424811457982287,
+    2.4523823340423405,
+    2.450516917044297
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9816457441584415,
+    0.9816117852452549,
+    0.9821021323038747
+   ],
+   "fit_seconds": [
+    0.692154666990973,
+    0.6919662089785561,
+    0.6942773329792544
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9800846172062091,
+    0.9800226651749033,
+    0.9813914442203434
+   ],
+   "fit_seconds": [
+    1.6104078750358894,
+    1.7028708329889923,
+    1.7424072090070695
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9808976500986631,
+    0.9803234497329694,
+    0.9815685480493727
+   ],
+   "fit_seconds": [
+    0.35494708293117583,
+    0.3489592080004513,
+    0.34598900005221367
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "CatBoost",
+   "scores": [
+    0.9822895395627217,
+    0.9817169351307277,
+    0.9826322223419218
+   ],
+   "fit_seconds": [
+    4.73911279195454,
+    4.645437458064407,
+    4.562929791980423
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "LightGBM",
+   "scores": [
+    0.9805610768351263,
+    0.9806008516988731,
+    0.9817967737568148
+   ],
+   "fit_seconds": [
+    0.10223908303305507,
+    0.1015064170351252,
+    0.10060291702393442
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "XGBoost",
+   "scores": [
+    0.9807421565055847,
+    0.9801838994026184,
+    0.9804648756980896
+   ],
+   "fit_seconds": [
+    0.1994490419747308,
+    0.12564699992071837,
+    0.12605154199991375
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "Bamboo Forest",
+   "scores": [
+    -1.249099185783448,
+    -1.2277925835535912,
+    -1.214510957385968
+   ],
+   "fit_seconds": [
+    1.4881259170360863,
+    3.7826160829281434,
+    1.6326711250003427
+   ]
+  },
+  {
+   "dataset": "diamonds",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "NGBoost",
+   "scores": [
+    -1.0348590021124533,
+    -1.032657139077526,
+    -1.0164500783482509
+   ],
+   "fit_seconds": [
+    36.08153345808387,
+    36.13306658400688,
+    36.16899154195562
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.9389780409664392,
+    0.9431757641692519,
+    0.9395516834816967
+   ],
+   "fit_seconds": [
+    0.6111684578936547,
+    0.6149042920442298,
+    0.616832833038643
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.9483876043630967,
+    0.9527095244130983,
+    0.9477197696581647
+   ],
+   "fit_seconds": [
+    0.40477479191031307,
+    0.40756745799444616,
+    0.40606666705571115
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.9393502068139975,
+    0.9437303634501331,
+    0.9377556220335432
+   ],
+   "fit_seconds": [
+    0.4252165409270674,
+    0.41707149997819215,
+    0.4287942500086501
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.9442546863670782,
+    0.9485950170138459,
+    0.9413797863167246
+   ],
+   "fit_seconds": [
+    0.20967316697351635,
+    0.23240820795763284,
+    0.23195387504529208
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "CatBoost",
+   "scores": [
+    0.9495558692518917,
+    0.9525078517834791,
+    0.948873756052839
+   ],
+   "fit_seconds": [
+    2.1592635409906507,
+    2.109985375078395,
+    2.141958708059974
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "LightGBM",
+   "scores": [
+    0.9442542887220599,
+    0.9491658382724495,
+    0.9425356616070215
+   ],
+   "fit_seconds": [
+    0.062272332957945764,
+    0.06151908403262496,
+    0.06747787492349744
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "XGBoost",
+   "scores": [
+    0.949013352394104,
+    0.9499022960662842,
+    0.9440794587135315
+   ],
+   "fit_seconds": [
+    0.15293029102031142,
+    0.10840975004248321,
+    0.094120666035451
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "Bamboo Forest",
+   "scores": [
+    0.016052500759462275,
+    0.010911454064017683,
+    0.04543513572136224
+   ],
+   "fit_seconds": [
+    0.5436711249640211,
+    1.3430227909702808,
+    0.5304726250469685
+   ]
+  },
+  {
+   "dataset": "bike_sharing",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "NGBoost",
+   "scores": [
+    0.20761693992891872,
+    0.19902701399573616,
+    0.22619848012293184
+   ],
+   "fit_seconds": [
+    11.425004750024527,
+    11.43295720894821,
+    11.42833170806989
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest RF",
+   "scores": [
+    0.544298698364605,
+    0.5414501729576406,
+    0.5442717207683206
+   ],
+   "fit_seconds": [
+    0.15280912502203137,
+    0.15033620898611844,
+    0.15390174998901784
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "Bamboo Forest Boost",
+   "scores": [
+    0.5368328127642839,
+    0.5561912116077147,
+    0.5524117189209201
+   ],
+   "fit_seconds": [
+    0.18666437489446253,
+    0.1864270829828456,
+    0.18808870809152722
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn RF",
+   "scores": [
+    0.5478482935027772,
+    0.5479840874754085,
+    0.5414726608147329
+   ],
+   "fit_seconds": [
+    0.15547966596204787,
+    0.1524043339304626,
+    0.15348499990068376
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "scikit-learn HGB",
+   "scores": [
+    0.5395473199812283,
+    0.547309723827625,
+    0.543765756692747
+   ],
+   "fit_seconds": [
+    0.06937904097139835,
+    0.20713170897215605,
+    0.2031736250501126
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "CatBoost",
+   "scores": [
+    0.5507091992049844,
+    0.5586511648981547,
+    0.5517953834721254
+   ],
+   "fit_seconds": [
+    0.9013989159138873,
+    0.888963875011541,
+    0.897112499922514
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "LightGBM",
+   "scores": [
+    0.5359395867101973,
+    0.5507791623097988,
+    0.5494660543399394
+   ],
+   "fit_seconds": [
+    0.042982415994629264,
+    0.03988125000614673,
+    0.040773166925646365
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "regression",
+   "metric": "R\u00b2",
+   "library": "XGBoost",
+   "scores": [
+    0.4756547212600708,
+    0.5047305822372437,
+    0.5172405242919922
+   ],
+   "fit_seconds": [
+    0.13903966697398573,
+    0.1060497920261696,
+    0.0834068328840658
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "Bamboo Forest",
+   "scores": [
+    0.9406760628645131,
+    0.9508646429229736,
+    1.0061473252985789
+   ],
+   "fit_seconds": [
+    0.09259012492839247,
+    0.06017491698730737,
+    0.06234554201364517
+   ]
+  },
+  {
+   "dataset": "abalone",
+   "task": "probabilistic",
+   "metric": "NLL",
+   "library": "NGBoost",
+   "scores": [
+    0.9486949902461052,
+    0.9565359280855534,
+    1.0524691194914346
+   ],
+   "fit_seconds": [
+    4.351240208023228,
+    4.326633042073809,
+    4.34396820794791
+   ]
+  }
+ ]
+}

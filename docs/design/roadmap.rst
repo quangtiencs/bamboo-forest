@@ -49,8 +49,10 @@ Implemented
   text tokenised by the pipeline, with word n-grams (text input in JavaScript,
   ADR-20); Arrow tables as input through the PyCapsule interface, zero-copy for
   primitive columns (ADR-21).
-* Example gallery (``examples/plot_*.py``, ``make gallery``): eight figures on
-  synthetic data shown in the README, each script run by the tests.
+* Example gallery (``examples/plot_*.py``, ``make gallery``): twelve figures shown
+  in the README, each script run by the tests.
+* Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
+  LightGBM, XGBoost and NGBoost (``benchmarks/real_data.py``), drawn in the README.
 
 Planned
 -------

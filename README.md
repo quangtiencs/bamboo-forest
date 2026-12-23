@@ -61,8 +61,8 @@ make dist    # wheel, sdist and npm tarball in dist/
 
 ## Gallery
 
-Each figure comes from a script in [`examples/`](examples) that compares Bamboo Forest
-models on synthetic data; click a figure to read its script. `make gallery` redraws
+Each figure comes from a script in [`examples/`](examples); click a figure to read
+its script. `make gallery` redraws
 them all (`python examples/plot_<topic>.py` runs one).
 
 <table>
@@ -104,6 +104,26 @@ them all (`python examples/plot_<topic>.py` runs one).
 <td width="50%" align="center" valign="top">
 <a href="examples/plot_density_forest.py"><img src="docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
 <sub>Density estimation: one tree against forests</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_shap_values.py"><img src="docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
+<sub>Exact TreeSHAP values on California housing</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_interaction_constraints.py"><img src="docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
+<sub>Interaction constraints: an additive fit fills an unseen region</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_tree_embedding.py"><img src="docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
+<sub>Random tree embedding: a linear model on leaves</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="examples/plot_proximity.py"><img src="docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
+<sub>Forest proximities: in-bag against out-of-bag</sub>
 </td>
 </tr>
 </table>
@@ -160,19 +180,25 @@ export to ONNX.
 
 ## Benchmarks
 
-`benchmarks/compare.py`: 100 000 rows, 25% held out, Apple M2 with 8 cores.
+Twelve public datasets, every library with its **default parameters** (no tuning, no
+early stopping), mean of three random 75/25 splits on an Apple M2 with 8 cores
+([`benchmarks/real_data.py`](benchmarks/real_data.py); raw numbers in
+[`benchmarks/results/`](benchmarks/results/real_data.json)). Higher is better; the
+line spans the three splits.
 
-| Model | Classification (accuracy, fit) | Regression (R², fit) |
-|---|---|---|
-| bamboo_forest RandomForest | 0.9589, 2.6 s | 0.9271, 3.7 s |
-| scikit-learn RandomForest | 0.9603, 5.3 s | 0.9269, 5.3 s |
-| Gradient boosting | 0.9733, 2.4 s (0.9776 with CatBoost's learning rate) | **0.9594**, 1.6 s |
-| scikit-learn HGB | 0.9754, 3.3 s | 0.9548, 0.7 s |
-| CatBoost | **0.9777**, 3.4 s | 0.9587, 1.4 s |
+<p align="center"><img src="docs/_static/gallery/benchmark_classification.png" alt="Classification benchmark on six binary datasets and covertype"></p>
+<p align="center"><img src="docs/_static/gallery/benchmark_regression.png" alt="Regression benchmark on five datasets"></p>
 
-Probabilistic regression matches or beats NGBoost's held-out likelihood at 1/20 to 1/100
-of its fit time. Density forests beat cross-validated KDE on non-Gaussian shapes at
-about 200 times the speed. The algorithm pages of the documentation hold the details.
+The booster ranks second to CatBoost, which leads most on Amazon (where it combines
+categorical features by default), at 2 to 17 times less fit time. The random forest
+matches or beats scikit-learn's on 7 of the 12 datasets. In probabilistic regression, Bamboo Forest's
+normal distribution beats NGBoost's held-out likelihood on all five regression datasets
+at 1/14 to 1/60 of its fit time:
+
+<p align="center"><img src="docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
+
+Density forests beat cross-validated KDE on non-Gaussian shapes at about 200 times
+the speed. The algorithm pages of the documentation hold the details.
 
 ## Design
 

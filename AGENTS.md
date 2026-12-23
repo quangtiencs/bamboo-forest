@@ -57,6 +57,7 @@ LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are package
 js/                        TypeScript package `bamboo_forest` wrapping the wasm module (Node + browser)
 docs/                      Sphinx documentation (user guide, algorithms, design, API)
 scripts/                   Repo tooling (e.g. Python->JS interop check)
+benchmarks/                Comparisons with other libraries (results/ holds the README benchmark data)
 examples/                  Gallery scripts (plot_*.py -> docs/_static/gallery/*.png, `make gallery`)
 Makefile                   The single entry point for every dev task
 ```
@@ -124,7 +125,8 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   detected by duck typing (never imported at module import time).
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
-- Python dev: ruff, ty, pytest, sphinx (+ scikit-learn only in tests/benchmarks, matplotlib only in examples/, shapely only
+- Python dev: ruff, ty, pytest, sphinx (+ scikit-learn only in tests/benchmarks/examples, matplotlib only in examples/;
+  catboost, lightgbm, xgboost, ngboost optional, only in benchmarks/; shapely only
   in tests).
 
 ## Architecture rules
