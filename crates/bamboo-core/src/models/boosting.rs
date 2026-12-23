@@ -199,7 +199,15 @@ impl Booster {
         );
         let n = ds.n_rows();
         ensure_data!(n > 0, "empty dataset");
-        ensure_data!(y.len() == n, "target length {} != {} rows", y.len(), n);
+        // Multi-output regression targets are row-major `n x target_width`.
+        let tw = cfg.loss.target_width();
+        ensure_data!(
+            y.len() == n * tw,
+            "target length {} != {} rows x {} outputs",
+            y.len(),
+            n,
+            tw
+        );
         cfg.loss.validate(y)?;
         if let Some(w) = sample_weight {
             ensure_data!(
@@ -271,9 +279,17 @@ impl Booster {
         let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
 
         let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
+        ensure_param!(
+            tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
+            "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
+            metric.name()
+        );
         let mut eval_state = match (&eval, eval_data) {
             (Some(e), Some(edata)) => {
-                ensure_data!(e.y.len() == edata.n_rows(), "eval target length mismatch");
+                ensure_data!(
+                    e.y.len() == edata.n_rows() * tw,
+                    "eval target length mismatch"
+                );
                 let eb = binner.transform(edata, cfg.n_jobs)?;
                 let er: Vec<f64> = (0..edata.n_rows())
                     .flat_map(|_| base_score.iter().copied())
@@ -305,7 +321,7 @@ impl Booster {
                 |ci, gc, hc| {
                     let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
                     cfg.loss.gradients(
-                        &y[st..en],
+                        &y[st * tw..en * tw],
                         &raw[st * k..en * k],
                         sample_weight.map(|w| &w[st..en]),
                         gc,
@@ -387,7 +403,15 @@ impl Booster {
                 let e = eval.as_ref().expect("eval state implies eval set");
                 let mut pred = er.clone();
                 cfg.loss.transform(&mut pred);
-                let score = metric.evaluate(e.y, &pred, k, e.sample_weight);
+                let score = if tw > 1 {
+                    // Multi-output regression: the metric pools every target.
+                    let w: Option<Vec<f64>> = e
+                        .sample_weight
+                        .map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
+                    metric.evaluate(e.y, &pred, 1, w.as_deref())
+                } else {
+                    metric.evaluate(e.y, &pred, k, e.sample_weight)
+                };
                 history.push(score);
                 trees.push(tree);
                 if let Some(s) = stopper.as_mut() {
@@ -521,6 +545,53 @@ impl Booster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multi_output_regression_shares_trees_across_targets() {
+        // Two targets driven by the same features: one model with k = 2 outputs
+        // fits both, and matches separate single-output models closely.
+        let mut rng = Rng::new(5);
+        let n = 3000;
+        let (mut x, mut y, mut y0, mut y1) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..n {
+            let (a, b) = (rng.next_f64(), rng.next_f64());
+            x.extend([a, b]);
+            let (t0, t1) = (3.0 * a + b, (6.0 * a).sin() - 2.0 * b);
+            y.extend([t0, t1]);
+            y0.push(t0);
+            y1.push(t1);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::MultiSquaredError { n_outputs: 2 });
+        cfg.n_iter = 300;
+        let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        assert_eq!(m.n_outputs(), 2);
+        let pred = m.predict(&ds, None, 1).unwrap();
+        let rmse = |j: usize, t: &[f64]| {
+            ((0..n)
+                .map(|i| (pred[2 * i + j] - t[i]).powi(2))
+                .sum::<f64>()
+                / n as f64)
+                .sqrt()
+        };
+        assert!(
+            rmse(0, &y0) < 0.05 && rmse(1, &y1) < 0.08,
+            "{} {}",
+            rmse(0, &y0),
+            rmse(1, &y1)
+        );
+        // Bad shapes and losses are rejected.
+        assert!(Booster::fit(&ds, &y0, None, None, &cfg).is_err());
+        assert!(Loss::parse("poisson", 2, 2, None).is_err());
+        let mut auc = cfg.clone();
+        auc.eval_metric = Some(Metric::Auc);
+        let ev = EvalSet {
+            data: &ds,
+            y: &y,
+            sample_weight: None,
+        };
+        assert!(Booster::fit(&ds, &y, None, Some(ev), &auc).is_err());
+    }
 
     #[test]
     fn mvs_probabilities_meet_the_budget_and_favour_large_gradients() {

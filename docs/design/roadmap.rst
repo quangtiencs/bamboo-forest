@@ -12,7 +12,8 @@ Implemented
   ordered target statistics (``OrderedTargetEncoder`` transformer) and frequency
   encoding (``FrequencyEncoder`` transformer).
 * Random forest (classification, multi-output regression, OOB score, MDI
-  importances); boosting (9 losses, multiclass, early stopping, 12 metrics,
+  importances); boosting (9 losses, multiclass, multi-output regression, early
+  stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling);
   NGBoost-style probabilistic regression with 16 distributions (CDF, quantiles,
@@ -50,7 +51,7 @@ Trees / boosting
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
    boosting, so the default stays 0.08); interventional SHAP; faster oblivious levels
-   (histogram pooling); multi-output regression boosting.
+   (histogram pooling).
 Probabilistic regression
    Zero-inflated NB, hurdle models, Tweedie, mixtures,
    separate trees per parameter.

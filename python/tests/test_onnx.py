@@ -57,6 +57,13 @@ CASES: dict[str, Case] = {
         "count",
         lambda m, X: m.predict(X)[:, None],
     ),
+    "boost_multi_output": (
+        lambda: bamboo.BoostRegressor(
+            n_estimators=30, cat_encoding="target", categorical_features=[4]
+        ),
+        "multi",
+        lambda m, X: m.predict(X),
+    ),
     "boost_multiclass": (
         lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
         "cls",
@@ -86,6 +93,7 @@ def test_onnx_matches_predictions(name: str) -> None:
         "count": np.round(np.abs(y_reg)),
         "cls": y_cls,
         "bin": (y_cls > 0).astype(int),
+        "multi": np.column_stack([y_reg, np.abs(y_reg) - 1.0]),
     }[target]
     model = make().fit(X, y)
     np.testing.assert_allclose(_run(model, X), predict(model, X), rtol=1e-12, atol=1e-12)

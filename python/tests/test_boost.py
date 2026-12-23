@@ -1,3 +1,4 @@
+import pickle
 from typing import Any
 
 import numpy as np
@@ -140,3 +141,37 @@ def test_minimal_variance_sampling():
     assert a.score(Xte, yte) > 0.9
     with pytest.raises(ValueError, match="unknown sampling"):
         BoostRegressor(sampling="goss").fit(Xtr, ytr)
+
+
+def test_multi_output_regression():
+    rng = np.random.default_rng(0)
+    x = rng.uniform(size=(3000, 4))
+    y = np.column_stack(
+        [3 * x[:, 0] + x[:, 1], np.sin(6 * x[:, 0]) - 2 * x[:, 2], x[:, 3] ** 2]
+    ) + rng.normal(scale=0.05, size=(3000, 3))
+    xt, yt, xv, yv = x[:2500], y[:2500], x[2500:], y[2500:]
+    joint = BoostRegressor(n_estimators=300).fit(xt, yt)
+    assert joint.n_outputs_ == 3
+    pred = joint.predict(xv)
+    assert pred.shape == (500, 3)
+    assert joint.score(xv, yv) > 0.97
+    # Close to one model per target, with a third of the trees.
+    single = np.column_stack(
+        [BoostRegressor(n_estimators=300).fit(xt, yt[:, j]).predict(xv) for j in range(3)]
+    )
+    rmse = lambda p: np.sqrt(np.mean((p - yv) ** 2, axis=0))  # noqa: E731
+    assert np.all(rmse(pred) < 1.5 * rmse(single))
+    # Early stopping pools the targets; SHAP explains every output.
+    es = BoostRegressor(n_estimators=2000, early_stopping_rounds=20)
+    es.fit(xt, yt, eval_set=(xv, yv))
+    assert es.best_iteration_ is not None
+    assert len(es.evals_result_) < 2000
+    phi = joint.shap_values(xv[:5])
+    np.testing.assert_allclose(phi.sum(axis=1), joint.predict(xv[:5]), atol=1e-8)
+    # Persistence keeps the shape.
+    again = pickle.loads(pickle.dumps(joint))
+    np.testing.assert_array_equal(again.predict(xv), pred)
+    with pytest.raises(ValueError, match="single output"):
+        BoostRegressor(loss="poisson", n_estimators=5).fit(xt, np.abs(yt))
+    with pytest.raises(ValueError, match="outputs"):
+        BoostRegressor(n_estimators=5).fit(xt, yt, eval_set=(xv, yv[:, 0]))

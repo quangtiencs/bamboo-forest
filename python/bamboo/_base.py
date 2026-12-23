@@ -364,7 +364,9 @@ class BambooEstimator:
             y=None if y is None else np.ascontiguousarray(y, dtype=np.float64).ravel(),
             sample_weight=w,
             eval_columns=None if eval_data is None else eval_data[0],
-            eval_y=None if eval_data is None else eval_data[1],
+            eval_y=None
+            if eval_data is None
+            else np.ascontiguousarray(eval_data[1], dtype=np.float64).ravel(),
             eval_sample_weight=None if eval_data is None else eval_data[2],
             y_upper=y_upper,
             eval_y_upper=eval_y_upper,

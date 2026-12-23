@@ -105,6 +105,7 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooEstimator):
 class BoostRegressor(_BaseBoost):
     _estimator_type: ClassVar[str | None] = "regressor"
     _requires_y: ClassVar[bool] = True
+    _n_outputs: int = 1
 
     def __init__(
         self,
@@ -184,8 +185,10 @@ class BoostRegressor(_BaseBoost):
         ----------
         X : array-like, pandas/polars DataFrame or mapping
             Training data.
-        y : array-like of shape (n_samples,) or str
-            Targets, or the name of the target column in ``X``.
+        y : array-like of shape (n_samples,) or (n_samples, n_outputs), or str
+            Targets, or the name of the target column in ``X``. A 2-D ``y``
+            fits every column at once with the multi-output squared error
+            (CatBoost's ``MultiRMSE``): each tree predicts all targets.
         sample_weight : array-like of shape (n_samples,), optional
             Sample weights.
         eval_set : tuple, optional
@@ -196,8 +199,28 @@ class BoostRegressor(_BaseBoost):
         -------
         self
         """
-        self._boost_fit(X, y, sample_weight, eval_set, lambda v, fitting: v.astype(np.float64))
+        self._boost_fit(X, y, sample_weight, eval_set, self._encode_target)
         return self
+
+    def _encode_target(self, y: np.ndarray, fitting: bool) -> np.ndarray:
+        y = np.asarray(y, dtype=np.float64)
+        if y.ndim > 2:
+            raise ValueError(f"y must be 1-D or 2-D, got {y.ndim} dimensions")
+        k = 1 if y.ndim == 1 else y.shape[1]
+        if fitting:
+            self._n_outputs = k
+        elif k != self._n_outputs:
+            raise ValueError(f"eval_set y has {k} outputs, expected {self._n_outputs}")
+        return y
+
+    def _extra_core(self) -> dict[str, Any]:
+        return {"n_outputs": self._n_outputs}
+
+    @property
+    def n_outputs_(self) -> int:
+        """Number of targets (columns of a 2-D ``y``)."""
+        self._check_fitted()
+        return int(self._summary.get("n_outputs", 1))
 
     def predict(self, X: Any) -> np.ndarray:
         """Predicted mean (inverse link applied).
@@ -209,10 +232,11 @@ class BoostRegressor(_BaseBoost):
 
         Returns
         -------
-        ndarray of shape (n_samples,)
-            Predictions.
+        ndarray of shape (n_samples,) or (n_samples, n_outputs)
+            Predictions (2-D when fitted on a 2-D ``y``).
         """
-        return self._predict_view(X, "predict")[:, 0]
+        pred = self._predict_view(X, "predict")
+        return pred if pred.shape[1] > 1 else pred[:, 0]
 
     def score(self, X: Any, y: Any) -> float:
         """Coefficient of determination R².

@@ -391,6 +391,7 @@ fn encode_loss(w: &mut Writer, l: &Loss) {
         Loss::BinaryLogLoss => (7, 0.0),
         Loss::CrossEntropy => (8, 0.0),
         Loss::MultiLogLoss { n_classes } => (9, n_classes as f64),
+        Loss::MultiSquaredError { n_outputs } => (10, n_outputs as f64),
     };
     w.u8(tag);
     w.f64(p);
@@ -411,6 +412,9 @@ fn decode_loss(r: &mut Reader<'_>) -> Result<Loss> {
         8 => Loss::CrossEntropy,
         9 => Loss::MultiLogLoss {
             n_classes: p as usize,
+        },
+        10 => Loss::MultiSquaredError {
+            n_outputs: p as usize,
         },
         _ => return Err(bad("loss")),
     })

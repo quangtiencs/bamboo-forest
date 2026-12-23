@@ -304,12 +304,14 @@ pub fn forest_config(p: &mut Params, task: ForestTask) -> Result<ForestConfig> {
     })
 }
 
-/// Boosting configuration (`n_classes` is used by classification losses).
+/// Boosting configuration (`n_classes` is used by classification losses,
+/// `n_outputs` by multi-output regression).
 pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
     let n_classes = p.usize("n_classes", 2)?;
+    let n_outputs = p.usize("n_outputs", 1)?;
     let loss_name = p.str("loss", "squared_error")?;
     let loss_param = p.opt_f64("loss_param")?;
-    let loss = Loss::parse(&loss_name, n_classes, loss_param)?;
+    let loss = Loss::parse(&loss_name, n_classes, n_outputs, loss_param)?;
     let d = BoostConfig::default_for(loss);
     Ok(BoostConfig {
         n_iter: p.usize("n_iter", d.n_iter)?,

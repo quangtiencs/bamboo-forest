@@ -28,6 +28,10 @@ pub enum Loss {
     CrossEntropy,
     /// Softmax cross-entropy, `y in {0, .., n_classes - 1}`.
     MultiLogLoss { n_classes: usize },
+    /// `sum_j (y_j - f_j)^2 / 2` over `n_outputs >= 2` targets (CatBoost's
+    /// `MultiRMSE`), identity link. `y` is row-major `n x n_outputs`; one tree
+    /// per iteration predicts every target.
+    MultiSquaredError { n_outputs: usize },
 }
 
 const HESS_FLOOR: f64 = 1e-16;
@@ -73,7 +77,26 @@ pub fn weighted_quantile(y: &[f64], w: Option<&[f64]>, alpha: f64) -> f64 {
 
 impl Loss {
     /// Parse a loss name (`power`, `alpha`, `delta` give the optional parameter).
-    pub fn parse(name: &str, n_classes: usize, param: Option<f64>) -> Result<Self> {
+    /// With `n_outputs > 1` (multi-output regression) only the squared error is
+    /// available, as [`Loss::MultiSquaredError`].
+    pub fn parse(
+        name: &str,
+        n_classes: usize,
+        n_outputs: usize,
+        param: Option<f64>,
+    ) -> Result<Self> {
+        crate::error::ensure_param!(n_outputs >= 1, "n_outputs must be >= 1");
+        if n_outputs > 1 {
+            return match name {
+                "squared_error" | "l2" | "rmse" | "multi_rmse" | "multi_squared_error" => {
+                    Ok(Self::MultiSquaredError { n_outputs })
+                }
+                _ => Err(BambooError::InvalidParameter(format!(
+                    "loss '{name}' supports a single output; use 'squared_error' for \
+                     {n_outputs} outputs"
+                ))),
+            };
+        }
         Ok(match name {
             "squared_error" | "l2" | "rmse" => Self::SquaredError,
             "absolute_error" | "l1" | "mae" => Self::AbsoluteError,
@@ -144,6 +167,13 @@ impl Loss {
                     "cross-entropy target must be in [0, 1]"
                 )
             }
+            Self::MultiSquaredError { n_outputs } => {
+                crate::error::ensure_param!(n_outputs >= 2, "n_outputs must be >= 2");
+                ensure_data!(
+                    y.len() % n_outputs == 0,
+                    "multi-output target length must be a multiple of n_outputs"
+                );
+            }
             Self::MultiLogLoss { n_classes } => {
                 crate::error::ensure_param!(n_classes >= 2, "n_classes must be >= 2");
                 ensure_data!(
@@ -161,12 +191,30 @@ impl Loss {
     pub fn n_outputs(&self) -> usize {
         match self {
             Self::MultiLogLoss { n_classes } => *n_classes,
+            Self::MultiSquaredError { n_outputs } => *n_outputs,
+            _ => 1,
+        }
+    }
+
+    /// Number of target values per row in `y` (`n_outputs` for multi-output
+    /// regression, 1 otherwise: class codes are one value per row).
+    pub fn target_width(&self) -> usize {
+        match self {
+            Self::MultiSquaredError { n_outputs } => *n_outputs,
             _ => 1,
         }
     }
 
     /// Constant raw score minimising the loss.
     pub fn init_score(&self, y: &[f64], w: Option<&[f64]>) -> Vec<f64> {
+        if let Self::MultiSquaredError { n_outputs: k } = *self {
+            return (0..k)
+                .map(|j| {
+                    let col: Vec<f64> = y.iter().skip(j).step_by(k).copied().collect();
+                    weighted_mean(&col, w)
+                })
+                .collect();
+        }
         let mean = weighted_mean(y, w);
         match *self {
             Self::SquaredError => vec![mean],
@@ -187,10 +235,12 @@ impl Loss {
                 let m = logs.iter().sum::<f64>() / n_classes as f64;
                 logs.iter().map(|l| l - m).collect()
             }
+            Self::MultiSquaredError { .. } => unreachable!("handled above"),
         }
     }
 
-    /// Fill `grad` / `hess` (row-major `n x k`) for raw scores `raw`.
+    /// Fill `grad` / `hess` (row-major `n x k`) for raw scores `raw` and
+    /// targets `y` (`n x target_width()`).
     pub fn gradients(
         &self,
         y: &[f64],
@@ -199,8 +249,17 @@ impl Loss {
         grad: &mut [f64],
         hess: &mut [f64],
     ) {
-        let n = y.len();
+        let n = y.len() / self.target_width();
         match *self {
+            Self::MultiSquaredError { n_outputs: k } => {
+                for i in 0..n {
+                    let wi = w.map_or(1.0, |w| w[i]);
+                    for j in i * k..(i + 1) * k {
+                        grad[j] = wi * (raw[j] - y[j]);
+                        hess[j] = wi;
+                    }
+                }
+            }
             Self::MultiLogLoss { n_classes: k } => {
                 let mut p = vec![0.0; k];
                 for i in 0..n {
@@ -259,7 +318,9 @@ impl Loss {
                 let p = sigmoid(f);
                 (p - y, (p * (1.0 - p)).max(HESS_FLOOR))
             }
-            Self::MultiLogLoss { .. } => unreachable!("handled in gradients()"),
+            Self::MultiLogLoss { .. } | Self::MultiSquaredError { .. } => {
+                unreachable!("handled in gradients()")
+            }
         }
     }
 
@@ -286,7 +347,7 @@ impl Loss {
     /// Metric used for early stopping when none is given.
     pub fn default_metric(&self) -> Metric {
         match *self {
-            Self::SquaredError => Metric::Rmse,
+            Self::SquaredError | Self::MultiSquaredError { .. } => Metric::Rmse,
             Self::AbsoluteError => Metric::Mae,
             Self::Huber { delta } => Metric::Huber { delta },
             Self::Quantile { alpha } => Metric::Pinball { alpha },

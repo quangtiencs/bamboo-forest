@@ -46,9 +46,13 @@ pub struct TargetEncoding {
     pub features: Vec<EncodedFeature>,
 }
 
-/// Statistics targets for a loss: `y` itself, or one indicator per class.
+/// Statistics targets for a loss: `y` itself, one indicator per class, or one
+/// column per output of a multi-output regression.
 fn statistic_targets(loss: Loss, y: &[f64]) -> Vec<Vec<f64>> {
     match loss {
+        Loss::MultiSquaredError { n_outputs: k } => (0..k)
+            .map(|j| y.iter().skip(j).step_by(k).copied().collect())
+            .collect(),
         Loss::MultiLogLoss { n_classes } => (0..n_classes)
             .map(|c| y.iter().map(|&v| f64::from(v as usize == c)).collect())
             .collect(),

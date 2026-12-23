@@ -36,7 +36,7 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
   quantile regression forests.
 - Right-, left- and interval-censored targets (survival analysis) for probabilistic regression; interaction constraints (GAM-style
   models); leaf indices (`apply`) for supervised embeddings.
-- Minimal variance sampling for boosting; density trees with cross-validated pruning.
+- Minimal variance sampling and multi-output regression (MultiRMSE) for boosting; density trees with cross-validated pruning.
 - Exact SHAP values and SHAP interaction values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
 - Deterministic: the same seed gives bit-identical models whatever the number of threads.
 - One portable binary model format shared by Python and JavaScript; exact ONNX export of forests, boosters and isolation forests.
