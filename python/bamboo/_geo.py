@@ -20,7 +20,7 @@ import numpy as np
 
 #: Keys of ``geo_processing`` and of one layer.
 _PROCESSING_KEYS = {"crs", "layers"}
-_LAYER_KEYS = {"name", "calcer", "mode", "geometries", "ids"}
+_LAYER_KEYS = {"name", "calcer", "mode", "geometries", "ids", "max_distance"}
 #: Marker stored in saved metadata instead of the geometries (kept in the model).
 STORED = "<stored in the model>"
 
@@ -44,6 +44,7 @@ class Layer:
     mode: str | None
     geometries: list[Any]
     ids: list[str] | None
+    max_distance: float | None = None
 
 
 def _column_name(spec: Any, names: list[str]) -> str:
@@ -138,13 +139,24 @@ def _layer(spec: Any, position: int) -> Layer:
         raise ValueError(f"geo_processing: unknown layer keys {sorted(unknown)}")
     name = str(spec.get("name", f"layer{position}"))
     calcer = spec.get("calcer")
-    if calcer not in ("region", "distance"):
-        raise ValueError(f"geo_processing: layer {name!r} needs calcer 'region' or 'distance'")
+    if calcer not in ("region", "nearest", "distance"):
+        raise ValueError(
+            f"geo_processing: layer {name!r} needs calcer 'region', 'nearest' or 'distance'"
+        )
     mode = spec.get("mode")
     if calcer == "region" and mode not in (None, "first", "all"):
         raise ValueError(f"geo_processing: layer {name!r}: mode must be 'first' or 'all'")
-    if calcer == "distance" and mode is not None:
+    if calcer != "region" and mode is not None:
         raise ValueError(f"geo_processing: layer {name!r}: 'mode' only applies to regions")
+    max_distance = spec.get("max_distance")
+    if max_distance is not None:
+        if calcer != "nearest":
+            raise ValueError(
+                f"geo_processing: layer {name!r}: 'max_distance' only applies to 'nearest'"
+            )
+        max_distance = float(max_distance)
+        if not max_distance >= 0:
+            raise ValueError(f"geo_processing: layer {name!r}: 'max_distance' must be >= 0")
     raw = spec.get("geometries")
     if raw is None or (isinstance(raw, str) and raw == STORED):
         raise ValueError(
@@ -181,7 +193,7 @@ def _layer(spec: Any, position: int) -> Layer:
             )
         if calcer == "distance":
             labels = None  # distances ignore region labels
-    return Layer(name, calcer, mode, [_geometry(g) for g in geometries], labels)
+    return Layer(name, calcer, mode, [_geometry(g) for g in geometries], labels, max_distance)
 
 
 def parse_layers(geo_processing: Any) -> tuple[str, list[Layer]]:
@@ -216,6 +228,7 @@ def geo_section(
                 "mode": layer.mode,
                 "geometries": layer.geometries,
                 "ids": layer.ids,
+                "max_distance": layer.max_distance,
             }
             for layer in layers
         ],

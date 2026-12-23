@@ -59,6 +59,8 @@ as the core, with column indices for the points:
          { name: "district", calcer: "region", geometries: featureCollection,
            ids: { property: "code" } },
          { name: "road", calcer: "distance", geometries: ["LINESTRING (106.7 10.8, 106.8 10.9)"] },
+         { name: "line", calcer: "nearest", max_distance: 2000, geometries: metroLines,
+           ids: { property: "line" } },
        ],
      },
    }).fit(rows, labels);

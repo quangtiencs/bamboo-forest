@@ -48,12 +48,16 @@ overlapping regions are all visible to the trees.
 Distances: branch-and-bound over segments
 -----------------------------------------
 
-A ``distance`` layer is decomposed into segments (a point is a segment of length
+A ``distance`` or ``nearest`` layer is decomposed into segments (a point is a segment of length
 zero; polygon rings are closed), indexed by the same hierarchy, and polygon
 interiors are indexed as regions (the distance is zero inside). The nearest
 segment is found best-first: nodes are expanded in order of a lower bound of the
 distance to anything inside their box, and the search stops when the bound
-exceeds the best exact distance found.
+exceeds the best exact distance found. Nodes whose bound *equals* the best
+distance are still expanded, so that among segments at the same distance the
+first one (segments are stored in geometry order) wins whatever the traversal
+order: ``nearest`` then reports the first nearest geometry, deterministically.
+Inside a polygon it reports the first containing polygon.
 
 ``crs="planar"``
    Boxes are 2-D; the bound is the Euclidean distance to the box and the exact

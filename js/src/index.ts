@@ -85,11 +85,15 @@ export interface GeoLayer {
   /**
    * `region`: the region of the polygon containing the point (`mode: "first"`, the
    * default: one categorical feature, the first polygon in layer order; `"all"`: one
-   * 0/1 feature per region). `distance`: distance to the nearest geometry (metres on
-   * the sphere for `wgs84`, zero inside polygons).
+   * 0/1 feature per region). `nearest`: the region of the nearest geometry (a
+   * categorical feature; the first geometry on ties), missing beyond `max_distance`.
+   * `distance`: distance to the nearest geometry (metres on the sphere for `wgs84`,
+   * zero inside polygons).
    */
-  calcer: "region" | "distance";
+  calcer: "region" | "nearest" | "distance";
   mode?: "first" | "all";
+  /** `nearest` only: farthest distance that still names a region (default: none). */
+  max_distance?: number | null;
   /** Geometries, or a GeoJSON `FeatureCollection`. */
   geometries: ReadonlyArray<Geometry> | Readonly<Record<string, unknown>>;
   /** Region labels (one per geometry), or the feature property holding them. */

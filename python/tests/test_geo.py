@@ -62,6 +62,42 @@ def test_region_and_distance_features(rng):
     assert clf.shap_values(X).shape == (len(y), 5)
 
 
+def test_nearest_line_names_its_id_within_max_distance(rng):
+    # Two roads crossing the area west to east, at latitudes 10.2 and 10.8.
+    roads = pd.DataFrame(
+        {
+            "name": ["south road", "north road"],
+            "geometry": ["LINESTRING (106 10.2, 107 10.2)", "LINESTRING (106 10.8, 107 10.8)"],
+        }
+    )
+    lat, lng, _ = _points(rng, 1000)
+    y = (lat > 10.5).astype(int)
+    layer = {
+        "name": "road",
+        "calcer": "nearest",
+        "max_distance": 15_000,  # metres: about 0.135 degree of latitude
+        "geometries": list(roads["geometry"]),
+        "ids": list(roads["name"]),
+    }
+    clf = RandomForestClassifier(
+        n_estimators=5,
+        geo_features=[("lat", "lng")],
+        geo_processing={
+            "layers": [layer, {**layer, "name": "dist", "calcer": "distance", "max_distance": None}]
+        },
+    ).fit({"lat": lat, "lng": lng}, y)
+    names = clf._schema.feature_names
+    assert names == ["lat", "lng", "lat_lng:road", "lat_lng:dist"]
+    road = next(f for f in clf._schema.features if f.name == "lat_lng:road")
+    assert road.kind == "categorical"
+    assert road.cardinality == 2
+    # Near the north road, near the south road, halfway (beyond max_distance).
+    new = {"lat": np.array([10.75, 10.25, 10.5]), "lng": np.array([106.5, 106.5, 106.5])}
+    assert clf.predict(new)[:2].tolist() == [1, 0]
+    shap = clf.shap_values(new)
+    assert shap.shape == (3, 5, 2)
+
+
 def test_all_mode_gives_one_indicator_per_region(rng):
     lat, lng, y = _points(rng)
     clf = RandomForestClassifier(
@@ -259,6 +295,24 @@ def test_invalid_specifications(rng):
         (
             {"geo_features": [("lat", "lng")], "geo_processing": {"layers": [], "srid": 4326}},
             "unknown keys",
+        ),
+        (
+            {
+                "geo_features": [("lat", "lng")],
+                "geo_processing": {
+                    "layers": [{"calcer": "distance", "max_distance": 5, "geometries": [RIVER]}]
+                },
+            },
+            "only applies to 'nearest'",
+        ),
+        (
+            {
+                "geo_features": [("lat", "lng")],
+                "geo_processing": {
+                    "layers": [{"calcer": "nearest", "max_distance": -1, "geometries": [RIVER]}]
+                },
+            },
+            "must be >= 0",
         ),
     ]
     for params, match in cases:

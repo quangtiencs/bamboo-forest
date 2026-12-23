@@ -36,7 +36,8 @@ Implemented
 * Feature pipelines in the core, stored with the model (ADR-19): geographic
   features from latitude / longitude or point-geometry columns against layers
   of WKT / WKB / GeoJSON geometries (region of the first or of every containing
-  polygon, distance in metres to the nearest geometry), in Python and JavaScript;
+  polygon, region of the nearest geometry within a maximum distance, distance in
+  metres to the nearest geometry), in Python and JavaScript;
   text tokenised by the pipeline, with word n-grams (text input in JavaScript,
   ADR-20); Arrow tables as input through the PyCapsule interface, zero-copy for
   primitive columns (ADR-21).

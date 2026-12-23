@@ -156,12 +156,16 @@ PARAMS: dict[str, tuple[str, str]] = {
     "geo_processing": (
         "dict",
         "Layers of reference geometries for ``geo_features``: ``{'crs': 'wgs84' | "
-        "'planar', 'layers': [{'name', 'calcer', 'geometries', 'ids', 'mode'}, ...]}``. "
-        "``calcer='region'`` gives the region (``ids``, else the geometry position) of "
-        "the polygon containing the point (``mode='first'``: one categorical feature, "
-        "the first polygon in layer order; ``mode='all'``: one 0/1 feature per "
-        "region); ``calcer='distance'`` gives the distance to the nearest geometry "
-        "(metres on the sphere for ``'wgs84'``, zero inside polygons). Geometries may "
+        "'planar', 'layers': [{'name', 'calcer', 'geometries', 'ids', 'mode', "
+        "'max_distance'}, ...]}``. ``calcer='region'`` gives the region (``ids``, else "
+        "the geometry position) of the polygon containing the point (``mode='first'``: "
+        "one categorical feature, the first polygon in layer order; ``mode='all'``: one "
+        "0/1 feature per region); ``calcer='nearest'`` gives, as a categorical feature, "
+        "the region of the nearest geometry of any type (the first one on ties), "
+        "missing beyond ``max_distance`` (default: no limit); ``calcer='distance'`` "
+        "gives the distance to the nearest geometry. Distances are metres on the "
+        "sphere for ``'wgs84'`` (coordinate units for ``'planar'``), zero inside "
+        "polygons. Geometries may "
         "be shapely objects, WKB, WKT / GeoJSON strings, GeoJSON mappings, a "
         "GeoDataFrame or a FeatureCollection (then ``ids`` may name a column / "
         "property). They are stored in the saved model.",

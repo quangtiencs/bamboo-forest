@@ -171,31 +171,42 @@ impl Bvh {
         }
     }
 
-    /// Smallest `exact(item)` over all items, pruning with `bound(box)`, which
-    /// must never exceed `exact` of an item inside the box. Infinity when empty.
-    pub fn nearest(&self, bound: impl Fn(&Aabb) -> f64, exact: impl Fn(usize) -> f64) -> f64 {
-        let mut best = f64::INFINITY;
+    /// Smallest `exact(item)` over all items and the item reaching it (the
+    /// smallest such item on ties), pruning with `bound(box)`, which must never
+    /// exceed `exact` of an item inside the box. `(infinity, None)` when empty.
+    pub fn nearest(
+        &self,
+        bound: impl Fn(&Aabb) -> f64,
+        exact: impl Fn(usize) -> f64,
+    ) -> (f64, Option<usize>) {
+        let mut best = (f64::INFINITY, None::<usize>);
         if self.nodes.is_empty() {
             return best;
         }
         let mut heap = BinaryHeap::new();
         heap.push(Entry(bound(&self.nodes[0].bbox), 0));
+        // Boxes at exactly the best distance are still visited, so that ties are
+        // resolved by item index whatever the traversal order.
         while let Some(Entry(d, n)) = heap.pop() {
-            if d >= best {
+            if d > best.0 {
                 break;
             }
             let node = &self.nodes[n];
             if node.count > 0 {
                 let s = node.start as usize;
                 for &i in &self.items[s..s + node.count as usize] {
-                    if bound(&self.boxes[i as usize]) < best {
-                        best = best.min(exact(i as usize));
+                    let i = i as usize;
+                    if bound(&self.boxes[i]) <= best.0 {
+                        let e = exact(i);
+                        if e < best.0 || (e == best.0 && best.1.is_none_or(|b| i < b)) {
+                            best = (e, Some(i));
+                        }
                     }
                 }
             } else {
                 for c in [node.start as usize, node.start as usize + 1] {
                     let dc = bound(&self.nodes[c].bbox);
-                    if dc < best {
+                    if dc <= best.0 {
                         heap.push(Entry(dc, c));
                     }
                 }
@@ -249,16 +260,20 @@ mod tests {
             got.sort_unstable();
             let want: Vec<usize> = (0..boxes.len()).filter(|&i| boxes[i].contains(p)).collect();
             assert_eq!(got, want);
-            let d = bvh.nearest(|b| b.distance(p), |i| boxes[i].distance(p));
+            let got = bvh.nearest(|b| b.distance(p), |i| boxes[i].distance(p));
             let brute = boxes
                 .iter()
                 .map(|b| b.distance(p))
                 .fold(f64::INFINITY, f64::min);
-            assert_eq!(d, brute);
+            let first = (0..boxes.len()).find(|&i| boxes[i].distance(p) == brute);
+            assert_eq!(got, (brute, first));
         }
         assert_eq!(
             Bvh::new(Vec::new()).nearest(|_| 0.0, |_| 0.0),
-            f64::INFINITY
+            (f64::INFINITY, None)
         );
+        // Ties (here: every box contains the point) go to the smallest item.
+        let same = Bvh::new(vec![Aabb::new([0.0; 3], [1.0, 1.0, 0.0]); 50]);
+        assert_eq!(same.nearest(|_| 0.0, |_| 0.0), (0.0, Some(0)));
     }
 }

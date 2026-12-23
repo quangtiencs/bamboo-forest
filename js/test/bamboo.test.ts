@@ -248,6 +248,13 @@ test("geographic features from lat / lng columns", () => {
           },
         },
         { name: "river", calcer: "distance", geometries: ["LINESTRING (106 10, 107 11)"] },
+        {
+          name: "bank",
+          calcer: "nearest",
+          max_distance: 30000,
+          ids: ["west", "east"],
+          geometries: ["LINESTRING (106 10, 106 11)", "LINESTRING (107 10, 107 11)"],
+        },
       ],
     },
   };
@@ -256,7 +263,7 @@ test("geographic features from lat / lng columns", () => {
   const acc = pred.filter((p, i) => p === y[i]).length / y.length;
   assert.ok(acc > 0.99, `accuracy ${acc}`);
   const summary = clf.core.summary();
-  assert.deepEqual(summary.feature_names, ["f0", "f1", "home:district", "home:river"]);
+  assert.deepEqual(summary.feature_names, ["f0", "f1", "home:district", "home:river", "home:bank"]);
   assert.equal(summary.n_input_features, 2);
   const back = bb.load(clf.core.toBytes());
   assert.deepEqual(back.predict(x).values, clf.core.predict(x).values);

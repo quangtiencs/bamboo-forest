@@ -142,8 +142,31 @@ Layers
      geometries may share an id: the regions are the distinct ids.
    * ``calcer="region"`` with ``mode="all"``: one 0/1 feature
      ``point:layer=region`` per region, for overlapping polygons.
+   * ``calcer="nearest"``: ``point:layer``, a categorical feature holding the
+     region of the nearest geometry of the layer (points, lines or polygons; the
+     first one in layer order on ties, the first containing polygon inside
+     polygons). Beyond ``max_distance`` (optional, same unit as distances) it is
+     missing, so that a point far from every road is not given the id of a road
+     it has nothing to do with.
    * ``calcer="distance"``: ``point:layer``, the distance to the nearest geometry
      of the layer (points, lines or polygons; zero inside a polygon).
+
+   ``nearest`` tells *which* geometry is close (this motorway, that metro line),
+   ``distance`` *how* close (it generalises across geometries: "within 200 m of
+   any road"); two layers with the same geometries give both:
+
+   .. doctest::
+
+      >>> roads = ["LINESTRING (106 10.2, 107 10.2)", "LINESTRING (106 10.8, 107 10.8)"]
+      >>> road_layers = {"layers": [
+      ...     {"name": "road", "calcer": "nearest", "max_distance": 15_000,
+      ...      "ids": ["south", "north"], "geometries": roads},
+      ...     {"name": "road_m", "calcer": "distance", "geometries": roads},
+      ... ]}
+      >>> reg = bamboo.RandomForestRegressor(n_estimators=5, geo_features=[("lat", "lng")],
+      ...                                    geo_processing=road_layers).fit(X, X["lat"])
+      >>> reg._schema.feature_names
+      ['lat', 'lng', 'lat_lng:road', 'lat_lng:road_m']
 
 Coordinates
    ``geo_processing["crs"]`` is ``"wgs84"`` (default: degrees, distances in metres

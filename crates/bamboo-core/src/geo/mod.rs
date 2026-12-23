@@ -429,8 +429,10 @@ pub struct DistanceIndex {
     /// Segments (a point is a segment of length zero), in the query space: planar
     /// coordinates, or unit vectors on the sphere.
     segments: Vec<[V3; 2]>,
+    /// Geometry (position in the indexed sequence) of every segment.
+    owners: Vec<u32>,
     bvh: Bvh,
-    /// Polygon interiors (distance zero).
+    /// Polygon interiors (distance zero), labelled by geometry.
     regions: RegionIndex,
 }
 
@@ -442,7 +444,8 @@ impl DistanceIndex {
             Crs::Planar => [c[0], c[1], 0.0],
         };
         let mut segments: Vec<[V3; 2]> = Vec::new();
-        let mut polygons: Vec<&[Vec<Coord>]> = Vec::new();
+        let mut owners: Vec<u32> = Vec::new();
+        let mut polygons: Vec<(u32, &[Vec<Coord>])> = Vec::new();
         let push_path = |path: &[Coord], closed: bool, segments: &mut Vec<[V3; 2]>| {
             if path.len() == 1 {
                 segments.push([lift(path[0]), lift(path[0])]);
@@ -454,7 +457,8 @@ impl DistanceIndex {
                 segments.push([lift(path[path.len() - 1]), lift(path[0])]);
             }
         };
-        for g in geometries {
+        for (gi, g) in geometries.into_iter().enumerate() {
+            let gi = gi as u32;
             for &p in &g.points {
                 segments.push([lift(p), lift(p)]);
             }
@@ -465,8 +469,9 @@ impl DistanceIndex {
                 for ring in poly {
                     push_path(ring, true, &mut segments);
                 }
-                polygons.push(poly);
+                polygons.push((gi, poly));
             }
+            owners.resize(segments.len(), gi);
         }
         let boxes = segments
             .iter()
@@ -485,21 +490,35 @@ impl DistanceIndex {
         Self {
             crs,
             segments,
+            owners,
             bvh: Bvh::new(boxes),
-            regions: RegionIndex::new(polygons.into_iter().map(|p| (0, p))),
+            regions: RegionIndex::new(polygons),
         }
     }
 
     /// Distance from `p` to the nearest indexed geometry (zero inside a polygon,
     /// NaN when nothing is indexed).
     pub fn distance(&self, p: Coord) -> f64 {
+        self.nearest(p).map_or(f64::NAN, |(_, d)| d)
+    }
+
+    /// The nearest indexed geometry (its position in the indexed sequence; the
+    /// first one on ties) and its distance from `p`; `None` when nothing is
+    /// indexed. Inside polygons the distance is zero and the geometry is the
+    /// first polygon containing `p`.
+    pub fn nearest(&self, p: Coord) -> Option<(u32, f64)> {
         if self.segments.is_empty() {
-            return f64::NAN;
+            return None;
         }
-        if !self.regions.is_empty() && self.regions.contains(p) {
-            return 0.0;
+        if !self.regions.is_empty() {
+            let mut first: Option<u32> = None;
+            self.regions
+                .for_each_containing(p, |g| first = Some(first.map_or(g, |f| f.min(g))));
+            if let Some(g) = first {
+                return Some((g, 0.0));
+            }
         }
-        match self.crs {
+        let (d, i) = match self.crs {
             Crs::Planar => {
                 let q = [p[0], p[1], 0.0];
                 self.bvh.nearest(
@@ -512,16 +531,19 @@ impl DistanceIndex {
             }
             Crs::Wgs84 => {
                 let q = unit(p);
-                let rad = self.bvh.nearest(
+                let (rad, i) = self.bvh.nearest(
                     |b| 2.0 * (b.distance(q) / 2.0).min(1.0).asin(),
                     |i| {
                         let [a, b] = self.segments[i];
                         arc_distance(q, a, b)
                     },
                 );
-                rad * EARTH_RADIUS_M
+                (rad * EARTH_RADIUS_M, i)
             }
-        }
+        };
+        // Segments are stored in geometry order: the first nearest segment
+        // belongs to the first nearest geometry.
+        i.map(|i| (self.owners[i], d))
     }
 }
 

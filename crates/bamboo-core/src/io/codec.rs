@@ -982,7 +982,9 @@ pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
                 Calcer::RegionFirst => 0,
                 Calcer::RegionAll => 1,
                 Calcer::Distance => 2,
+                Calcer::Nearest => 3,
             });
+            w.f64(l.max_distance);
             w.len(l.categories.len());
             l.categories.iter().for_each(|c| w.str(c));
             w.len(l.geometries.len());
@@ -1041,8 +1043,10 @@ fn decode_geo(r: &mut Reader<'_>) -> Result<GeoFeatures> {
                 0 => Calcer::RegionFirst,
                 1 => Calcer::RegionAll,
                 2 => Calcer::Distance,
+                3 => Calcer::Nearest,
                 v => return Err(bad(&format!("calcer {v}"))),
             };
+            let max_distance = r.f64()?;
             let k = r.len(8)?;
             let categories = (0..k).map(|_| r.str()).collect::<Result<Vec<_>>>()?;
             let k = r.len(28)?;
@@ -1052,8 +1056,16 @@ fn decode_geo(r: &mut Reader<'_>) -> Result<GeoFeatures> {
                 category_of.push(r.u32()?);
                 geometries.push(decode_geometry(r)?);
             }
-            GeoLayer::new(name, calcer, crs, geometries, categories, category_of)
-                .map_err(|e| bad(&e.to_string()))
+            GeoLayer::new(
+                name,
+                calcer,
+                crs,
+                geometries,
+                categories,
+                category_of,
+                max_distance,
+            )
+            .map_err(|e| bad(&e.to_string()))
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(GeoFeatures {
