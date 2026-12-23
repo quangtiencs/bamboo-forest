@@ -64,4 +64,7 @@ Density
    Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.
 Distribution
-   ONNX export of extended isolation forests; PyPI and npm publishing (wheels via maturin, CI matrix).
+   ONNX export of extended isolation forests; PyPI and npm publishing (``make dist``
+   already builds an abi3 wheel, an sdist and the npm tarball and smoke-tests them
+   in clean environments; CI uploads them per OS; missing: Windows / manylinux
+   wheel matrix and the publish step).

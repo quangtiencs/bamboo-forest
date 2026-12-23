@@ -12,7 +12,7 @@ PYDIR     := python
 JSDIR     := js
 
 .PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
-        test-interop docs docs-check check bench clean
+        test-interop docs docs-check check bench dist clean
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -77,6 +77,12 @@ bench: ## Rough training timings of the core
 	cargo run --release -q --example bench -p bamboo-core -- 500 30
 	cargo run --release -q --example bench -p bamboo-core -- 50000 30
 
+dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs
+	rm -rf dist && mkdir -p dist
+	cd $(PYDIR) && ../$(VENV)/bin/maturin build --release --sdist -q -o ../dist
+	cd $(JSDIR) && $(NPM) run build --silent && $(NPM) pack -q --pack-destination ../dist
+	$(PY) scripts/smoke_dist.py dist
+
 clean: ## Remove build outputs
 	cargo clean
-	rm -rf docs/_build $(JSDIR)/dist $(JSDIR)/wasm $(PYDIR)/bamboo/_core*.so
+	rm -rf dist docs/_build $(JSDIR)/dist $(JSDIR)/wasm $(PYDIR)/bamboo/_core*.so

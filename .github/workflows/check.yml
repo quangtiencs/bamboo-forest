@@ -33,3 +33,9 @@ jobs:
         run: make dev wasm
       - name: Check (format, lint, types, tests, docs)
         run: make check
+      - name: Release artifacts (wheel, sdist, npm tarball) in clean environments
+        run: make dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/

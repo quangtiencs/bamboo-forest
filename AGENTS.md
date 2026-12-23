@@ -65,10 +65,11 @@ make test         # cargo test, pytest (+doctests), node --test, Python->JS inte
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo-wasm -> js/wasm/bamboo.wasm
 make bench        # rough core training timings
+make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean environments
 ```
 
 Run `make check` before declaring any task done. Never commit with failing checks.
-CI (`.github/workflows/check.yml`) runs `make setup dev wasm check` on Linux and macOS.
+CI (`.github/workflows/check.yml`) runs `make setup dev wasm check dist` on Linux and macOS.
 
 ## Dependency policy
 

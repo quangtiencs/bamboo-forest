@@ -14,3 +14,4 @@ js/dist/
 *.egg-info/
 js/wasm/
 catboost_info/
+/dist
