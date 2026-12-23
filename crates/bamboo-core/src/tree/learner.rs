@@ -36,11 +36,21 @@ pub struct GrowContext<'a> {
 fn totals(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
     let k = g.k;
     let mut t = vec![0.0; 2 * k + 1];
-    for &r in rows {
-        let r = r as usize;
-        for j in 0..k {
-            t[j] += g.grad[r * k + j];
-            t[k + j] += g.hess[r * k + j];
+    if k == 1 {
+        let (mut sg, mut sh) = (0.0, 0.0);
+        for &r in rows {
+            sg += g.grad[r as usize];
+            sh += g.hess[r as usize];
+        }
+        t[0] = sg;
+        t[1] = sh;
+    } else {
+        for &r in rows {
+            let r = r as usize;
+            for j in 0..k {
+                t[j] += g.grad[r * k + j];
+                t[k + j] += g.hess[r * k + j];
+            }
         }
     }
     t[2 * k] = rows.len() as f64;
@@ -636,6 +646,38 @@ fn segment_gain(
     gain
 }
 
+/// Monotone-constraint bounds of the children of every segment of an oblivious
+/// level split on `feature` (child `i + n_old` is the right child of segment `i`).
+fn child_bounds(
+    cfg: &TreeConfig,
+    feature: usize,
+    seg_bounds: &[Bounds],
+    child_totals: &[Vec<f64>],
+    parent_totals: &[Vec<f64>],
+) -> Vec<Bounds> {
+    let n_old = seg_bounds.len();
+    let mono = cfg.monotone_of(feature);
+    let mut new_bounds = vec![Bounds::NONE; n_old * 2];
+    for i in 0..n_old {
+        let b = seg_bounds[i];
+        let (lb, rb) = if mono == 0 {
+            (b, b)
+        } else {
+            let w = |t: &[f64]| b.clamp(leaf_value_1(t[0], t[1], cfg.l1, cfg.l2));
+            let (mut wl, mut wr) = (w(&child_totals[i]), w(&child_totals[i + n_old]));
+            if (mono > 0 && wl > wr) || (mono < 0 && wl < wr) {
+                // Violating segment: both children start from the parent's value.
+                let wp = w(&parent_totals[i]);
+                (wl, wr) = (wp, wp);
+            }
+            b.children(mono, wl, wr)
+        };
+        new_bounds[i] = lb;
+        new_bounds[i + n_old] = rb;
+    }
+    new_bounds
+}
+
 fn grow_oblivious(
     cfg: &TreeConfig,
     ctx: &GrowContext<'_>,
@@ -658,7 +700,7 @@ fn grow_oblivious(
     let mut segs: Vec<(usize, usize)> = vec![(0, rows.len())];
     let root_hist = histogram::build(bins, &all_features, &rows, g, ctx.threads);
     let mut hists: Vec<Histogram> = vec![root_hist.clone()];
-    let mut seg_totals: Vec<Vec<f64>> = vec![totals(&rows, g)];
+    let mut seg_totals: Vec<Vec<f64>> = vec![totals_from_histogram(&root_hist, 0, k)];
     let mut seg_bounds: Vec<Bounds> = vec![Bounds::NONE];
     let mut splits = Vec::new();
     let mut gains = Vec::new();
@@ -707,6 +749,9 @@ fn grow_oblivious(
                 let last = present[present.len() - 1];
                 let directions: &[bool] = if has_missing { &[false, true] } else { &[true] };
                 let mut left = vec![0.0; s];
+                let fast =
+                    k == 1 && cfg.l1 == 0.0 && mono == 0 && seg_bounds.iter().all(|b| b.is_none());
+                let min_leaf = cfg.min_samples_leaf as f64;
                 // Non-empty value bins of each segment, in increasing order. Small
                 // segments read them from their rows instead of scanning all bins.
                 let seg_bins: Vec<Vec<usize>> = hists
@@ -740,6 +785,36 @@ fn grow_oblivious(
                             left.copy_from_slice(&hf[m * s..(m + 1) * s]);
                         }
                         let mut start = 0usize;
+                        if fast {
+                            // Single output, no l1 / constraints: scalar loop.
+                            let (tg, th, tn) = (t[0], t[1], t[2]);
+                            let ps = parent_scores[si];
+                            let (mut gl, mut hl, mut nl) = (left[0], left[1], left[2]);
+                            let gain = |gl: f64, hl: f64, nl: f64| {
+                                let nr = tn - nl;
+                                if nl < min_leaf || nr < min_leaf {
+                                    return 0.0;
+                                }
+                                let (hl2, hr2) = (hl + cfg.l2, th - hl + cfg.l2);
+                                let sl = if hl2 > 0.0 { gl * gl / hl2 } else { 0.0 };
+                                let gr = tg - gl;
+                                let sr = if hr2 > 0.0 { gr * gr / hr2 } else { 0.0 };
+                                sl + sr - ps
+                            };
+                            let mut cur = gain(gl, hl, nl);
+                            for &b in &seg_bins[si] {
+                                diff[start] += cur;
+                                diff[b] -= cur;
+                                gl += hf[b * 3];
+                                hl += hf[b * 3 + 1];
+                                nl += hf[b * 3 + 2];
+                                start = b;
+                                cur = gain(gl, hl, nl);
+                            }
+                            diff[start] += cur;
+                            diff[m] -= cur;
+                            continue;
+                        }
                         let sg = |left: &[f64]| {
                             segment_gain(left, t, parent_scores[si], k, cfg, mono, seg_bounds[si])
                         };
@@ -905,6 +980,32 @@ fn grow_oblivious(
             new_segs[i] = (st, mid);
             new_segs[i + n_old] = (mid, en);
         }
+        if splits.len() + 1 == depth {
+            // Last level: children are leaves, only their totals are needed.
+            segs = new_segs;
+            // The smaller child is summed, its sibling is the parent minus it.
+            let mut child_totals = vec![Vec::new(); n_old * 2];
+            for i in 0..n_old {
+                let (l, r) = (segs[i], segs[i + n_old]);
+                let (small, big) = if l.1 - l.0 <= r.1 - r.0 {
+                    (i, i + n_old)
+                } else {
+                    (i + n_old, i)
+                };
+                let t = totals(&rows[segs[small].0..segs[small].1], g);
+                child_totals[big] = if segs[big].0 == segs[big].1 {
+                    vec![0.0; 2 * k + 1]
+                } else {
+                    seg_totals[i].iter().zip(&t).map(|(p, c)| p - c).collect()
+                };
+                child_totals[small] = t;
+            }
+            let parent_totals = std::mem::replace(&mut seg_totals, child_totals);
+            seg_bounds = child_bounds(cfg, cand.feature, &seg_bounds, &seg_totals, &parent_totals);
+            gains.push(cand.gain);
+            splits.push(to_split(&cand, &ctx.feature_bins[cand.feature]));
+            break;
+        }
         // Build the smaller child of every segment in one parallel pass, derive the
         // larger ones by subtraction.
         let small_is_left: Vec<bool> = (0..n_old)
@@ -943,29 +1044,18 @@ fn grow_oblivious(
             &mut seg_totals,
             hists
                 .iter()
-                .map(|h| totals_from_histogram(h, 0, k))
+                .zip(&segs)
+                .map(|(h, &(st, en))| {
+                    // Empty segments get exact zeros, not subtraction round-off.
+                    if st == en {
+                        vec![0.0; 2 * k + 1]
+                    } else {
+                        totals_from_histogram(h, 0, k)
+                    }
+                })
                 .collect(),
         );
-        let mono = cfg.monotone_of(cand.feature);
-        let mut new_bounds = vec![Bounds::NONE; n_old * 2];
-        for i in 0..n_old {
-            let b = seg_bounds[i];
-            let (lb, rb) = if mono == 0 {
-                (b, b)
-            } else {
-                let w = |t: &[f64]| b.clamp(leaf_value_1(t[0], t[1], cfg.l1, cfg.l2));
-                let (mut wl, mut wr) = (w(&seg_totals[i]), w(&seg_totals[i + n_old]));
-                if (mono > 0 && wl > wr) || (mono < 0 && wl < wr) {
-                    // Violating segment: both children start from the parent's value.
-                    let wp = w(&parent_totals[i]);
-                    (wl, wr) = (wp, wp);
-                }
-                b.children(mono, wl, wr)
-            };
-            new_bounds[i] = lb;
-            new_bounds[i + n_old] = rb;
-        }
-        seg_bounds = new_bounds;
+        seg_bounds = child_bounds(cfg, cand.feature, &seg_bounds, &seg_totals, &parent_totals);
         gains.push(cand.gain);
         splits.push(to_split(&cand, &ctx.feature_bins[cand.feature]));
     }

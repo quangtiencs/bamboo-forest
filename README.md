@@ -47,7 +47,7 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
 |---|---|---|
 | Bamboo RandomForest | 0.9589, 2.6 s | 0.9271, 3.7 s |
 | scikit-learn RandomForest | 0.9603, 5.3 s | 0.9269, 5.3 s |
-| Bamboo Boost | 0.9733, 3.2 s (0.9776 with CatBoost's learning rate) | **0.9594**, 2.1 s |
+| Bamboo Boost | 0.9733, 2.4 s (0.9776 with CatBoost's learning rate) | **0.9594**, 1.6 s |
 | scikit-learn HGB | 0.9754, 3.3 s | 0.9548, 0.7 s |
 | CatBoost | **0.9777**, 3.4 s | 0.9587, 1.4 s |
 
