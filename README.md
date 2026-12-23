@@ -1,4 +1,6 @@
-<h1 align="center">Bamboo Forest</h1>
+<p align="center">
+  <img src="docs/_static/logo.png" alt="Bamboo Forest" width="320">
+</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
