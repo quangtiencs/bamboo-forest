@@ -120,3 +120,13 @@ ADR-17 — Censoring is an upper bound per row
    Python binding and the wasm ABI, and leaves exact rows on the closed-form
    gradients. The bindings keep ``censored`` flags as a shorthand and convert
    them to bounds (``inf`` where censored); passing both is an error.
+
+ADR-18 — Releases are built by CI from a version tag
+   ``make dist`` stays the local entry point: it builds the sdist, a wheel from
+   that sdist and the npm tarball, and smoke-tests them in clean environments.
+   ``.github/workflows/release.yml`` builds one abi3 wheel per platform (CPython
+   3.10+: a single wheel per OS / architecture) with maturin, installs each in a
+   fresh virtual environment, and publishes only from a ``v*`` tag whose version
+   matches ``Cargo.toml`` and ``js/package.json`` (``scripts/check_version.py``).
+   PyPI uses trusted publishing (no stored token); npm publishes with provenance.
+   Manual runs build and test everything without publishing.

@@ -63,7 +63,8 @@ Density
    Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.
 Distribution
-   ONNX export of extended isolation forests; PyPI and npm publishing (``make dist``
-   already builds an abi3 wheel, an sdist and the npm tarball and smoke-tests them
-   in clean environments; CI uploads them per OS; missing: Windows / manylinux
-   wheel matrix and the publish step).
+   ONNX export of extended isolation forests; the first PyPI / npm release
+   (``.github/workflows/release.yml`` builds and smoke-tests abi3 wheels for
+   manylinux x86_64 / aarch64, macOS x86_64 / arm64 and Windows x64, the sdist and
+   the npm tarball, and publishes them from a ``v*`` tag once the ``pypi`` trusted
+   publisher and the ``NPM_TOKEN`` secret are configured).

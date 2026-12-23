@@ -1,0 +1,128 @@
+# Release artifacts for every platform, published only from a version tag.
+#
+# - Any run (manual dispatch or tag): abi3 wheels (CPython >= 3.10) for Linux
+#   (manylinux x86_64 / aarch64), macOS (x86_64 / arm64) and Windows (x64), the
+#   sdist and the npm tarball, each installed and smoke-tested.
+# - A `v*` tag additionally publishes them: PyPI through trusted publishing
+#   (configure the `pypi` environment and the publisher on PyPI first) and npm
+#   with provenance (needs the `NPM_TOKEN` secret in the `npm` environment).
+#   The tag must equal the Cargo workspace and js/package.json versions.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_version.py "${{ github.ref_name }}"
+
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { os: ubuntu-24.04-arm, target: aarch64, manylinux: auto }
+          - { os: macos-13, target: x86_64 }
+          - { os: macos-14, target: aarch64 }
+          - { os: windows-latest, target: x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: python
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'off' }}
+          args: --release --out ../dist
+      - name: Smoke-test the wheel in a clean environment
+        shell: bash
+        run: |
+          python -m venv /tmp/smoke
+          if [ -f /tmp/smoke/Scripts/python.exe ]; then PY=/tmp/smoke/Scripts/python.exe; else PY=/tmp/smoke/bin/python; fi
+          "$PY" -m pip install --quiet dist/*.whl
+          cd /tmp && "$PY" -c "
+          import numpy as np, bamboo
+          rng = np.random.default_rng(0)
+          X = rng.normal(size=(300, 4)); y = X[:, 0] + 0.1 * rng.normal(size=300)
+          m = bamboo.BoostRegressor(n_estimators=20).fit(X, y)
+          assert m.score(X, y) > 0.8
+          print('wheel OK', bamboo.__file__)
+          "
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist/*.whl
+
+  sdist-npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - run: make setup
+      # Builds the sdist, a wheel from it and the npm tarball, and smoke-tests
+      # the wheel and the tarball in clean environments.
+      - run: make dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm
+          path: dist/*.tgz
+
+  publish-pypi:
+    needs: [version, wheels, sdist-npm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Keep the Python artifacts only
+        run: rm -f dist/*.tgz && ls dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-npm:
+    needs: [version, wheels, sdist-npm]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - run: npm publish dist/*.tgz --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

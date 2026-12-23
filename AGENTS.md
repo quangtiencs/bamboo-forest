@@ -70,6 +70,8 @@ make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean 
 
 Run `make check` before declaring any task done. Never commit with failing checks.
 CI (`.github/workflows/check.yml`) runs `make setup dev wasm check dist` on Linux and macOS.
+Releases: `.github/workflows/release.yml` builds wheels for every platform plus the sdist and
+npm tarball, and publishes them only from a `v*` tag matching the package versions (ADR-18).
 
 ## Dependency policy
 
