@@ -66,12 +66,44 @@ make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo-wasm -> js/wasm/bamboo.wasm
 make bench        # rough core training timings
 make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean environments
+make commits      # commit messages follow Conventional Commits (also part of make lint)
+make hooks        # install the commit-msg hook that runs the same check
 ```
 
 Run `make check` before declaring any task done. Never commit with failing checks.
 CI (`.github/workflows/check.yml`) runs `make setup dev wasm check dist` on Linux and macOS.
 Releases: `.github/workflows/release.yml` builds wheels for every platform plus the sdist and
 npm tarball, and publishes them only from a `v*` tag matching the package versions (ADR-18).
+
+## Commit messages
+
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), checked by
+`scripts/check_commits.py` (`make commits`, part of `make lint` and CI; `make hooks` installs
+it as a commit-msg hook). Commits before its `BASELINE` predate the convention and are skipped.
+
+```
+<type>(<scope>)!: <description>
+
+<body: why and how; numbers (accuracy, timings) for algorithmic or performance changes>
+
+<footers: BREAKING CHANGE: ..., Refs: ADR-n, Co-Authored-By: ...>
+```
+
+- `type`: `feat` (new capability), `fix` (bug), `perf` (faster, same results), `refactor`,
+  `docs`, `test`, `build` (Makefile, Cargo, packaging), `ci`, `chore`, `revert`.
+- `scope` (optional, comma-separated): `core`, `data`, `binning`, `tree`, `forest`, `boost`,
+  `probreg`, `density`, `isolation`, `embedding`, `encoding`, `shap`, `onnx`, `io`, `params`,
+  `python`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
+  means adding it to `SCOPES` in the script in the same commit.
+- Description: imperative, starts in lowercase (acronyms such as `ONNX` excepted), no final
+  period, header at most 72 characters, blank line before the body.
+- `!` (or a `BREAKING CHANGE:` footer) for incompatible changes: public API, parameter
+  defaults, removed views, or a native format that old readers cannot load.
+- One logical change per commit, with its tests and docs (see "Keeping docs and code in sync").
+
+Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
+`perf(boost): skip children histograms on the last oblivious level`,
+`fix(shap)!: credit target-statistics columns to their source feature`.
 
 ## Dependency policy
 

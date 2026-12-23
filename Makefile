@@ -12,7 +12,7 @@ PYDIR     := python
 JSDIR     := js
 
 .PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
-        test-interop docs docs-check check bench dist clean
+        test-interop docs docs-check check bench dist clean commits hooks
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -43,11 +43,17 @@ fmt-check: ## Check formatting
 	cd $(PYDIR) && ../$(VENV)/bin/ruff format --check .
 	cd $(JSDIR) && npx biome format .
 
-lint: ## clippy -D warnings, ruff, biome
+lint: commits ## clippy -D warnings, ruff, biome, commit messages
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p bamboo-wasm --target $(WASM_TGT) -- -D warnings
 	cd $(PYDIR) && ../$(VENV)/bin/ruff check .
 	cd $(JSDIR) && npx biome lint .
+
+commits: ## Commit messages follow Conventional Commits (AGENTS.md)
+	python3 scripts/check_commits.py
+
+hooks: ## Check commit messages when committing (git commit-msg hook)
+	git config core.hooksPath scripts/hooks
 
 typecheck: ## ty (Python) and tsc (TypeScript)
 	cd $(PYDIR) && ../$(VENV)/bin/ty check

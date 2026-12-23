@@ -1,0 +1,4 @@
+#!/bin/sh
+# Rejects commit messages that break the Conventional Commits rules of AGENTS.md.
+# Installed by `make hooks` (git config core.hooksPath scripts/hooks).
+exec python3 "$(git rev-parse --show-toplevel)/scripts/check_commits.py" --message "$1"
