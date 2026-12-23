@@ -4,6 +4,7 @@ description = "Python bindings of Bamboo Forest (extension module bamboo_forest.
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 publish = false
 
 [lib]
