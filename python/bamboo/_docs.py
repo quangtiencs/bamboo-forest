@@ -250,6 +250,18 @@ PARAMS: dict[str, tuple[str, str]] = {
         "'multivariate_normal' or 'multivariate_student_t'.",
     ),
     "df": ("float", "Degrees of freedom of the (multivariate) Student-t distribution."),
+    "boosting_type": (
+        "{'plain', 'ordered'}",
+        "``'ordered'``: CatBoost's ordered boosting. The gradients that choose each "
+        "tree's splits come from supporting models fitted on the rows before each row "
+        "in a random permutation, so they are not biased by the row itself (prediction "
+        "shift); leaf values still use every row. Costs about ``4 n_permutations`` "
+        "extra scores per row; mostly useful on small data.",
+    ),
+    "n_permutations": (
+        "int",
+        "Ordered boosting: number of random permutations, used in turn by the iterations.",
+    ),
     "leaf_refit": (
         "bool",
         "``'absolute_error'`` and ``'quantile'`` losses: set each leaf to the quantile of "

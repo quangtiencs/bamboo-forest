@@ -18,7 +18,7 @@ Implemented
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling, split-score noise, refitted leaves for absolute-error and quantile
-  losses);
+  losses, CatBoost's ordered boosting);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
@@ -54,12 +54,12 @@ Planned
 Data
    Arrow input in JavaScript.
 Trees / boosting
-   CatBoost ordered boosting, several
-   permutations / priors and categorical feature combinations;
+   Several target-statistics priors and categorical feature combinations
+   (CatBoost);
    a size-dependent
    default learning rate
-   (CatBoost's log-linear rule was tried: no consistent gain without ordered
-   boosting, so the default stays 0.08); faster oblivious levels
+   (CatBoost's log-linear rule was tried: no consistent gain, so the default
+   stays 0.08); faster oblivious levels
    (histogram pooling).
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.

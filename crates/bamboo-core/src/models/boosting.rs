@@ -5,6 +5,7 @@
 //! tree per iteration (like CatBoost's `MultiClass`).
 
 use super::cat_encoding::{CatEncoding, TargetEncoding};
+use super::ordered::OrderedState;
 use crate::binning::{BinnedMatrix, Binner, BinningConfig};
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
@@ -14,7 +15,7 @@ use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
 use crate::tree::{
-    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned,
+    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned, split,
 };
 
 /// Row sampling of each boosting iteration.
@@ -35,6 +36,28 @@ impl Sampling {
             "mvs" => Ok(Self::Mvs),
             _ => Err(crate::error::BambooError::InvalidParameter(format!(
                 "unknown sampling '{s}' (expected 'uniform' or 'mvs')"
+            ))),
+        }
+    }
+}
+
+/// How the gradients that choose the tree structure are computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoostingType {
+    /// From the current model, fitted on every row (standard boosting).
+    Plain,
+    /// From supporting models that never saw the row (CatBoost's ordered
+    /// boosting, see `models::ordered`).
+    Ordered,
+}
+
+impl BoostingType {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "plain" => Ok(Self::Plain),
+            "ordered" => Ok(Self::Ordered),
+            _ => Err(crate::error::BambooError::InvalidParameter(format!(
+                "unknown boosting_type '{s}' (expected 'plain' or 'ordered')"
             ))),
         }
     }
@@ -117,6 +140,9 @@ pub struct BoostConfig {
     /// Absolute-error and quantile losses: replace each Newton leaf value by the
     /// (weighted) quantile of the residuals of its rows (LightGBM, scikit-learn).
     pub leaf_refit: bool,
+    pub boosting_type: BoostingType,
+    /// Permutations of ordered boosting (one per iteration in turn).
+    pub n_permutations: usize,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -139,6 +165,8 @@ impl BoostConfig {
             sampling: Sampling::Uniform,
             random_strength: 0.0,
             leaf_refit: true,
+            boosting_type: BoostingType::Plain,
+            n_permutations: 4,
             binning: BinningConfig {
                 max_bins: 254,
                 ..BinningConfig::default()
@@ -337,6 +365,36 @@ impl Booster {
         let mut grad = vec![0.0; n * k];
         let mut hess = vec![0.0; n * k];
         let mut rng = Rng::new(cfg.seed);
+        let mut ordered = if cfg.boosting_type == BoostingType::Ordered {
+            ensure_param!(cfg.n_permutations >= 1, "n_permutations must be >= 1");
+            ensure_param!(
+                !matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_)),
+                "boosting_type='ordered' does not support honest trees"
+            );
+            ensure_param!(
+                tree_cfg.monotone.is_empty(),
+                "boosting_type='ordered' does not support monotone constraints"
+            );
+            ensure_param!(
+                cfg.sampling != Sampling::Mvs || cfg.subsample >= 1.0,
+                "boosting_type='ordered' supports uniform sampling only"
+            );
+            let mut perm_rng = Rng::new(cfg.seed ^ 0x0BDE_5EED_0BDE_5EED);
+            Some(OrderedState::new(
+                y,
+                sample_weight,
+                &base_score,
+                tw,
+                cfg.n_permutations,
+                &mut perm_rng,
+            ))
+        } else {
+            None
+        };
+        let (mut ograd, mut ohess) = match ordered {
+            Some(_) => (vec![0.0; n * k], vec![0.0; n * k]),
+            None => (Vec::new(), Vec::new()),
+        };
         let mut trees = Vec::with_capacity(cfg.n_iter);
         let mut history = Vec::new();
         let mut best_iteration = None;
@@ -398,10 +456,20 @@ impl Booster {
                     hess[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
                 }
             }
-            let g = Gradients {
-                k,
-                grad: &grad,
-                hess: &hess,
+            if let Some(st) = &ordered {
+                st.gradients(it % st.len(), cfg.loss, &mut ograd, &mut ohess);
+            }
+            let g = match ordered {
+                Some(_) => Gradients {
+                    k,
+                    grad: &ograd,
+                    hess: &ohess,
+                },
+                None => Gradients {
+                    k,
+                    grad: &grad,
+                    hess: &hess,
+                },
             };
             if cfg.random_strength > 0.0 {
                 let (g2, h): (f64, f64) = grad
@@ -416,6 +484,31 @@ impl Booster {
             let (mut tree, partition) =
                 grow_tree_partitioned(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
             let honest = matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_));
+            if ordered.is_some() {
+                // The structure came from ordered gradients; the leaf values are
+                // Newton steps over the ordinary gradients of the rows in each leaf.
+                let values = tree.leaf_values_mut();
+                let mut e = vec![0.0; 2 * k + 1];
+                for &(leaf, st, en) in &partition.leaves {
+                    e.iter_mut().for_each(|v| *v = 0.0);
+                    for &r in &partition.rows[st..en] {
+                        let r = r as usize;
+                        for c in 0..k {
+                            e[c] += grad[r * k + c];
+                            e[k + c] += hess[r * k + c];
+                        }
+                        e[2 * k] += 1.0;
+                    }
+                    let leaf = leaf as usize;
+                    split::leaf_values(
+                        &e,
+                        k,
+                        tree_cfg.l1,
+                        tree_cfg.l2,
+                        &mut values[leaf * k..(leaf + 1) * k],
+                    );
+                }
+            }
             if let Some(alpha) = refit_alpha
                 && !honest
             {
@@ -466,6 +559,18 @@ impl Booster {
                 }
             } else {
                 add_tree_binned(&tree, &bins, &mut raw, k, threads);
+            }
+            if let Some(st) = ordered.as_mut() {
+                let mut leaf_of = vec![0u32; n];
+                tree.leaf_indices_binned(&bins, |j| j, &mut leaf_of);
+                st.update(
+                    cfg.loss,
+                    &leaf_of,
+                    tree.n_leaves(),
+                    tree_cfg.l1,
+                    tree_cfg.l2,
+                    cfg.learning_rate,
+                );
             }
             if let Some((eb, er)) = eval_state.as_mut() {
                 add_tree_binned(&tree, eb, er, k, threads);

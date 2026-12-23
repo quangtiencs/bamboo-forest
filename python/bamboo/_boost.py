@@ -140,6 +140,8 @@ class BoostRegressor(_BaseBoost):
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
         random_strength: float = 0.0,
+        boosting_type: str = "plain",
+        n_permutations: int = 4,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -179,6 +181,8 @@ class BoostRegressor(_BaseBoost):
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
         self.random_strength = random_strength
+        self.boosting_type = boosting_type
+        self.n_permutations = n_permutations
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
@@ -312,6 +316,8 @@ class BoostClassifier(_BaseBoost):
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
         random_strength: float = 0.0,
+        boosting_type: str = "plain",
+        n_permutations: int = 4,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -348,6 +354,8 @@ class BoostClassifier(_BaseBoost):
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
         self.random_strength = random_strength
+        self.boosting_type = boosting_type
+        self.n_permutations = n_permutations
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features

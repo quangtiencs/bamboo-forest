@@ -59,6 +59,35 @@ Losses
 
 Gradients are verified against finite differences in the core's tests.
 
+Ordered boosting
+~~~~~~~~~~~~~~~~
+
+In plain boosting the gradient of a row comes from a model fitted on that row,
+so the gradients that choose the splits are biased towards the training data
+(CatBoost's *prediction shift*). ``boosting_type="ordered"`` (Prokhorenkova et
+al., *CatBoost: unbiased boosting with categorical features*, NeurIPS 2018) draws
+``n_permutations`` random permutations of the rows (default 4, used in turn by
+the iterations). For each it keeps *supporting models* :math:`A_j` fitted only on
+the first :math:`2^j` rows of the permutation; the row at position :math:`p \ge 1`
+takes its gradient from :math:`A_{\lfloor \log_2 p \rfloor}`, which never saw it
+(position 0 from the base score). The tree structure is grown on these ordered
+gradients. Every iteration then adds the new structure to each :math:`A_j`, with
+Newton leaf values over the gradients of its own prefix, applied to the rows it
+serves (positions below :math:`2^{j+1}`). The final model's leaf values are Newton
+steps over the ordinary gradients of the rows in each leaf, as in CatBoost. Per
+permutation this stores about :math:`4n` scores and costs :math:`6n` gradient
+evaluations per iteration. Monotone constraints, honest trees and MVS sampling are
+not supported with it.
+
+5-fold cross-validated RMSE / log-loss, 300 trees, oblivious growth, plain →
+ordered: diabetes 59.28 → 58.27, Friedman #1 (500 rows) 3.453 → 3.516, (3 000
+rows) 3.166 → 3.133, California housing (2 000 rows) 0.531 → 0.547, breast
+cancer 0.081 → 0.090, noisy ``make_classification`` (1 000 rows) 0.388 → 0.395;
+with two high-cardinality categorical features (300 and 80 levels, target
+statistics, 3 000 rows, 3 seeds) 1.201 → 1.197. Depth-wise trees gave the same
+picture. The effect is small and depends on the data, so ``"plain"`` stays the
+default.
+
 Leaf refitting (absolute error, quantile)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

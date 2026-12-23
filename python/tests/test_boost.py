@@ -192,3 +192,27 @@ def test_leaf_refit_follows_large_scale_targets(loss, alpha):
     # Newton steps of absolute-error / quantile losses move by at most the
     # learning rate per iteration; refitted leaves follow the residuals.
     assert pinball(True) < 0.6 * pinball(False)
+
+
+def test_ordered_boosting():
+    X, y = make_friedman1(n_samples=800, noise=1.0, random_state=0)
+    plain = BoostRegressor(n_estimators=100).fit(X[:600], y[:600])
+    ordered = BoostRegressor(n_estimators=100, boosting_type="ordered").fit(X[:600], y[:600])
+    # Different structures, similar accuracy; deterministic.
+    assert not np.allclose(plain.predict(X[600:]), ordered.predict(X[600:]))
+    assert ordered.score(X[600:], y[600:]) > plain.score(X[600:], y[600:]) - 0.05
+    again = BoostRegressor(n_estimators=100, boosting_type="ordered", n_jobs=1).fit(
+        X[:600], y[:600]
+    )
+    np.testing.assert_array_equal(again.predict(X[600:]), ordered.predict(X[600:]))
+    Xc, yc = make_classification(n_samples=600, n_classes=3, n_informative=5, random_state=0)
+    clf = BoostClassifier(n_estimators=50, boosting_type="ordered", n_permutations=2).fit(Xc, yc)
+    assert clf.score(Xc, yc) > 0.9
+    restored = pickle.loads(pickle.dumps(clf))
+    np.testing.assert_array_equal(restored.predict_proba(Xc), clf.predict_proba(Xc))
+    with pytest.raises(ValueError, match="monotone"):
+        BoostRegressor(boosting_type="ordered", monotone_constraints=[1] + [0] * 9).fit(X, y)
+    with pytest.raises(ValueError, match="uniform sampling"):
+        BoostRegressor(boosting_type="ordered", sampling="mvs", subsample=0.5).fit(X, y)
+    with pytest.raises(ValueError, match="boosting_type"):
+        BoostRegressor(boosting_type="sorted").fit(X, y)

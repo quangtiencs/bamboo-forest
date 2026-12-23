@@ -11,7 +11,7 @@ use crate::binning::{BinningConfig, BinningMethod};
 use crate::distribution::Distribution;
 use crate::error::{BambooError, Result, ensure_param};
 use crate::metrics::Metric;
-use crate::models::boosting::{BoostConfig, Sampling};
+use crate::models::boosting::{BoostConfig, BoostingType, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::{DensityConfig, LeafModel};
 use crate::models::embedding::EmbeddingConfig;
@@ -366,6 +366,11 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
         cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
         random_strength: p.f64("random_strength", d.random_strength)?,
         leaf_refit: p.bool("leaf_refit", d.leaf_refit)?,
+        boosting_type: match p.opt_str("boosting_type")? {
+            Some(v) => BoostingType::parse(&v)?,
+            None => d.boosting_type,
+        },
+        n_permutations: p.usize("n_permutations", d.n_permutations)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

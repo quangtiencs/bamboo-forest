@@ -7,6 +7,7 @@ pub mod embedding;
 pub mod encoder;
 pub mod forest;
 pub mod isolation;
+pub(crate) mod ordered;
 pub mod probreg;
 
 use crate::data::Dataset;
