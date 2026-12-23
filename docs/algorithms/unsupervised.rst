@@ -47,6 +47,34 @@ Path lengths and scores are computed as above. Missing values lie on the hyperpl
    >>> rank("extended") < rank("standard")
    True
 
+Generalized isolation forest
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The extended forest draws the intercept in the node's bounding box. Outside the
+convex hull of the rows, inside the box, the hyperplane misses every row: one
+branch is empty and a level of depth is spent without isolating anything, more
+often as the dimension grows (about one node in ten in 10 dimensions, in the
+tests). ``method="generalized"`` (Lesouple, Baudoin, Spigai & Tourneret,
+*Generalized isolation forest for anomaly detection*, Pattern Recognition Letters
+2021) projects the node's rows on the random normal and draws the cut uniformly
+between the smallest and largest projection, as the standard forest does on one
+feature, so both branches always hold rows (the trees store the cut as a point on
+the hyperplane, in the extended forest's format). ``extension_level`` works as for the
+extended forest; a node whose rows all project to one value becomes a leaf.
+
+The paper reports accuracy similar to the extended forest; so do our runs (AUC,
+mean of 5 seeds, 200 trees): 0.852 against 0.850 on 2-D correlated Gaussians with
+2 % uniform outliers, 0.970 / 0.975 in 10 dimensions, 1.000 / 1.000 in 40, 0.985
+/ 0.984 on breast cancer with malignant cases as rare anomalies, and 0.687 / 0.790
+on the digits with zeros as anomalies (where the standard forest, 0.806, is
+best). The empty branches of the extended forest are not only waste, though: a
+point outside the convex hull of the rows but inside their bounding box falls on
+the empty side and is isolated at once. On the off-axis example above, the
+outlier ranks among the 4–11 most abnormal of 2 000 rows with the extended forest,
+26–38 with the generalized one and 40–52 with the standard one (5 seeds). Prefer
+the extended forest for anomalies that are only abnormal across features; use the
+generalized one when every level of depth should separate rows.
+
 SCiForest
 ~~~~~~~~~
 
@@ -67,7 +95,8 @@ Anomalies Using SCiForest*, ECML PKDD 2010) chooses cuts:
 Scores keep the scikit-learn normalisation. On 2-D Gaussian inliers with a tight
 cluster of 7.5 % anomalies just outside them, the AUC is 0.987 for SCiForest and
 0.854 for the standard forest. Trees store the ranges since format version 6;
-ONNX export is not offered for the oblique methods.
+ONNX export is not offered for the oblique methods (extended, generalized,
+SCiForest).
 
 Random trees embedding
 ----------------------

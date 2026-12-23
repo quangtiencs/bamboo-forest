@@ -170,12 +170,15 @@ def test_extended_isolation_forest_detects_off_axis_outliers() -> None:
     X = np.column_stack([t, t + 0.1 * rng.normal(size=2000)])
     X = np.vstack([X, [[2.0, -2.0]]])  # inside both marginal ranges
     ranks = {}
-    for method in ("standard", "extended"):
+    for method in ("standard", "extended", "generalized"):
         iso = IsolationForest(n_estimators=300, method=method).fit(X)
         s = iso.score_samples(X)
         ranks[method] = int((s[:-1] < s[-1]).sum())
     assert ranks["extended"] < 20  # top 1%
     assert ranks["extended"] < ranks["standard"]
+    # Cuts inside the data never reach the empty corner directly: better than
+    # axis-parallel cuts, weaker than the extended forest here.
+    assert ranks["extended"] < ranks["generalized"] < ranks["standard"]
     with pytest.raises(ValueError, match="extension_level"):
         IsolationForest(method="extended", extension_level=2).fit(X)
     with pytest.raises(ValueError, match="extension_level requires"):

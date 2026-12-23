@@ -18,7 +18,8 @@ from bamboo._docs import document
     "which also detects points that are only abnormal across features;\n"
     "``method='sciforest'`` (Liu, Ting & Zhou 2010) picks the best of several\n"
     "hyperplanes by standard-deviation gain and adds a range check, which separates\n"
-    "clustered anomalies.",
+    "clustered anomalies; ``method='generalized'`` (Lesouple et al. 2021) cuts each\n"
+    "random hyperplane within the projections of the node's rows, so no branch is empty.",
     overrides={
         "max_samples": (
             "'auto', int or float",

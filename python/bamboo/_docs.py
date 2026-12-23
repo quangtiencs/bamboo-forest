@@ -190,16 +190,18 @@ PARAMS: dict[str, tuple[str, str]] = {
     ),
     # isolation
     "method": (
-        "{'standard', 'extended', 'sciforest'}",
+        "{'standard', 'extended', 'sciforest', 'generalized'}",
         "Isolation method: axis-parallel cuts, random hyperplanes (Extended "
-        "Isolation Forest), or SD-gain hyperplanes with range checks (SCiForest). "
+        "Isolation Forest), SD-gain hyperplanes with range checks (SCiForest), or random "
+        "hyperplanes cut within the projected range of the node's rows (Generalized "
+        "Isolation Forest, no empty branch). "
         "The oblique methods need numerical features.",
     ),
     "extension_level": (
         "int or None",
         "Oblique methods only: number of features in each hyperplane minus one. "
-        "0 = axis-parallel cuts; ``None`` = all features (extended) or 1, i.e. two "
-        "features (sciforest).",
+        "0 = axis-parallel cuts; ``None`` = all features (extended, generalized) or 1, "
+        "i.e. two features (sciforest).",
     ),
     "n_hyperplanes": (
         "int or None",

@@ -16,6 +16,13 @@
 //!   range check: a point projecting outside the node's training range ends its
 //!   path there. Clustered anomalies, which mask each other in random splits,
 //!   are separated early.
+//! * [`IsolationMethod::Generalized`]: the extended forest with the intercept drawn
+//!   uniformly between the smallest and the largest projection of the node's rows
+//!   onto the normal (Lesouple, Baudoin, Spigai & Tourneret, *Generalized isolation
+//!   forest for anomaly detection*, Pattern Recognition Letters 2021). The extended
+//!   forest draws it in the node's bounding box, so most oblique cuts miss the
+//!   data in higher dimensions: a branch is empty, the depth is wasted, and the
+//!   score map shows "ghost" regions. Every generalized cut separates the rows.
 
 use crate::data::{Dataset, FeatureKind, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
@@ -49,6 +56,9 @@ pub enum IsolationMethod {
         extension_level: Option<usize>,
         n_hyperplanes: usize,
     },
+    /// Random hyperplanes over `extension_level + 1` random features (`None` =
+    /// all), cutting inside the range of the node's projections.
+    Generalized { extension_level: Option<usize> },
 }
 
 /// Isolation forest hyper-parameters.
@@ -253,11 +263,14 @@ impl HyperplaneTree {
         Self { nodes, ranges }
     }
 
+    /// Extended growth; `in_range` draws the intercept within the projections of
+    /// the node's rows (generalized forest) instead of its bounding box.
     fn grow(
         ds: &Dataset<'_>,
         rows: Vec<u32>,
         max_depth: usize,
         n_active: usize,
+        in_range: bool,
         rng: &mut Rng,
     ) -> Self {
         let p = ds.n_features();
@@ -283,21 +296,45 @@ impl HyperplaneTree {
                 .collect();
             features.sort_unstable();
             let normal: Vec<f64> = features.iter().map(|_| rng.normal()).collect();
-            let point: Vec<f64> = features
-                .iter()
-                .map(|&f| {
-                    let col = ds.column(f as usize);
-                    let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
-                    for &r in &rows {
-                        let x = col.value(r as usize);
+            let point: Vec<f64> = if in_range {
+                // Cut at s on the projections n·x: the point s n / |n|² lies on it.
+                let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                for &r in &rows {
+                    let mut u = 0.0;
+                    for (&f, &nj) in features.iter().zip(&normal) {
+                        let x = ds.column(f as usize).value(r as usize);
                         if !x.is_nan() {
-                            lo = lo.min(x);
-                            hi = hi.max(x);
+                            u += nj * x;
                         }
                     }
-                    if lo > hi { 0.0 } else { rng.uniform(lo, hi) }
-                })
-                .collect();
+                    lo = lo.min(u);
+                    hi = hi.max(u);
+                }
+                if lo >= hi {
+                    // All rows project to one value: nothing to isolate here.
+                    nodes[id] = leaf(depth, rows.len());
+                    continue;
+                }
+                let cut = rng.uniform(lo, hi);
+                let norm2: f64 = normal.iter().map(|v| v * v).sum();
+                normal.iter().map(|v| cut * v / norm2).collect()
+            } else {
+                features
+                    .iter()
+                    .map(|&f| {
+                        let col = ds.column(f as usize);
+                        let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
+                        for &r in &rows {
+                            let x = col.value(r as usize);
+                            if !x.is_nan() {
+                                lo = lo.min(x);
+                                hi = hi.max(x);
+                            }
+                        }
+                        if lo > hi { 0.0 } else { rng.uniform(lo, hi) }
+                    })
+                    .collect()
+            };
             let node = HyperplaneNode {
                 features,
                 normal,
@@ -453,7 +490,8 @@ impl IsolationForest {
         };
         let (extension_level, default_level, n_hyperplanes) = match cfg.method {
             IsolationMethod::Standard => (None, 0, 0),
-            IsolationMethod::Extended { extension_level } => {
+            IsolationMethod::Extended { extension_level }
+            | IsolationMethod::Generalized { extension_level } => {
                 (extension_level, ds.n_features().saturating_sub(1), 0)
             }
             IsolationMethod::SciForest {
@@ -471,7 +509,8 @@ impl IsolationForest {
                 ds.columns()
                     .iter()
                     .all(|c| c.kind() == FeatureKind::Numerical),
-                "oblique isolation forests (extended, sciforest) need numerical features only"
+                "oblique isolation forests (extended, sciforest, generalized) need numerical \
+                 features only"
             );
             let p = ds.n_features();
             let level = extension_level.unwrap_or(default_level);
@@ -541,7 +580,8 @@ impl IsolationForest {
                         &mut rng,
                     )
                 } else {
-                    HyperplaneTree::grow(ds, rows, limits.max_depth, n_active, &mut rng)
+                    let in_range = matches!(cfg.method, IsolationMethod::Generalized { .. });
+                    HyperplaneTree::grow(ds, rows, limits.max_depth, n_active, in_range, &mut rng)
                 }
             });
             (Vec::new(), trees)
@@ -755,6 +795,57 @@ mod tests {
         assert_eq!(s[500], min);
         let d = f.decision_function(&ds, 1).unwrap();
         assert!(d[500] < 0.0);
+    }
+
+    /// Training rows reaching each node of `tree`.
+    fn node_counts(tree: &HyperplaneTree, ds: &Dataset<'_>) -> Vec<usize> {
+        let mut counts = vec![0; tree.nodes.len()];
+        for row in 0..ds.n_rows() {
+            let mut i = 0;
+            loop {
+                counts[i] += 1;
+                let node = &tree.nodes[i];
+                if node.features.is_empty() {
+                    break;
+                }
+                let dot = hyperplane_dot(node, ds, row);
+                i = if dot <= 0.0 { node.left } else { node.right } as usize;
+            }
+        }
+        counts
+    }
+
+    #[test]
+    fn generalized_trees_have_no_empty_branch() {
+        let mut rng = Rng::new(4);
+        let (n, p) = (256, 10);
+        let x: Vec<f64> = (0..n * p).map(|_| rng.normal()).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        let empty = |method| {
+            let cfg = IsolationConfig {
+                method,
+                n_trees: 50,
+                max_samples: Some(n),
+                ..Default::default()
+            };
+            let f = IsolationForest::fit(&ds, &cfg).unwrap();
+            let (mut empty, mut total) = (0, 0);
+            for t in &f.hyperplane_trees {
+                let c = node_counts(t, &ds);
+                empty += c.iter().filter(|&&v| v == 0).count();
+                total += c.len();
+            }
+            (empty, total)
+        };
+        let (e_ext, t_ext) = empty(IsolationMethod::Extended {
+            extension_level: None,
+        });
+        let (e_gen, _) = empty(IsolationMethod::Generalized {
+            extension_level: None,
+        });
+        assert_eq!(e_gen, 0);
+        // In 10 dimensions about one node in ten of the extended forest is empty.
+        assert!(e_ext * 20 > t_ext, "extended: {e_ext} empty of {t_ext}");
     }
 
     #[test]

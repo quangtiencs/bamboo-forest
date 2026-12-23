@@ -384,18 +384,19 @@ pub fn isolation_config(p: &mut Params) -> Result<IsolationConfig> {
         "standard" => {
             ensure_param!(
                 extension_level.is_none(),
-                "extension_level requires method='extended' or 'sciforest'"
+                "extension_level requires method='extended', 'sciforest' or 'generalized'"
             );
             IsolationMethod::Standard
         }
         "extended" => IsolationMethod::Extended { extension_level },
+        "generalized" => IsolationMethod::Generalized { extension_level },
         "sciforest" => IsolationMethod::SciForest {
             extension_level,
             n_hyperplanes: n_hyperplanes.unwrap_or(10),
         },
         other => {
             return Err(BambooError::InvalidParameter(format!(
-                "method must be 'standard', 'extended' or 'sciforest', got '{other}'"
+                "method must be 'standard', 'extended', 'sciforest' or 'generalized', got '{other}'"
             )));
         }
     };

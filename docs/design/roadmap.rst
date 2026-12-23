@@ -20,8 +20,8 @@ Implemented
   sampling, split-score noise);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
-  (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended and SCiForest, sample
-  weights); random trees
+  (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
+  sample weights); random trees
   embedding; density estimation trees and forests.
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
@@ -62,8 +62,6 @@ Trees / boosting
    (histogram pooling).
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
-Isolation forest
-   Generalized isolation forest.
 Embeddings
    Out-of-bag proximities.
 Density
