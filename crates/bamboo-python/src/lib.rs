@@ -282,14 +282,15 @@ impl CoreModel {
     }
 
     /// Proximities between the rows of `columns` and those of `other` (the same
-    /// rows when `None`).
-    #[pyo3(signature = (columns, other, n_jobs))]
+    /// rows when `None`); `oob` counts only trees where training rows are out of bag.
+    #[pyo3(signature = (columns, other, n_jobs, oob=false))]
     fn proximity<'py>(
         &self,
         py: Python<'py>,
         columns: &Bound<'py, PyList>,
         other: Option<&Bound<'py, PyList>>,
         n_jobs: i32,
+        oob: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         let cols = extract_columns(columns)?;
         let ds = build_dataset(&cols)?;
@@ -297,7 +298,7 @@ impl CoreModel {
         let other_ds = other_cols.as_deref().map(build_dataset).transpose()?;
         let n = ds.n_rows();
         let (values, k) = py
-            .detach(|| api::proximity(&self.inner, &ds, other_ds.as_ref(), n_jobs))
+            .detach(|| api::proximity_with(&self.inner, &ds, other_ds.as_ref(), oob, n_jobs))
             .map_err(to_py_err)?;
         let arr = PyArray1::from_vec(py, values);
         Ok(arr.reshape([n, k])?.into_any())

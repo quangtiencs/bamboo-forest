@@ -264,19 +264,65 @@ pub fn proximity(
     b: Option<&Dataset<'_>>,
     n_jobs: i32,
 ) -> Result<(Vec<f64>, usize)> {
+    proximity_with(model, a, b, false, n_jobs)
+}
+
+/// [`proximity`], optionally out of bag (`oob`, random forests trained on a
+/// subsample of rows): `a` must then be the training rows, in order, and each
+/// pair only counts the trees where the training rows are out of bag (both
+/// rows when `b` is `None`, the row of `a` otherwise). Breiman's in-bag
+/// proximities make training rows look closer than they are, since every tree
+/// grew its leaves around its own rows; out-of-bag ones do not.
+pub fn proximity_with(
+    model: &Model,
+    a: &Dataset<'_>,
+    b: Option<&Dataset<'_>>,
+    oob: bool,
+    n_jobs: i32,
+) -> Result<(Vec<f64>, usize)> {
     if let Model::Pipeline(p) = model {
         return p.with_data(a, n_jobs, |m, a| match b {
-            Some(b) => p.with_data(b, n_jobs, |_, b| proximity(m, a, Some(b), n_jobs)),
-            None => proximity(m, a, None, n_jobs),
+            Some(b) => p.with_data(b, n_jobs, |_, b| proximity_with(m, a, Some(b), oob, n_jobs)),
+            None => proximity_with(m, a, None, oob, n_jobs),
         });
     }
+    let mask = if oob {
+        let bags = match model {
+            Model::Forest(f) => f.bags.as_ref().ok_or_else(|| {
+                BambooError::InvalidParameter(
+                    "out-of-bag proximities need a forest whose trees saw a subsample \
+                     of rows (bootstrap=True or max_samples < 1), saved with format 7+"
+                        .into(),
+                )
+            })?,
+            _ => {
+                return Err(BambooError::InvalidParameter(format!(
+                    "out-of-bag proximities need a random forest, not a '{}' model",
+                    kind(model)
+                )));
+            }
+        };
+        ensure_data!(
+            a.n_rows() == bags.n_rows,
+            "out-of-bag proximities need the {} training rows, got {}",
+            bags.n_rows,
+            a.n_rows()
+        );
+        Some(bags.oob_mask())
+    } else {
+        None
+    };
     let (la, trees) = tree_leaves(model, a, n_jobs)?;
     let t = trees.len();
     let (lb, n_b) = match b {
         Some(b) => (tree_leaves(model, b, n_jobs)?.0, b.n_rows()),
         None => (la.clone(), a.n_rows()),
     };
-    Ok((crate::models::proximity(&la, &lb, t, n_jobs), n_b))
+    let mask_b = if b.is_none() { mask.as_ref() } else { None };
+    Ok((
+        crate::models::proximity_masked(&la, &lb, t, mask.as_ref(), mask_b, n_jobs),
+        n_b,
+    ))
 }
 
 /// Views computed from two datasets with the same columns: `"proximity"`
@@ -296,9 +342,11 @@ pub fn predict_pair(
     }
     match view {
         "proximity" => proximity(model, a, Some(b), n_jobs),
+        "proximity_oob" => proximity_with(model, a, Some(b), true, n_jobs),
         "shap_interventional" => shap_interventional(model, a, b, n_jobs),
         _ => Err(crate::error::BambooError::InvalidParameter(format!(
-            "unknown two-dataset view '{view}' (expected 'proximity' or 'shap_interventional')"
+            "unknown two-dataset view '{view}' (expected 'proximity', 'proximity_oob' or \
+             'shap_interventional')"
         ))),
     }
 }

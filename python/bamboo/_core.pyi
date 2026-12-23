@@ -37,6 +37,7 @@ class CoreModel:
         columns: list[tuple[str, str, Any, int]],
         other: list[tuple[str, str, Any, int]] | None,
         n_jobs: int = -1,
+        oob: bool = False,
     ) -> np.ndarray: ...
     def summary_json(self) -> str: ...
     @property

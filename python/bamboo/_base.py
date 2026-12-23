@@ -835,7 +835,7 @@ class LeavesMixin:
         out[np.arange(n)[:, None], idx] = 1.0
         return out
 
-    def proximity(self, X: Any, Y: Any = None) -> np.ndarray:
+    def proximity(self, X: Any, Y: Any = None, *, oob: bool = False) -> np.ndarray:
         """Proximities: the fraction of trees in which two samples share a leaf.
 
         Breiman's random forest proximities (2001), for any tree ensemble. They
@@ -849,6 +849,14 @@ class LeavesMixin:
             Input samples.
         Y : array-like or DataFrame of shape (n_samples_Y, n_features), optional
             Second set of samples; ``X`` itself when omitted.
+        oob : bool, default=False
+            Random forests with ``bootstrap=True`` (or ``max_samples < 1``) only:
+            ``X`` must be the training data, rows in the training order, and each
+            pair counts only the trees where its training rows were out of bag
+            (both rows for ``proximity(X, oob=True)``, the row of ``X`` when ``Y``
+            is given). In-bag proximities overstate how close training rows are,
+            because every tree grew its leaves around its own rows. A pair never
+            out of bag together gets NaN.
 
         Returns
         -------
@@ -858,7 +866,7 @@ class LeavesMixin:
         est: Any = self
         n_jobs = int(getattr(self, "n_jobs", -1) or -1)
         other = None if Y is None else est._columns(Y)
-        return est._model.proximity(est._columns(X), other, n_jobs)
+        return est._model.proximity(est._columns(X), other, n_jobs, oob)
 
 
 def load(path: str | os.PathLike[str]) -> BambooEstimator:

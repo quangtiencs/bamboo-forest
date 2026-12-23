@@ -25,7 +25,7 @@ Implemented
   embedding; density estimation trees and forests.
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
-  and proximities; monotone and
+  and proximities (in bag, or out of bag for bagged forests); monotone and
   interaction constraints for every growth policy; quantile regression forests;
   right-, left- and interval-censored targets (survival) in probabilistic
   regression; density forests
@@ -62,8 +62,6 @@ Trees / boosting
    (histogram pooling).
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
-Embeddings
-   Out-of-bag proximities.
 Density
    Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.

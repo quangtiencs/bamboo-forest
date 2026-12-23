@@ -293,9 +293,15 @@ export class Model {
    * Compute a view of two matrices with the same columns: `proximity` (the fraction
    * of trees in which a row of `x` and a row of `z` share a leaf; `nCols = z` rows)
    * or `shap_interventional` (SHAP values of `x` with `z` as the background, laid
-   * out like `shap`).
+   * out like `shap`). `proximity_oob` (random forests trained on a subsample of rows)
+   * takes the training rows as `x`, in order, and counts only the trees where the
+   * row of `x` was out of bag.
    */
-  predictPair(xInput: Input, zInput: Input, view: "proximity" | "shap_interventional"): Prediction {
+  predictPair(
+    xInput: Input,
+    zInput: Input,
+    view: "proximity" | "proximity_oob" | "shap_interventional",
+  ): Prediction {
     const [x, xTexts] = unpack(xInput);
     const [z, zTexts] = unpack(zInput);
     const d = toDense(x);

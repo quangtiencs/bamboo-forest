@@ -96,6 +96,8 @@ test("boosting regression and binary round trip", () => {
   assert.equal(cols.nCols, loaded.summary().n_trees);
   assert.ok(Math.max(...cols.values) < Number(loaded.summary().n_leaves));
   assert.throws(() => loaded.predictPair(x, [[1]], "proximity"), BambooError);
+  // Out-of-bag proximities need a bagged random forest.
+  assert.throws(() => loaded.predictPair(x, x.slice(0, 5), "proximity_oob"), BambooError);
   const onnx = loaded.toOnnx();
   assert.ok(onnx.length > 100);
   loaded.free();

@@ -262,9 +262,45 @@ pub(crate) fn n_leaves(trees: &[TreeModel]) -> usize {
 /// `a` and row `j` of `b` share a leaf, row-major `n_a x n_b`. `a` and `b` are
 /// leaf indices `n x t` (from [`leaf_indices`]). Rows of `b` are bucketed by
 /// leaf per tree, so the cost is the number of co-occurring pairs.
+#[cfg(test)]
 pub(crate) fn proximity(a: &[u32], b: &[u32], t: usize, n_jobs: i32) -> Vec<f64> {
+    proximity_masked(a, b, t, None, None, n_jobs)
+}
+
+/// Out-of-bag membership of rows: bit `j` of `bits[row * words + j / 64]` is set
+/// when the row was out of bag in tree `j`.
+pub(crate) struct OobMask {
+    pub bits: Vec<u64>,
+    pub words: usize,
+}
+
+impl OobMask {
+    #[inline]
+    fn get(&self, row: usize, tree: usize) -> bool {
+        self.bits[row * self.words + tree / 64] >> (tree % 64) & 1 == 1
+    }
+
+    fn row(&self, row: usize) -> &[u64] {
+        &self.bits[row * self.words..(row + 1) * self.words]
+    }
+}
+
+/// Proximities restricted to trees where the rows are out of bag: for rows `i`
+/// of `a` and `r` of `b`, shared leaves over the trees where `i` is out of bag
+/// (`oob_a`) and `r` too (`oob_b`, when given), divided by the number of such
+/// trees (NaN when there is none). Without masks: [`proximity`].
+pub(crate) fn proximity_masked(
+    a: &[u32],
+    b: &[u32],
+    t: usize,
+    oob_a: Option<&OobMask>,
+    oob_b: Option<&OobMask>,
+    n_jobs: i32,
+) -> Vec<f64> {
     let (n_a, n_b) = (a.len() / t.max(1), b.len() / t.max(1));
-    // Per tree: rows of `b` sorted by leaf, and each leaf's range.
+    // Per tree: rows of `b` (out of bag in that tree) sorted by leaf, and each
+    // leaf's range.
+    let in_b = |r: usize, j: usize| oob_b.is_none_or(|m| m.get(r, j));
     let buckets: Vec<(Vec<u32>, Vec<usize>)> = (0..t)
         .map(|j| {
             let n_leaf = (0..n_b)
@@ -272,15 +308,15 @@ pub(crate) fn proximity(a: &[u32], b: &[u32], t: usize, n_jobs: i32) -> Vec<f64>
                 .max()
                 .unwrap_or(0);
             let mut start = vec![0usize; n_leaf + 1];
-            for r in 0..n_b {
+            for r in (0..n_b).filter(|&r| in_b(r, j)) {
                 start[b[r * t + j] as usize + 1] += 1;
             }
             for l in 0..n_leaf {
                 start[l + 1] += start[l];
             }
             let mut fill = start.clone();
-            let mut rows = vec![0u32; n_b];
-            for r in 0..n_b {
+            let mut rows = vec![0u32; start[n_leaf]];
+            for r in (0..n_b).filter(|&r| in_b(r, j)) {
                 let l = b[r * t + j] as usize;
                 rows[fill[l]] = r as u32;
                 fill[l] += 1;
@@ -296,6 +332,9 @@ pub(crate) fn proximity(a: &[u32], b: &[u32], t: usize, n_jobs: i32) -> Vec<f64>
         for (k, row_out) in chunk.chunks_mut(n_b.max(1)).enumerate() {
             let i = ci * CHUNK + k;
             for (j, (rows, start)) in buckets.iter().enumerate() {
+                if oob_a.is_some_and(|m| !m.get(i, j)) {
+                    continue;
+                }
                 let l = a[i * t + j] as usize;
                 if l + 1 < start.len() {
                     for &r in &rows[start[l]..start[l + 1]] {
@@ -304,7 +343,24 @@ pub(crate) fn proximity(a: &[u32], b: &[u32], t: usize, n_jobs: i32) -> Vec<f64>
                 }
             }
             // Integer counts, then one division: exact fractions (1 on the diagonal).
-            row_out.iter_mut().for_each(|v| *v /= tf);
+            match (oob_a, oob_b) {
+                (None, _) => row_out.iter_mut().for_each(|v| *v /= tf),
+                (Some(ma), None) => {
+                    let d: u32 = ma.row(i).iter().map(|w| w.count_ones()).sum();
+                    row_out.iter_mut().for_each(|v| *v /= d as f64);
+                }
+                (Some(ma), Some(mb)) => {
+                    let ri = ma.row(i);
+                    for (r, v) in row_out.iter_mut().enumerate() {
+                        let d: u32 = ri
+                            .iter()
+                            .zip(mb.row(r))
+                            .map(|(x, y)| (x & y).count_ones())
+                            .sum();
+                        *v /= d as f64;
+                    }
+                }
+            }
         }
     });
     out
@@ -333,6 +389,54 @@ pub(crate) fn gain_importances(trees: &[TreeModel], n_features: usize) -> Vec<f6
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn masked_proximity_matches_brute_force() {
+        let mut rng = crate::rng::Rng::new(8);
+        let (n, m, t): (usize, usize, usize) = (70, 40, 130);
+        let a: Vec<u32> = (0..n * t).map(|_| rng.below(4) as u32).collect();
+        let b: Vec<u32> = (0..m * t).map(|_| rng.below(4) as u32).collect();
+        let words = t.div_ceil(64);
+        let mut bits = vec![0u64; n * words];
+        let mut oob = vec![false; n * t];
+        for i in 0..n {
+            for j in 0..t {
+                if rng.next_f64() < 0.37 {
+                    bits[i * words + j / 64] |= 1 << (j % 64);
+                    oob[i * t + j] = true;
+                }
+            }
+        }
+        let mask = super::OobMask { bits, words };
+        // Rows of `a` against themselves: both out of bag.
+        let p = super::proximity_masked(&a, &a, t, Some(&mask), Some(&mask), 3);
+        for i in 0..n {
+            for r in 0..n {
+                let both: Vec<usize> = (0..t)
+                    .filter(|&j| oob[i * t + j] && oob[r * t + j])
+                    .collect();
+                let same = both
+                    .iter()
+                    .filter(|&&j| a[i * t + j] == a[r * t + j])
+                    .count();
+                let want = same as f64 / both.len() as f64;
+                assert!((p[i * n + r] - want).abs() < 1e-12, "{i} {r}");
+            }
+            assert_eq!(p[i * n + i], 1.0);
+        }
+        // Against other rows: only the row of `a` must be out of bag.
+        let p = super::proximity_masked(&a, &b, t, Some(&mask), None, 2);
+        for i in 0..n {
+            let trees: Vec<usize> = (0..t).filter(|&j| oob[i * t + j]).collect();
+            for r in 0..m {
+                let same = trees
+                    .iter()
+                    .filter(|&&j| a[i * t + j] == b[r * t + j])
+                    .count();
+                assert!((p[i * m + r] - same as f64 / trees.len() as f64).abs() < 1e-12);
+            }
+        }
+    }
+
     #[test]
     fn proximity_counts_shared_leaves() {
         // 3 rows x 2 trees against 2 rows x 2 trees.

@@ -13,7 +13,7 @@ use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
-use crate::models::forest::{ForestTask, LeafTargets, RandomForest};
+use crate::models::forest::{Bags, ForestTask, LeafTargets, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::objective::Loss;
@@ -530,6 +530,20 @@ pub(super) fn encode_forest(w: &mut Writer, m: &RandomForest) {
         w.f64s(&lt.values);
         w.f64s(&lt.weights);
     }
+    // Since format version 7: row sampling (flag, rows, bootstrap, fraction, seeds).
+    match &m.bags {
+        None => w.u8(0),
+        Some(b) => {
+            w.u8(1);
+            w.u64(b.n_rows as u64);
+            w.u8(b.bootstrap as u8);
+            w.f64(b.max_samples);
+            w.len(b.seeds.len());
+            for &s in &b.seeds {
+                w.u64(s);
+            }
+        }
+    }
 }
 
 pub(super) fn decode_forest(r: &mut Reader<'_>, version: u32) -> Result<RandomForest> {
@@ -571,6 +585,24 @@ pub(super) fn decode_forest(r: &mut Reader<'_>, version: u32) -> Result<RandomFo
             leaf_targets.push(lt);
         }
     }
+    let bags = if version >= 7 && r.u8()? == 1 {
+        let n_rows = r.u64()? as usize;
+        let bootstrap = r.u8()? == 1;
+        let max_samples = r.f64()?;
+        let n = r.len(8)?;
+        if n != trees.len() || !(max_samples > 0.0 && max_samples <= 1.0) {
+            return Err(bad("forest bags"));
+        }
+        let seeds = (0..n).map(|_| r.u64()).collect::<Result<Vec<u64>>>()?;
+        Some(Bags {
+            n_rows,
+            bootstrap,
+            max_samples,
+            seeds,
+        })
+    } else {
+        None
+    };
     Ok(RandomForest {
         task,
         specs,
@@ -578,6 +610,7 @@ pub(super) fn decode_forest(r: &mut Reader<'_>, version: u32) -> Result<RandomFo
         feature_importances,
         oob_score,
         leaf_targets,
+        bags,
     })
 }
 

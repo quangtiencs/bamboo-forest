@@ -87,6 +87,9 @@ pub struct RandomForest {
     pub oob_score: Option<f64>,
     /// Training targets per leaf, one entry per tree (when stored).
     pub leaf_targets: Vec<LeafTargets>,
+    /// Row sampling of the trees, for out-of-bag proximities (`None` when every
+    /// tree saw every row, or for models saved before format version 7).
+    pub bags: Option<Bags>,
 }
 
 /// Training targets of each leaf of one tree (CSR layout): leaf `l` holds
@@ -142,8 +145,16 @@ fn weighted_quantile(pool: &mut [(f64, f64)], q: f64) -> f64 {
 }
 
 fn tree_rows(n: usize, cfg: &ForestConfig, rng: &mut Rng) -> Vec<u32> {
-    let m = ((n as f64) * cfg.max_samples).round().max(1.0) as usize;
-    if cfg.bootstrap {
+    sample_rows(n, cfg.bootstrap, cfg.max_samples, rng)
+}
+
+fn tree_rows_count(n: usize, cfg: &ForestConfig) -> usize {
+    ((n as f64) * cfg.max_samples).round().max(1.0) as usize
+}
+
+fn sample_rows(n: usize, bootstrap: bool, max_samples: f64, rng: &mut Rng) -> Vec<u32> {
+    let m = ((n as f64) * max_samples).round().max(1.0) as usize;
+    if bootstrap {
         (0..m).map(|_| rng.below(n) as u32).collect()
     } else if m >= n {
         (0..n as u32).collect()
@@ -155,6 +166,37 @@ fn tree_rows(n: usize, cfg: &ForestConfig, rng: &mut Rng) -> Vec<u32> {
             .collect();
         r.sort_unstable();
         r
+    }
+}
+
+/// How each tree drew its training rows, to recover out-of-bag rows after
+/// fitting (stored when trees do not see every row).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bags {
+    pub n_rows: usize,
+    pub bootstrap: bool,
+    pub max_samples: f64,
+    /// Seed of each tree's generator (its first draws are the rows).
+    pub seeds: Vec<u64>,
+}
+
+impl Bags {
+    /// Out-of-bag mask of the training rows over the trees.
+    pub(crate) fn oob_mask(&self) -> super::OobMask {
+        let (n, t) = (self.n_rows, self.seeds.len());
+        let words = t.div_ceil(64).max(1);
+        let mut bits = vec![0u64; n * words];
+        for (j, &seed) in self.seeds.iter().enumerate() {
+            let mut in_bag = vec![false; n];
+            let mut rng = Rng::new(seed);
+            for r in sample_rows(n, self.bootstrap, self.max_samples, &mut rng) {
+                in_bag[r as usize] = true;
+            }
+            for i in (0..n).filter(|&i| !in_bag[i]) {
+                bits[i * words + j / 64] |= 1 << (j % 64);
+            }
+        }
+        super::OobMask { bits, words }
     }
 }
 
@@ -348,6 +390,12 @@ impl RandomForest {
             feature_importances,
             oob_score,
             leaf_targets,
+            bags: (cfg.bootstrap || tree_rows_count(n, cfg) < n).then_some(Bags {
+                n_rows: n,
+                bootstrap: cfg.bootstrap,
+                max_samples: cfg.max_samples,
+                seeds,
+            }),
         })
     }
 

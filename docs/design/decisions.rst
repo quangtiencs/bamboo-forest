@@ -175,3 +175,12 @@ ADR-21 — Arrow input through the C data interface, read by the extension
    Arrow input stays a binding concern: the core keeps reading borrowed column
    views (AGENTS.md, "zero copy in"), and its text view already uses the Arrow
    ``utf8`` layout.
+
+ADR-22 — Forests store one seed per tree to recover their bags
+   Out-of-bag proximities need, after fitting, which training rows each tree
+   left out. Storing the bags themselves costs ``n_rows`` bits per tree; storing
+   each tree's generator seed (whose first draws are its rows) costs 8 bytes and
+   recomputes the same bags, since the sampler is part of the core and
+   deterministic (ADR-6). Forests whose trees see every row store nothing. This
+   is format version 7; older files load without bags, and asking them for
+   out-of-bag proximities is an error rather than a silent in-bag answer.

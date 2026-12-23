@@ -255,16 +255,38 @@ fn quantile_forest_roundtrips_and_version_4_forests_load() {
 
     // A version-4 file (no leaf-target section) still loads.
     cfg.store_leaf_targets = false;
-    let plain =
+    let mut plain =
         RandomForest::fit(&ds, &y, None, ForestTask::Regression { n_targets: 1 }, &cfg).unwrap();
-    let v5 = Model::Forest(plain.clone()).to_bytes();
-    let n = v5.len();
-    // ... | leaf-target count u64 (0) | metadata length u64 (empty) | checksum u64
-    let mut v4 = [&v5[..n - 24], &v5[n - 16..n - 8]].concat();
+    let with_bags = plain.clone();
+    plain.bags = None;
+    let v7 = Model::Forest(plain.clone()).to_bytes();
+    let n = v7.len();
+    // ... | leaf-target count u64 (0) | bags flag u8 (0) | metadata length u64 | checksum u64
+    let mut v4 = [&v7[..n - 25], &v7[n - 16..n - 8]].concat();
     v4[8..12].copy_from_slice(&4u32.to_le_bytes());
     let sum = fnv1a(&v4);
     v4.extend_from_slice(&sum.to_le_bytes());
-    assert_eq!(Model::from_bytes(&v4).unwrap(), Model::Forest(plain));
+    assert_eq!(
+        Model::from_bytes(&v4).unwrap(),
+        Model::Forest(plain.clone())
+    );
+
+    // A version-6 file (no bags section) loads without bags.
+    let bags = with_bags
+        .bags
+        .as_ref()
+        .expect("bootstrap forests store their bags");
+    assert_eq!(bags.seeds.len(), 5);
+    roundtrip(Model::Forest(with_bags.clone()));
+    let v7 = Model::Forest(with_bags).to_bytes();
+    let n = v7.len();
+    // bags: flag u8 | rows u64 | bootstrap u8 | fraction f64 | count u64 | seeds
+    let section = 1 + 8 + 1 + 8 + 8 + 8 * 5;
+    let mut v6 = [&v7[..n - 16 - section], &v7[n - 16..n - 8]].concat();
+    v6[8..12].copy_from_slice(&6u32.to_le_bytes());
+    let sum = fnv1a(&v6);
+    v6.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v6).unwrap(), Model::Forest(plain));
 }
 
 #[test]
