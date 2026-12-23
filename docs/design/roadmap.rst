@@ -39,14 +39,13 @@ Planned
 
 Data
    Text: multi-token categorical-set splits in the core, n-grams, text input in
-   JavaScript; Arrow C data interface input;
-   one-hot encoder as a transformer.
+   JavaScript; Arrow C data interface input.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.
 Trees / boosting
    CatBoost ordered boosting, several
-   permutations / priors and categorical feature combinations; GOSS sampling;
+   permutations / priors and categorical feature combinations;
    leaf refitting for L1 / quantile losses (Newton leaves already beat
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
    default learning rate
@@ -68,3 +67,16 @@ Distribution
    manylinux x86_64 / aarch64, macOS x86_64 / arm64 and Windows x64, the sdist and
    the npm tarball, and publishes them from a ``v*`` tag once the ``pypi`` trusted
    publisher and the ``NPM_TOKEN`` secret are configured).
+
+Not planned
+-----------
+
+GOSS sampling
+   LightGBM's gradient-based one-side sampling is unstable in practice (its
+   estimate of the split gain has a high variance at small sampling rates).
+   Minimal variance sampling (``sampling="mvs"``) already covers gradient-based
+   subsampling with a lower variance.
+One-hot encoder as a transformer
+   Bamboo's models split on categorical features natively (one-vs-rest splits up
+   to ``max_cat_onehot`` categories), so they never need one-hot inputs. Encoding
+   features for other models is left to ``sklearn.preprocessing.OneHotEncoder``.
