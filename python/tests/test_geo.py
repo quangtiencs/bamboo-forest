@@ -79,15 +79,17 @@ def test_nearest_line_names_its_id_within_max_distance(rng):
         "geometries": list(roads["geometry"]),
         "ids": list(roads["name"]),
     }
-    clf = RandomForestClassifier(
-        n_estimators=5,
-        geo_features=[("lat", "lng")],
-        geo_processing={
-            "layers": [layer, {**layer, "name": "dist", "calcer": "distance", "max_distance": None}]
-        },
-    ).fit({"lat": lat, "lng": lng}, y)
+    distance = {**layer, "name": "dist", "calcer": "distance", "max_distance": None}
+
+    def fit(layers: list[dict]) -> RandomForestClassifier:
+        return RandomForestClassifier(
+            n_estimators=5, geo_features=[("lat", "lng")], geo_processing={"layers": layers}
+        ).fit({"lat": lat, "lng": lng}, y)
+
+    two_layers = fit([layer, distance])
+    clf = fit([{**layer, "calcer": ["nearest", "distance"]}])
     names = clf._schema.feature_names
-    assert names == ["lat", "lng", "lat_lng:road", "lat_lng:dist"]
+    assert names == ["lat", "lng", "lat_lng:road", "lat_lng:road:distance"]
     road = next(f for f in clf._schema.features if f.name == "lat_lng:road")
     assert road.kind == "categorical"
     assert road.cardinality == 2
@@ -96,6 +98,9 @@ def test_nearest_line_names_its_id_within_max_distance(rng):
     assert clf.predict(new)[:2].tolist() == [1, 0]
     shap = clf.shap_values(new)
     assert shap.shape == (3, 5, 2)
+    # One layer with both calcers: the same features, the geometries stored once.
+    np.testing.assert_array_equal(clf.predict_proba(new), two_layers.predict_proba(new))
+    assert len(clf.to_bytes()) < len(two_layers.to_bytes())
 
 
 def test_all_mode_gives_one_indicator_per_region(rng):
@@ -313,6 +318,24 @@ def test_invalid_specifications(rng):
                 },
             },
             "must be >= 0",
+        ),
+        (
+            {
+                "geo_features": [("lat", "lng")],
+                "geo_processing": {
+                    "layers": [{"calcer": ["distance", "distance"], "geometries": [RIVER]}]
+                },
+            },
+            "repeats a calcer",
+        ),
+        (
+            {
+                "geo_features": [("lat", "lng")],
+                "geo_processing": {
+                    "layers": [{"calcer": ["distance", "region"], "geometries": [RIVER]}]
+                },
+            },
+            "need polygons",
         ),
     ]
     for params, match in cases:

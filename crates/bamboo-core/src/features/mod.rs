@@ -120,9 +120,12 @@ impl FeaturePipeline {
     ///          "layers": [{"name": "district", "calcer": "region", "mode": "first" | "all",
     ///                      "geometries": [<geometry>, ...] | <FeatureCollection>,
     ///                      "ids": [<id>, ...] | {"property": <name>} | null},
-    ///                     {"name": "road", "calcer": "distance", "geometries": [...]}]}}
+    ///                     {"name": "road", "calcer": ["nearest", "distance"],
+    ///                      "max_distance": 15000, "geometries": [...]}]}}
     /// ```
     ///
+    /// `calcer` is one of `region`, `nearest`, `distance`, or an array of distinct
+    /// ones sharing the layer's geometries.
     /// A geometry is a GeoJSON object, or a WKT / EWKT / hex WKB / GeoJSON string.
     /// Point columns are positions among the dataset's feature columns, text
     /// columns positions among its text columns.

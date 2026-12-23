@@ -40,7 +40,7 @@ class Layer:
     """A normalised layer: JSON-ready geometries and the region labels."""
 
     name: str
-    calcer: str
+    calcers: list[str]
     mode: str | None
     geometries: list[Any]
     ids: list[str] | None
@@ -139,18 +139,22 @@ def _layer(spec: Any, position: int) -> Layer:
         raise ValueError(f"geo_processing: unknown layer keys {sorted(unknown)}")
     name = str(spec.get("name", f"layer{position}"))
     calcer = spec.get("calcer")
-    if calcer not in ("region", "nearest", "distance"):
+    calcers = [calcer] if isinstance(calcer, str) else list(calcer or [])
+    if not calcers or any(c not in ("region", "nearest", "distance") for c in calcers):
         raise ValueError(
-            f"geo_processing: layer {name!r} needs calcer 'region', 'nearest' or 'distance'"
+            f"geo_processing: layer {name!r} needs calcer 'region', 'nearest' or 'distance', "
+            "or a list of them"
         )
+    if len(set(calcers)) != len(calcers):
+        raise ValueError(f"geo_processing: layer {name!r} repeats a calcer")
     mode = spec.get("mode")
-    if calcer == "region" and mode not in (None, "first", "all"):
+    if "region" in calcers and mode not in (None, "first", "all"):
         raise ValueError(f"geo_processing: layer {name!r}: mode must be 'first' or 'all'")
-    if calcer != "region" and mode is not None:
+    if "region" not in calcers and mode is not None:
         raise ValueError(f"geo_processing: layer {name!r}: 'mode' only applies to regions")
     max_distance = spec.get("max_distance")
     if max_distance is not None:
-        if calcer != "nearest":
+        if "nearest" not in calcers:
             raise ValueError(
                 f"geo_processing: layer {name!r}: 'max_distance' only applies to 'nearest'"
             )
@@ -191,9 +195,9 @@ def _layer(spec: Any, position: int) -> Layer:
                 f"geo_processing: layer {name!r} has {len(labels)} ids for "
                 f"{len(geometries)} geometries"
             )
-        if calcer == "distance":
+        if calcers == ["distance"]:
             labels = None  # distances ignore region labels
-    return Layer(name, calcer, mode, [_geometry(g) for g in geometries], labels, max_distance)
+    return Layer(name, calcers, mode, [_geometry(g) for g in geometries], labels, max_distance)
 
 
 def parse_layers(geo_processing: Any) -> tuple[str, list[Layer]]:
@@ -224,7 +228,7 @@ def geo_section(
         "layers": [
             {
                 "name": layer.name,
-                "calcer": layer.calcer,
+                "calcer": layer.calcers,
                 "mode": layer.mode,
                 "geometries": layer.geometries,
                 "ids": layer.ids,

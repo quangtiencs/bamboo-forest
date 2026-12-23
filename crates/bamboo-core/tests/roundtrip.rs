@@ -289,7 +289,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
             "POLYGON ((106 10, 107 11, 106 11, 106 10))",
             "POLYGON ((106 10, 107 10, 107 11, 106 10))"]},
         {"name": "river", "calcer": "distance", "geometries": ["LINESTRING (106 10, 107 11)"]},
-        {"name": "bank", "calcer": "nearest", "max_distance": 30000, "ids": ["west", "east"],
+        {"name": "bank", "calcer": ["nearest", "distance"], "max_distance": 30000, "ids": ["west", "east"],
          "geometries": ["LINESTRING (106 10, 106 11)", "LINESTRING (107 10, 107 11)"]}]}}"#;
     let params = r#"{"loss": "log_loss", "n_classes": 2, "n_iter": 20, "seed": 1}"#;
     let pipeline = api::fit_pipeline(pipeline, &ds).unwrap();
@@ -308,7 +308,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
     let summary = api::summary_json(&model);
     assert!(
         summary
-            .contains(r#""feature_names":["lat","lng","home:district","home:river","home:bank"]"#)
+            .contains(r#""feature_names":["lat","lng","home:district","home:river","home:bank","home:bank:distance"]"#)
     );
     assert!(summary.ends_with(r#","n_input_features":2}"#), "{summary}");
 
@@ -325,7 +325,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
     let back = Model::from_bytes(&model.to_bytes()).unwrap();
     assert_eq!(api::predict(&back, &ds, "predict", None, 1).unwrap().0, p);
     // SHAP has one column per raw and derived feature (+ expected value).
-    assert_eq!(api::predict(&model, &ds, "shap", None, 1).unwrap().1, 6);
+    assert_eq!(api::predict(&model, &ds, "shap", None, 1).unwrap().1, 7);
     assert!(bamboo_core::io::onnx::to_onnx(&model).is_err());
 
     // The derived columns are not passed by the caller.

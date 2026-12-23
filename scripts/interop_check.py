@@ -53,7 +53,7 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
                 {"name": "river", "calcer": "distance", "geometries": ["LINESTRING (106 10, 107 11)"]},
                 {
                     "name": "bank",
-                    "calcer": "nearest",
+                    "calcer": ["nearest", "distance"],
                     "max_distance": 30_000,
                     "ids": ["west", "east"],
                     "geometries": ["LINESTRING (106 10, 106 11)", "LINESTRING (107 10, 107 11)"],

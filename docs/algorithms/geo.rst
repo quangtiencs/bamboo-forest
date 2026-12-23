@@ -57,7 +57,10 @@ exceeds the best exact distance found. Nodes whose bound *equals* the best
 distance are still expanded, so that among segments at the same distance the
 first one (segments are stored in geometry order) wins whatever the traversal
 order: ``nearest`` then reports the first nearest geometry, deterministically.
-Inside a polygon it reports the first containing polygon.
+Inside a polygon it reports the first containing polygon. A layer listing both
+``nearest`` and ``distance`` runs this search once per point and reads both
+results from it; a layer with ``region`` and a nearest-geometry calcer builds both
+indexes over the same stored geometries.
 
 ``crs="planar"``
    Boxes are 2-D; the bound is the Euclidean distance to the box and the exact

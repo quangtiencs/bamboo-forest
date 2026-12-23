@@ -88,9 +88,11 @@ export interface GeoLayer {
    * 0/1 feature per region). `nearest`: the region of the nearest geometry (a
    * categorical feature; the first geometry on ties), missing beyond `max_distance`.
    * `distance`: distance to the nearest geometry (metres on the sphere for `wgs84`,
-   * zero inside polygons).
+   * zero inside polygons). An array of distinct calcers shares the layer's
+   * geometries (stored once): the first names its feature `point:layer`, the others
+   * `point:layer:calcer`.
    */
-  calcer: "region" | "nearest" | "distance";
+  calcer: GeoCalcer | ReadonlyArray<GeoCalcer>;
   mode?: "first" | "all";
   /** `nearest` only: farthest distance that still names a region (default: none). */
   max_distance?: number | null;
@@ -99,6 +101,9 @@ export interface GeoLayer {
   /** Region labels (one per geometry), or the feature property holding them. */
   ids?: ReadonlyArray<string | number> | { property: string } | null;
 }
+
+/** How a point is matched against a layer. */
+export type GeoCalcer = "region" | "nearest" | "distance";
 
 /** A point: the columns holding its latitude and longitude. */
 export interface GeoPoint {

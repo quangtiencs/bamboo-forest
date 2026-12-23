@@ -150,8 +150,9 @@ PARAMS: dict[str, tuple[str, str]] = {
         "columns (shapely points, WKB, WKT or GeoJSON; they become the features "
         "``column:lat`` and ``column:lng``) or ``(lat, lng)`` pairs of numerical "
         "columns, given by name or index; a dict names the points. Each point gets one "
-        "derived feature per layer, ``point:layer`` (``point:layer=region`` for "
-        "``mode='all'``); a pair is named ``lat_lng``. See :ref:`geographic-features`.",
+        "derived feature per layer and calcer, ``point:layer`` (``point:layer=region`` for "
+        "``mode='all'``; ``point:layer:calcer`` for the calcers after the first); a "
+        "pair is named ``lat_lng``. See :ref:`geographic-features`.",
     ),
     "geo_processing": (
         "dict",
@@ -163,7 +164,9 @@ PARAMS: dict[str, tuple[str, str]] = {
         "0/1 feature per region); ``calcer='nearest'`` gives, as a categorical feature, "
         "the region of the nearest geometry of any type (the first one on ties), "
         "missing beyond ``max_distance`` (default: no limit); ``calcer='distance'`` "
-        "gives the distance to the nearest geometry. Distances are metres on the "
+        "gives the distance to the nearest geometry. ``calcer`` may be a list of "
+        "distinct calcers sharing the layer's geometries (stored once), e.g. "
+        "``['nearest', 'distance']``. Distances are metres on the "
         "sphere for ``'wgs84'`` (coordinate units for ``'planar'``), zero inside "
         "polygons. Geometries may "
         "be shapely objects, WKB, WKT / GeoJSON strings, GeoJSON mappings, a "

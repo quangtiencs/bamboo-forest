@@ -945,8 +945,9 @@ fn decode_geometry(r: &mut Reader<'_>) -> Result<Geometry> {
 /// * tag 1, text: `max_tokens`, `min_count`, `ngrams`, columns (`name`, `column`,
 ///   vocabulary);
 /// * tag 2, geo: `crs` (0 wgs84, 1 planar), points (`name`, `lat`, `lng`), layers
-///   (`name`, `calcer` (0 region-first, 1 region-all, 2 distance), `categories`,
-///   geometries (`category`, parts)).
+///   (`name`, calcers (0 region-first, 1 region-all, 2 distance, 3 nearest),
+///   `max_distance`, `categories`, geometries (`category`, parts)); a layer's
+///   geometries are stored once whatever its number of calcers.
 pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
     w.len(usize::from(p.text.is_some()) + usize::from(p.geo.is_some()));
     if let Some(t) = &p.text {
@@ -978,12 +979,15 @@ pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
         w.len(g.layers.len());
         for l in &g.layers {
             w.str(&l.name);
-            w.u8(match l.calcer {
-                Calcer::RegionFirst => 0,
-                Calcer::RegionAll => 1,
-                Calcer::Distance => 2,
-                Calcer::Nearest => 3,
-            });
+            w.len(l.calcers.len());
+            for c in &l.calcers {
+                w.u8(match c {
+                    Calcer::RegionFirst => 0,
+                    Calcer::RegionAll => 1,
+                    Calcer::Distance => 2,
+                    Calcer::Nearest => 3,
+                });
+            }
             w.f64(l.max_distance);
             w.len(l.categories.len());
             l.categories.iter().for_each(|c| w.str(c));
@@ -1039,13 +1043,16 @@ fn decode_geo(r: &mut Reader<'_>) -> Result<GeoFeatures> {
     let layers = (0..n)
         .map(|_| {
             let name = r.str()?;
-            let calcer = match r.u8()? {
-                0 => Calcer::RegionFirst,
-                1 => Calcer::RegionAll,
-                2 => Calcer::Distance,
-                3 => Calcer::Nearest,
-                v => return Err(bad(&format!("calcer {v}"))),
-            };
+            let k = r.len(1)?;
+            let calcers = (0..k)
+                .map(|_| match r.u8()? {
+                    0 => Ok(Calcer::RegionFirst),
+                    1 => Ok(Calcer::RegionAll),
+                    2 => Ok(Calcer::Distance),
+                    3 => Ok(Calcer::Nearest),
+                    v => Err(bad(&format!("calcer {v}"))),
+                })
+                .collect::<Result<Vec<_>>>()?;
             let max_distance = r.f64()?;
             let k = r.len(8)?;
             let categories = (0..k).map(|_| r.str()).collect::<Result<Vec<_>>>()?;
@@ -1058,7 +1065,7 @@ fn decode_geo(r: &mut Reader<'_>) -> Result<GeoFeatures> {
             }
             GeoLayer::new(
                 name,
-                calcer,
+                calcers,
                 crs,
                 geometries,
                 categories,

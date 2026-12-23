@@ -29,6 +29,15 @@ impl Calcer {
     fn uses_distance(self) -> bool {
         matches!(self, Self::Distance | Self::Nearest)
     }
+
+    /// The spec name (`region` for both modes).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::RegionFirst | Self::RegionAll => "region",
+            Self::Distance => "distance",
+            Self::Nearest => "nearest",
+        }
+    }
 }
 
 /// A point feature: a latitude and a longitude raw column.
@@ -42,10 +51,15 @@ pub struct GeoPoint {
 }
 
 /// Reference geometries and how points are matched against them.
+///
+/// A layer stores its geometries once whatever the number of calcers: every
+/// calcer reads the same indexes, and `nearest` and `distance` share one query.
 #[derive(Debug, Clone)]
 pub struct GeoLayer {
     pub name: String,
-    pub calcer: Calcer,
+    /// Distinct calcers, at most one region calcer; each gives its own
+    /// feature(s), in this order.
+    pub calcers: Vec<Calcer>,
     pub geometries: Vec<Geometry>,
     /// Region labels (the `ids`, or the geometry positions without ids).
     pub categories: Vec<String>,
@@ -54,20 +68,17 @@ pub struct GeoLayer {
     /// [`Calcer::Nearest`]: farthest distance that still names a region (metres,
     /// or coordinate units for planar coordinates); infinity otherwise.
     pub max_distance: f64,
-    index: LayerIndex,
-}
-
-#[derive(Debug, Clone)]
-enum LayerIndex {
-    Region(RegionIndex),
-    Distance(DistanceIndex),
+    /// Built when a region calcer is present.
+    region: Option<RegionIndex>,
+    /// Built when `nearest` or `distance` is present.
+    distance: Option<DistanceIndex>,
 }
 
 impl PartialEq for GeoLayer {
     fn eq(&self, o: &Self) -> bool {
-        // The index is derived from the other fields.
+        // The indexes are derived from the other fields.
         self.name == o.name
-            && self.calcer == o.calcer
+            && self.calcers == o.calcers
             && self.geometries == o.geometries
             && self.categories == o.categories
             && self.category_of == o.category_of
@@ -79,15 +90,26 @@ impl GeoLayer {
     /// Build a layer and its index; checks the geometries.
     pub fn new(
         name: String,
-        calcer: Calcer,
+        calcers: Vec<Calcer>,
         crs: Crs,
         geometries: Vec<Geometry>,
         categories: Vec<String>,
         category_of: Vec<u32>,
         max_distance: f64,
     ) -> Result<Self> {
+        let has = |c: Calcer| calcers.contains(&c);
+        let regions = calcers.iter().filter(|c| !c.uses_distance()).count();
         ensure_data!(
-            max_distance >= 0.0 && (calcer == Calcer::Nearest || max_distance.is_infinite()),
+            !calcers.is_empty()
+                && regions <= 1
+                && calcers
+                    .iter()
+                    .enumerate()
+                    .all(|(i, c)| !calcers[..i].contains(c)),
+            "layer '{name}': the calcers must be distinct (one 'region' at most)"
+        );
+        ensure_data!(
+            max_distance >= 0.0 && (has(Calcer::Nearest) || max_distance.is_infinite()),
             "layer '{name}': 'max_distance' must be non-negative, and only applies to \
              the 'nearest' calcer"
         );
@@ -100,7 +122,7 @@ impl GeoLayer {
             for &c in g.coords() {
                 crs.check(c, &format!("layer '{name}', geometry {i}"))?;
             }
-            if !calcer.uses_distance() {
+            if regions > 0 {
                 ensure_data!(
                     g.points.is_empty() && g.lines.is_empty(),
                     "layer '{name}', geometry {i}: region layers need polygons \
@@ -108,58 +130,78 @@ impl GeoLayer {
                 );
             }
         }
-        let index = match calcer {
-            Calcer::Distance | Calcer::Nearest => {
-                LayerIndex::Distance(DistanceIndex::new(crs, &geometries))
-            }
-            Calcer::RegionFirst | Calcer::RegionAll => {
-                LayerIndex::Region(RegionIndex::new(geometries.iter().enumerate().flat_map(
-                    |(i, g)| g.polygons.iter().map(move |p| (i as u32, p.as_slice())),
-                )))
-            }
-        };
+        let distance = calcers
+            .iter()
+            .any(|c| c.uses_distance())
+            .then(|| DistanceIndex::new(crs, &geometries));
+        let region = (regions > 0).then(|| {
+            RegionIndex::new(
+                geometries
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, g)| g.polygons.iter().map(move |p| (i as u32, p.as_slice()))),
+            )
+        });
         Ok(Self {
             name,
-            calcer,
+            calcers,
             geometries,
             categories,
             category_of,
             max_distance,
-            index,
+            region,
+            distance,
         })
     }
 
-    /// Number of derived columns per point.
-    fn width(&self) -> usize {
-        match self.calcer {
+    /// Number of derived columns of a calcer.
+    fn calcer_width(&self, c: Calcer) -> usize {
+        match c {
             Calcer::RegionAll => self.categories.len(),
             _ => 1,
         }
     }
 
-    /// Write the derived values of point `p` (`width()` slots).
+    /// Number of derived columns per point.
+    fn width(&self) -> usize {
+        self.calcers.iter().map(|&c| self.calcer_width(c)).sum()
+    }
+
+    /// Write the derived values of point `p` (`width()` slots, calcers in order).
     fn compute(&self, p: [f64; 2], out: &mut [f64]) {
-        match &self.index {
-            LayerIndex::Distance(idx) if self.calcer == Calcer::Nearest => {
-                out[0] = match idx.nearest(p) {
-                    Some((g, d)) if d <= self.max_distance => self.category_of[g as usize] as f64,
-                    _ => f64::NAN,
+        // One nearest-geometry query serves both `nearest` and `distance`.
+        let nearest = self.distance.as_ref().map(|idx| idx.nearest(p));
+        let mut off = 0;
+        for &c in &self.calcers {
+            let w = self.calcer_width(c);
+            let slot = &mut out[off..off + w];
+            off += w;
+            match c {
+                Calcer::Nearest => {
+                    slot[0] = match nearest.flatten() {
+                        Some((g, d)) if d <= self.max_distance => {
+                            self.category_of[g as usize] as f64
+                        }
+                        _ => f64::NAN,
+                    }
+                }
+                Calcer::Distance => slot[0] = nearest.flatten().map_or(f64::NAN, |(_, d)| d),
+                Calcer::RegionAll => {
+                    slot.fill(0.0);
+                    if let Some(idx) = &self.region {
+                        idx.for_each_containing(p, |g| {
+                            slot[self.category_of[g as usize] as usize] = 1.0
+                        });
+                    }
+                }
+                Calcer::RegionFirst => {
+                    let mut first: Option<u32> = None;
+                    if let Some(idx) = &self.region {
+                        idx.for_each_containing(p, |g| first = Some(first.map_or(g, |f| f.min(g))));
+                    }
+                    slot[0] = first.map_or(f64::NAN, |g| self.category_of[g as usize] as f64);
                 }
             }
-            LayerIndex::Distance(idx) => out[0] = idx.distance(p),
-            LayerIndex::Region(idx) => match self.calcer {
-                Calcer::RegionAll => {
-                    out.fill(0.0);
-                    idx.for_each_containing(p, |g| {
-                        out[self.category_of[g as usize] as usize] = 1.0
-                    });
-                }
-                _ => {
-                    let mut first: Option<u32> = None;
-                    idx.for_each_containing(p, |g| first = Some(first.map_or(g, |f| f.min(g))));
-                    out[0] = first.map_or(f64::NAN, |g| self.category_of[g as usize] as f64);
-                }
-            },
         }
     }
 }
@@ -198,34 +240,52 @@ fn parse_layer(v: &Json, crs: Crs) -> Result<GeoLayer> {
     let name = str_field(v, "name", "a layer")?.to_string();
     let what = format!("layer '{name}'");
     let mode = v.get("mode").filter(|m| !m.is_null());
-    let calcer = match str_field(v, "calcer", &what)? {
-        "region" => match mode.map(|m| m.as_str()) {
-            None | Some(Some("first")) => Calcer::RegionFirst,
-            Some(Some("all")) => Calcer::RegionAll,
-            _ => return Err(spec_err(format!("{what}: mode must be 'first' or 'all'"))),
-        },
-        c @ ("distance" | "nearest") => {
-            ensure_param!(
-                mode.is_none(),
-                "{what}: 'mode' only applies to region layers"
-            );
-            if c == "distance" {
-                Calcer::Distance
-            } else {
-                Calcer::Nearest
-            }
-        }
-        c => {
+    // A calcer name, or an array of distinct ones.
+    let names: Vec<&str> = match v.get("calcer") {
+        Some(Json::Str(s)) => vec![s.as_str()],
+        Some(Json::Array(a)) if !a.is_empty() => a
+            .iter()
+            .map(|c| {
+                c.as_str()
+                    .ok_or_else(|| spec_err(format!("{what}: calcers must be strings")))
+            })
+            .collect::<Result<_>>()?,
+        _ => {
             return Err(spec_err(format!(
-                "{what}: unknown calcer '{c}' (expected 'region', 'nearest' or 'distance')"
+                "{what} needs 'calcer': a name or a non-empty array of names"
             )));
         }
     };
+    let mut calcers = Vec::with_capacity(names.len());
+    for (i, &c) in names.iter().enumerate() {
+        ensure_param!(
+            !names[..i].contains(&c),
+            "{what}: calcer '{c}' is given twice"
+        );
+        calcers.push(match c {
+            "region" => match mode.map(|m| m.as_str()) {
+                None | Some(Some("first")) => Calcer::RegionFirst,
+                Some(Some("all")) => Calcer::RegionAll,
+                _ => return Err(spec_err(format!("{what}: mode must be 'first' or 'all'"))),
+            },
+            "distance" => Calcer::Distance,
+            "nearest" => Calcer::Nearest,
+            c => {
+                return Err(spec_err(format!(
+                    "{what}: unknown calcer '{c}' (expected 'region', 'nearest' or 'distance')"
+                )));
+            }
+        });
+    }
+    ensure_param!(
+        mode.is_none() || names.contains(&"region"),
+        "{what}: 'mode' only applies to the 'region' calcer"
+    );
     let max_distance = match v.get("max_distance") {
         None | Some(Json::Null) => f64::INFINITY,
         Some(m) => {
             ensure_param!(
-                calcer == Calcer::Nearest,
+                calcers.contains(&Calcer::Nearest),
                 "{what}: 'max_distance' only applies to the 'nearest' calcer"
             );
             m.as_f64()
@@ -311,7 +371,7 @@ fn parse_layer(v: &Json, crs: Crs) -> Result<GeoLayer> {
     };
     GeoLayer::new(
         name,
-        calcer,
+        calcers,
         crs,
         geometries,
         categories,
@@ -375,25 +435,31 @@ impl GeoFeatures {
     }
 
     /// Names and kinds of the derived columns, in output order (points outer,
-    /// layers inner).
+    /// then layers, then the calcers of a layer). The first calcer of a layer
+    /// names its feature `point:layer`, the others `point:layer:calcer`.
     pub fn output_specs(&self) -> Vec<(String, FeatureKind)> {
         let mut out = Vec::new();
         for p in &self.points {
             for l in &self.layers {
-                let base = format!("{}:{}", p.name, l.name);
-                match l.calcer {
-                    Calcer::RegionFirst | Calcer::Nearest => out.push((
-                        base,
-                        FeatureKind::Categorical {
-                            cardinality: l.categories.len() as u32,
-                        },
-                    )),
-                    Calcer::RegionAll => out.extend(
-                        l.categories
-                            .iter()
-                            .map(|c| (format!("{base}={c}"), FeatureKind::Numerical)),
-                    ),
-                    Calcer::Distance => out.push((base, FeatureKind::Numerical)),
+                for (k, &c) in l.calcers.iter().enumerate() {
+                    let base = match k {
+                        0 => format!("{}:{}", p.name, l.name),
+                        _ => format!("{}:{}:{}", p.name, l.name, c.name()),
+                    };
+                    match c {
+                        Calcer::RegionFirst | Calcer::Nearest => out.push((
+                            base,
+                            FeatureKind::Categorical {
+                                cardinality: l.categories.len() as u32,
+                            },
+                        )),
+                        Calcer::RegionAll => out.extend(
+                            l.categories
+                                .iter()
+                                .map(|c| (format!("{base}={c}"), FeatureKind::Numerical)),
+                        ),
+                        Calcer::Distance => out.push((base, FeatureKind::Numerical)),
+                    }
                 }
             }
         }
@@ -579,6 +645,14 @@ mod tests {
                 {"name": "x", "calcer": "distance", "geometries": ["POINT (0 95)"]}]}}"#,
             r#"{"geo": {"points": [{"name": "p", "lat": 0, "lng": 1}], "layers": [
                 {"name": "x", "calcer": "distance", "geometry": ["POINT (0 0)"]}]}}"#,
+            r#"{"geo": {"points": [{"name": "p", "lat": 0, "lng": 1}], "layers": [
+                {"name": "x", "calcer": [], "geometries": ["POINT (0 0)"]}]}}"#,
+            r#"{"geo": {"points": [{"name": "p", "lat": 0, "lng": 1}], "layers": [
+                {"name": "x", "calcer": ["distance", "distance"], "geometries": ["POINT (0 0)"]}]}}"#,
+            r#"{"geo": {"points": [{"name": "p", "lat": 0, "lng": 1}], "layers": [
+                {"name": "x", "calcer": ["distance", "region"], "geometries": ["POINT (0 0)"]}]}}"#,
+            r#"{"geo": {"points": [{"name": "p", "lat": 0, "lng": 1}], "layers": [
+                {"name": "x", "calcer": ["distance", "nearest"], "mode": "all", "geometries": ["POINT (0 0)"]}]}}"#,
             r#"{"pictures": {}}"#,
         ];
         for b in bad {
@@ -633,5 +707,60 @@ mod tests {
         // Without max_distance every point is named.
         assert_eq!(d[1].get(5), 0.0);
         assert!(d[1].get(6).is_nan());
+    }
+
+    #[test]
+    fn several_calcers_share_one_layer() {
+        let geometries =
+            r#"["POLYGON ((0 0, 2 0, 2 2, 0 2, 0 0))", "POLYGON ((4 0, 6 0, 6 2, 4 2, 4 0))"]"#;
+        let layer = |calcer: &str, extra: &str| {
+            format!(
+                r#"{{"name": "z", "calcer": {calcer}{extra}, "ids": ["a", "b"], "geometries": {geometries}}}"#
+            )
+        };
+        let spec = |layers: &[String]| {
+            format!(
+                r#"{{"geo": {{"crs": "planar", "points": [{{"name": "p", "lat": 0, "lng": 1}}], "layers": [{}]}}}}"#,
+                layers.join(",")
+            )
+        };
+        let many = FeaturePipeline::from_json(&spec(&[layer(
+            r#"["nearest", "region", "distance"]"#,
+            r#", "mode": "all", "max_distance": 1.5"#,
+        )]))
+        .unwrap();
+        let geo = many.geo.as_ref().unwrap();
+        let names: Vec<String> = geo.output_specs().into_iter().map(|s| s.0).collect();
+        assert_eq!(
+            names,
+            ["p:z", "p:z:region=a", "p:z:region=b", "p:z:distance"]
+        );
+        // Each calcer alone, one layer per calcer, gives the same columns.
+        let single = FeaturePipeline::from_json(&spec(&[
+            layer(r#""nearest""#, r#", "max_distance": 1.5"#),
+            layer(r#""region""#, r#", "mode": "all""#).replace("\"z\"", "\"r\""),
+            layer(r#""distance""#, "").replace("\"z\"", "\"d\""),
+        ]))
+        .unwrap();
+        // Inside a, between a and b, near b, beyond max_distance of both, missing.
+        let lat = [1.0, 1.0, 1.0, 10.0, f64::NAN];
+        let lng = [1.0, 3.0, 6.5, 1.0, 1.0];
+        let ds = dataset(&lat, &lng);
+        let bits = |p: &FeaturePipeline| -> Vec<Vec<u64>> {
+            p.transform(&ds, 1)
+                .unwrap()
+                .iter()
+                .map(|c| (0..c.len()).map(|i| c.get(i).to_bits()).collect())
+                .collect()
+        };
+        assert_eq!(bits(&many), bits(&single));
+        let d = many.transform(&ds, 1).unwrap();
+        let near: Vec<String> = (0..5).map(|i| format!("{}", d[0].get(i))).collect();
+        assert_eq!(near, ["0", "0", "1", "NaN", "NaN"]);
+        let dist: Vec<f64> = (0..4).map(|i| d[3].get(i)).collect();
+        assert_eq!(dist, [0.0, 1.0, 0.5, 8.0]);
+        // A string and a one-element array are the same layer.
+        let one = |c: &str| FeaturePipeline::from_json(&spec(&[layer(c, "")])).unwrap();
+        assert_eq!(one(r#""distance""#), one(r#"["distance"]"#));
     }
 }

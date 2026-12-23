@@ -133,8 +133,8 @@ Layers
    ``geometries``: a list (shapely objects, WKB, WKT / GeoJSON strings, GeoJSON
    mappings), a GeoSeries / GeoDataFrame or a GeoJSON ``FeatureCollection``.
    ``ids`` labels the geometries: a list, or the column / property holding them.
-   Every point gets one derived feature per layer, appended after the input
-   columns:
+   Every point gets the derived features of every layer, appended after the
+   input columns:
 
    * ``calcer="region"`` with ``mode="first"`` (default): ``point:layer``, a
      categorical feature holding the region of the first polygon (in layer order)
@@ -153,20 +153,23 @@ Layers
 
    ``nearest`` tells *which* geometry is close (this motorway, that metro line),
    ``distance`` *how* close (it generalises across geometries: "within 200 m of
-   any road"); two layers with the same geometries give both:
+   any road"). ``calcer`` may list several distinct calcers to get both from one
+   layer: the first names its feature ``point:layer``, the others
+   ``point:layer:calcer``. The geometries are then stored once in the model, and
+   one nearest-geometry search per point serves ``nearest`` and ``distance``;
+   prefer it to two layers holding the same geometries, which store them twice.
 
    .. doctest::
 
       >>> roads = ["LINESTRING (106 10.2, 107 10.2)", "LINESTRING (106 10.8, 107 10.8)"]
       >>> road_layers = {"layers": [
-      ...     {"name": "road", "calcer": "nearest", "max_distance": 15_000,
+      ...     {"name": "road", "calcer": ["nearest", "distance"], "max_distance": 15_000,
       ...      "ids": ["south", "north"], "geometries": roads},
-      ...     {"name": "road_m", "calcer": "distance", "geometries": roads},
       ... ]}
       >>> reg = bamboo.RandomForestRegressor(n_estimators=5, geo_features=[("lat", "lng")],
       ...                                    geo_processing=road_layers).fit(X, X["lat"])
       >>> reg._schema.feature_names
-      ['lat', 'lng', 'lat_lng:road', 'lat_lng:road_m']
+      ['lat', 'lng', 'lat_lng:road', 'lat_lng:road:distance']
 
 Coordinates
    ``geo_processing["crs"]`` is ``"wgs84"`` (default: degrees, distances in metres
