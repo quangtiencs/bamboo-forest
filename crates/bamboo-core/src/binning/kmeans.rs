@@ -1,5 +1,4 @@
-//! One-dimensional k-means binning (scikit-learn
-//! `KBinsDiscretizer(strategy="kmeans")`).
+//! One-dimensional k-means binning.
 //!
 //! Lloyd iterations on the weighted distinct values, from centres at the
 //! quantiles; a cluster is an interval, so every iteration costs `O(k log m)` with

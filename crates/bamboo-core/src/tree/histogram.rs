@@ -52,8 +52,8 @@ impl Histogram {
 
 /// Gradients of `rows` gathered contiguously: `[g_0..g_{K-1}, h_0..h_{K-1}]` per row.
 ///
-/// Building a histogram then reads the gradients sequentially once per feature
-/// (LightGBM's "ordered gradients"), instead of gathering them for every feature.
+/// Building a histogram then reads the gradients sequentially once per feature,
+/// instead of gathering them for every feature.
 fn gather(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
     let k = g.k;
     let mut out = Vec::with_capacity(rows.len() * 2 * k);

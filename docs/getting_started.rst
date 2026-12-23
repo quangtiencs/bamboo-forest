@@ -30,8 +30,7 @@ Quick start
    >>> float(booster.score(X, y)) > 0.95
    True
 
-DataFrames can be passed directly, with the label given by column name
-(as in YDF):
+DataFrames can be passed directly, with the label given by column name:
 
 .. doctest::
 

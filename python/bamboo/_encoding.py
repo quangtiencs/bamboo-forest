@@ -20,8 +20,8 @@ from bamboo._docs import document
     ``(sum_y + prior_weight * prior) / (count + prior_weight)``. ``fit_transform``
     returns the *ordered* statistics instead: each training row is encoded from
     the rows before it in a random permutation only, so a model trained on the
-    result does not see its own target (no leakage). As with scikit-learn's
-    ``TargetEncoder``, ``fit(X, y).transform(X)`` therefore differs from
+    result does not see its own target (no leakage). Like any
+    cross-fitted encoder, ``fit(X, y).transform(X)`` therefore differs from
     ``fit_transform(X, y)``; use the latter for training data. Missing and unseen
     categories get the prior. The target must be numeric (regression or 0/1).
 

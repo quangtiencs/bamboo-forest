@@ -1,4 +1,4 @@
-//! WebAssembly C-ABI exports of Bamboo (no wasm-bindgen, no JS glue generator).
+//! WebAssembly C-ABI exports of Bamboo (no JS glue generator).
 //!
 //! Protocol (all pointers are offsets into the module's linear memory):
 //!

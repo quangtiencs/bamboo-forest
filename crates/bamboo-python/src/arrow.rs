@@ -1,6 +1,6 @@
 //! Arrow input through the Arrow PyCapsule interface (C data / C stream
 //! interface): any object with `__arrow_c_stream__` or `__arrow_c_array__`
-//! (pyarrow, polars, pandas >= 2.2, DuckDB, nanoarrow, ...).
+//! (pyarrow, polars, pandas >= 2.2, ...).
 //!
 //! Columns become numpy arrays for the Python data adapter:
 //!

@@ -145,7 +145,7 @@ pub struct BoostConfig {
     /// pure-noise split, fading as the model grows. 0 = off.
     pub random_strength: f64,
     /// Absolute-error and quantile losses: replace each Newton leaf value by the
-    /// (weighted) quantile of the residuals of its rows (LightGBM, scikit-learn).
+    /// (weighted) quantile of the residuals of its rows.
     pub leaf_refit: bool,
     pub boosting_type: BoostingType,
     /// Permutations of ordered boosting (one per iteration in turn).

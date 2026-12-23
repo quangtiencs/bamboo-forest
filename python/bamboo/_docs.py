@@ -40,9 +40,8 @@ PARAMS: dict[str, tuple[str, str]] = {
     # tree shape
     "growth": (
         "{'depthwise', 'leafwise', 'oblivious'}",
-        "Tree growth policy: level by level (scikit-learn), best-gain leaf first "
-        "(LightGBM, use with ``max_leaf_nodes``), or symmetric trees sharing one split "
-        "per level (CatBoost).",
+        "Tree growth policy: level by level, best-gain leaf first (use with "
+        "``max_leaf_nodes``), or symmetric (oblivious) trees sharing one split per level.",
     ),
     "splitter": (
         "{'best', 'random'}",

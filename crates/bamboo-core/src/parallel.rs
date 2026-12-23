@@ -4,7 +4,7 @@
 //! independently and collected in index order.
 
 /// Number of worker threads to use for a requested `n_jobs`
-/// (`0` or negative = all available cores, like scikit-learn's `-1`).
+/// (`0` or negative = all available cores).
 pub fn resolve_threads(n_jobs: i32) -> usize {
     if cfg!(target_arch = "wasm32") {
         return 1;

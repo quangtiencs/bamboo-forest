@@ -1,4 +1,4 @@
-//! Equal-width binning (scikit-learn `KBinsDiscretizer(strategy="uniform")`).
+//! Equal-width binning.
 //!
 //! Edges split `[min, max]` into `max_bins` intervals of the same width; an edge is
 //! moved to the midpoint between the two distinct values around it, and empty

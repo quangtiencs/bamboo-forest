@@ -109,11 +109,11 @@ Density estimation trees and forests
 ------------------------------------
 
 :class:`~bamboo.DensityForest` averages density estimation trees; a single tree
-on all rows, the estimator of mlpack's DET, is ``DensityForest(n_estimators=1,
+on all rows (a density estimation tree, DET) is ``DensityForest(n_estimators=1,
 sample_fraction=1.0)`` (a separate ``DensityTree`` class was removed: it was this
 configuration under another name, ADR-23). The tables below call it "one tree".
 
-A density estimation tree (Ram & Gray, KDD 2011; mlpack's ``DET``) is a
+A density estimation tree (Ram & Gray, KDD 2011) is a
 piecewise-constant density: a leaf with :math:`n_l` of :math:`N` points and
 volume :math:`V_l` has density :math:`n_l/(N V_l)`. Minimising the integrated
 squared error greedily means choosing, at each node, the split maximising

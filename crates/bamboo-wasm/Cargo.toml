@@ -1,6 +1,6 @@
 [package]
 name = "bamboo-wasm"
-description = "WebAssembly C-ABI exports of Bamboo (no wasm-bindgen)."
+description = "WebAssembly C-ABI exports of Bamboo."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

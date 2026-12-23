@@ -41,9 +41,7 @@ width; ``binning="kmeans"`` runs one-dimensional k-means (Lloyd iterations from
 centres at the quantiles, ``O(k log m)`` per iteration on the sorted distinct
 values) and puts the edges halfway between consecutive centres, so dense regions
 get narrow bins and large gaps stay boundaries. Both move every edge to the
-midpoint between the two distinct values around it and merge empty intervals, as
-scikit-learn's ``KBinsDiscretizer`` strategies of the same names would after
-dropping empty bins. Uniform bins suit bounded features; on heavy-tailed ones most
+midpoint between the two distinct values around it and merge empty intervals. Uniform bins suit bounded features; on heavy-tailed ones most
 rows fall in the first bins.
 
 Exact splits

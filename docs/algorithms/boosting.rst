@@ -97,7 +97,7 @@ hessian, so a Newton leaf value is an average of :math:`\pm 1` and :math:`-α`,
 :math:`y`. With ``leaf_refit=True`` (default), the tree structure still comes
 from the gradients, but each leaf is then set to the weighted α-quantile (the
 median for absolute error) of the residuals :math:`y - f` of the rows that grew
-it, as LightGBM and scikit-learn's ``HistGradientBoostingRegressor`` do; minimal
+it; minimal
 variance sampling keeps its inverse-probability weights. Monotone constraints
 turn refitting off (refitted values would ignore the constraints' bounds).
 
@@ -152,7 +152,7 @@ Defaults
 
 CatBoost's: oblivious trees of depth 6, ``l2_reg=3``, 254 bins, 80% row
 subsampling, learning rate 0.08 for 500 iterations. ``growth="leafwise"`` with
-``max_leaf_nodes=31`` gives a LightGBM-like model.
+``max_leaf_nodes=31`` grows unbalanced trees instead.
 
 CatBoost picks its learning rate from the data size. We compared both choices
 over 500 iterations (``benchmarks/compare.py`` problems, 25% held out):
@@ -178,8 +178,7 @@ Row sampling
 
 ``sampling="uniform"`` (default) keeps each row with probability ``subsample``.
 ``sampling="mvs"`` is minimal variance sampling (Ibragimov & Gusev, *Minimal
-Variance Sampling in Stochastic Gradient Boosting*, NeurIPS 2019), CatBoost's
-default: row :math:`i` is kept with probability :math:`p_i = \min(1, \hat g_i/\mu)`,
+Variance Sampling in Stochastic Gradient Boosting*, NeurIPS 2019): row :math:`i` is kept with probability :math:`p_i = \min(1, \hat g_i/\mu)`,
 :math:`\hat g_i = \sqrt{\lVert g_i\rVert^2 + \lambda \lVert h_i\rVert^2}`, and its
 gradient and hessian are divided by :math:`p_i`, so split scores stay unbiased
 while rows that matter are sampled more often. :math:`\lambda = (\sum|g| /

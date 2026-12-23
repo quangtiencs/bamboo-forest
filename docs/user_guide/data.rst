@@ -14,7 +14,7 @@ Every estimator accepts:
 * any table implementing the `Arrow PyCapsule interface
   <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_
   (``__arrow_c_stream__`` or ``__arrow_c_array__``): a pyarrow ``Table`` or
-  ``RecordBatch``, a DuckDB result, a nanoarrow stream, ... No Arrow library is
+  ``RecordBatch``, ... No Arrow library is
   needed: the extension reads the C data interface itself.
 
 ``fit(X, y)`` takes the target as an array, or as the **name of a column** of
@@ -73,8 +73,7 @@ Text
    tokenised there (a token is a run of Unicode letters, digits or ``_``,
    lower-cased). Per column, the ``text_processing["max_tokens"]`` (1000) tokens
    found in at least ``text_processing["min_count"]`` (2) training rows become 0/1
-   features ``column:token`` ("the text contains *token*"), the single-token form
-   of YDF's categorical-set splits. They come after the other features. The
+   features ``column:token`` ("the text contains *token*"). They come after the other features. The
    vocabulary is saved with the model; unseen tokens are ignored and missing
    texts contain no token. Because the core tokenises, a model fitted in Python
    predicts in JavaScript from the raw texts. With ``text_processing["ngrams"] = n``

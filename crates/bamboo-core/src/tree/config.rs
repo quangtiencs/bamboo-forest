@@ -5,12 +5,12 @@ use crate::error::{Result, ensure_param};
 /// Order in which nodes are expanded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GrowthPolicy {
-    /// Expand every node of a level before the next level (scikit-learn, XGBoost).
+    /// Expand every node of a level before the next level.
     #[default]
     DepthWise,
-    /// Always expand the leaf with the largest gain, bounded by `max_leaves` (LightGBM).
+    /// Always expand the leaf with the largest gain, bounded by `max_leaves`.
     LeafWise,
-    /// Symmetric trees: one split shared by all nodes of a level (CatBoost).
+    /// Symmetric trees: one split shared by all nodes of a level.
     Oblivious,
 }
 
@@ -112,7 +112,7 @@ pub struct TreeConfig {
     /// Candidate features per node.
     pub max_features: MaxFeatures,
     /// Categories with at most this many values use one-vs-rest splits; above it,
-    /// categories are sorted by gradient statistics (Fisher 1958 / LightGBM).
+    /// categories are sorted by gradient statistics (Fisher 1958).
     pub max_cat_onehot: usize,
     /// Additive smoothing of the gradient ratio used to sort categories.
     pub cat_smooth: f64,

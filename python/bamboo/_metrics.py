@@ -1,4 +1,4 @@
-"""Tiny metric helpers (no scikit-learn dependency)."""
+"""Tiny metric helpers (no third-party dependency)."""
 
 from __future__ import annotations
 

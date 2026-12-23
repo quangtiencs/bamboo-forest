@@ -1,5 +1,5 @@
 //! Bamboo Density Estimation: density estimation trees (Ram & Gray, KDD 2011 — the
-//! algorithm behind mlpack's DET) and a bagged, feature-randomised forest of them.
+//! DET algorithm) and a bagged, feature-randomised forest of them.
 //!
 //! A leaf `l` with `n_l` of `N` training points and box volume `V_l` has density
 //! `n_l / (N V_l)`. Splits greedily minimise the integrated squared error, i.e.

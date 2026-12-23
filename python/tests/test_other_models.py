@@ -70,7 +70,7 @@ def test_linear_density_leaves(rng, tmp_path):
 
 
 def _single_tree(**kw: Any) -> DensityForest:
-    """One density tree on all rows (mlpack's DET)."""
+    """One density tree on all rows (DET, Ram & Gray 2011)."""
     return DensityForest(n_estimators=1, sample_fraction=1.0, max_leaf_size=10, **kw)
 
 

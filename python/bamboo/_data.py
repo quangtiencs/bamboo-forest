@@ -1,13 +1,13 @@
 """Conversion of user data into core columns, without copying when possible.
 
-Supported inputs: 2-D numpy arrays, pandas and polars DataFrames, mappings of
-column name to array (a 2-D array value is a *vector* feature, expanded into one
-numerical feature per dimension), and any table implementing the Arrow PyCapsule
-interface (``__arrow_c_stream__`` / ``__arrow_c_array__``: pyarrow, DuckDB,
-nanoarrow, ...). pandas and polars are never imported: objects are recognised by
-duck typing. Arrow tables are read by the extension (``_core.arrow_columns``) into
-a mapping of numpy arrays (zero-copy views of numerical columns without nulls) and
-lists of strings; that mapping is cached for the table's lifetime.
+Supported inputs: 2-D numpy arrays, pandas and polars DataFrames, mappings of column
+name to array (a 2-D array value is a *vector* feature, expanded into one numerical
+feature per dimension), and any table implementing the Arrow PyCapsule interface
+(``__arrow_c_stream__`` / ``__arrow_c_array__``: pyarrow, polars, ...). pandas and
+polars are never imported: objects are recognised by duck typing. Arrow tables are read
+by the extension (``_core.arrow_columns``) into a mapping of numpy arrays (zero-copy
+views of numerical columns without nulls) and lists of strings; that mapping is cached
+for the table's lifetime.
 
 Text columns (opt-in through ``text_features``) are passed to the core as text: its
 feature pipeline tokenises them and derives one 0/1 feature per frequent token ("the

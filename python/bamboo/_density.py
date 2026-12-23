@@ -16,13 +16,12 @@ from bamboo._docs import document
     extra="""
     Notes
     -----
-    Each tree is a density estimation tree (Ram & Gray, KDD 2011, the algorithm of
-    mlpack's DET): a leaf holding ``n_l`` of ``N`` points in a box of volume ``V_l``
-    has density ``n_l / (N V_l)``, and splits minimise the integrated squared error.
-    Averaging many randomised trees smooths the piecewise-constant estimate of a
-    single tree and lowers its variance (cf. random-forest density estimation,
-    Wen & Hang, ICML 2022). A single tree on all rows is
-    ``DensityForest(n_estimators=1, sample_fraction=1.0)``, best combined with
+    Each tree is a density estimation tree (DET, Ram & Gray, KDD 2011): a leaf holding
+    ``n_l`` of ``N`` points in a box of volume ``V_l`` has density ``n_l / (N V_l)``,
+    and splits minimise the integrated squared error. Averaging many randomised trees
+    smooths the piecewise-constant estimate of a single tree and lowers its variance
+    (cf. random-forest density estimation, Wen & Hang, ICML 2022). A single tree on
+    all rows is ``DensityForest(n_estimators=1, sample_fraction=1.0)``, best combined with
     ``cv_folds`` pruning; it can win on flat densities with sharp edges.
     """,
 )

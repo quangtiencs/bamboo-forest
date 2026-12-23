@@ -80,12 +80,12 @@ Not planned
 -----------
 
 GOSS sampling
-   LightGBM's gradient-based one-side sampling is unstable in practice (its
+   Gradient-based one-side sampling (Ke et al., NeurIPS 2017) is unstable in practice (its
    estimate of the split gain has a high variance at small sampling rates).
    Minimal variance sampling (``sampling="mvs"``) already covers gradient-based
    subsampling with a lower variance.
 Multi-token categorical-set splits
-   YDF's "contains any of the tokens in *S*" splits need a set-valued column
+   Splits on "contains any of the tokens in *S*" need a set-valued column
    kind, a split condition, a greedy search that rescans rows for every candidate
    token (histograms cannot score a union of tokens) and support in prediction,
    SHAP, the native format and every growth policy. Text (and ``mode="all"``
@@ -94,4 +94,4 @@ Multi-token categorical-set splits
 One-hot encoder as a transformer
    Bamboo's models split on categorical features natively (one-vs-rest splits up
    to ``max_cat_onehot`` categories), so they never need one-hot inputs. Encoding
-   features for other models is left to ``sklearn.preprocessing.OneHotEncoder``.
+   features for other models is left to general-purpose one-hot encoders.

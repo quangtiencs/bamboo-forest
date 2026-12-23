@@ -18,7 +18,7 @@ becomes wrong, fix the rule in the same change.
 |---|---|---|---|
 | Bamboo Random Forest | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTrees*` (via `splitter="random"`) | `models::forest` | scikit-learn RandomForest |
 | Bamboo Boost | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
-| Bamboo Density Estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | mlpack DET (Ram & Gray 2011) |
+| Bamboo Density Estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
 | Bamboo Probabilistic Regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Bamboo Isolation Forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Bamboo Random Embeddings | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
@@ -47,7 +47,7 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
 crates/bamboo-python/      PyO3 extension module `bamboo._core` (deps: pyo3, numpy)
-crates/bamboo-wasm/        Raw C-ABI WebAssembly exports (no wasm-bindgen)
+crates/bamboo-wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
 python/                    Python package `bamboo` (pyproject.toml, maturin), tests
 LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
 js/                        TypeScript package `@bamboo-ml/bamboo` wrapping the wasm module (Node + browser)
@@ -168,6 +168,11 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   Defaults: `random_state=0` (deterministic, ADR-6).
 - TypeScript: strict mode + `erasableSyntaxOnly` (tests run on Node's type stripping,
   no build step), biome for lint + format, ESM only.
+- Other libraries are named (in code, comments, docs, README) only when Bamboo
+  benchmarks against them, imports them (dependencies, optional inputs, test
+  oracles), or implements a method taken from them (e.g. CatBoost's ordered target
+  statistics, scikit-learn's quantile binner). Otherwise describe the technique, and
+  cite the paper rather than a library. Decision records (ADRs) are not rewritten.
 - Tests live next to the language: Rust unit tests in-module + `crates/*/tests/`,
   Python in `python/tests/`, TS in `js/test/`.
 

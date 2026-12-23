@@ -1,6 +1,6 @@
 //! Split search on gradient histograms.
 //!
-//! Gain of a split with children `L`, `R` of a node `P` (Newton / XGBoost form):
+//! Gain of a split with children `L`, `R` of a node `P` (Newton form, Chen & Guestrin 2016):
 //! `score(L) + score(R) - score(P)` with `score(S) = Σ_k T(G_k)^2 / (H_k + λ2)` and
 //! `T` the L1 soft-threshold. With `g = -y, h = 1` this is the variance (or, on
 //! one-hot targets, Gini) reduction times the node size.

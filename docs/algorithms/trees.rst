@@ -31,9 +31,9 @@ Orthogonal configuration
 ------------------------
 
 Growth policy (``growth``)
-   ``depthwise`` expands all nodes of a level (scikit-learn, XGBoost);
+   ``depthwise`` expands all nodes of a level;
    ``leafwise`` always expands the leaf with the largest gain, bounded by
-   ``max_leaf_nodes`` (LightGBM); ``oblivious`` uses one split per level for all
+   ``max_leaf_nodes``; ``oblivious`` uses one split per level for all
    nodes (CatBoost symmetric trees: fast inference, strong regularisation).
    Without a leaf limit, depth-wise and leaf-wise build the same tree.
 
@@ -75,7 +75,7 @@ Categorical splits send a *set* of categories left. With at most
 ``max_cat_onehot`` categories in the node, one-vs-rest splits are tried;
 otherwise categories are sorted by the smoothed gradient ratio
 :math:`G/(H + \text{cat\_smooth})` and the best prefix is chosen (the optimal
-binary partition for one output, Fisher 1958; LightGBM's approach).
+binary partition for one output, Fisher 1958).
 
 Monotone constraints
 --------------------
@@ -137,8 +137,7 @@ Interaction constraints
 -----------------------
 
 ``interaction_constraints`` lists groups of features that may interact. A
-root-to-leaf path may only split on features of a single group, as in XGBoost
-and LightGBM:
+root-to-leaf path may only split on features of a single group:
 
 * each node keeps the set of groups that contain every feature used on its path
   (all groups at the root); the candidate features are the union of those
