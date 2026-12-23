@@ -1,47 +1,112 @@
-# Bamboo
+<h1 align="center">Bamboo</h1>
 
-Fast, accurate tree ensembles with a dependency-free Rust core, for **Python**,
-**Node.js** and **browsers** (WebAssembly).
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/node-22.6%2B-green" alt="Node.js 22.6+">
+</p>
 
-| Product | Python | Reference |
-|---|---|---|
-| Bamboo Random Forest | `RandomForestClassifier`, `RandomForestRegressor` | scikit-learn |
-| Bamboo Boost | `BoostClassifier`, `BoostRegressor` | CatBoost |
-| Bamboo Density Estimation | `DensityForest` | density estimation trees (Ram & Gray 2011) |
-| Bamboo Probabilistic Regression | `ProbabilisticRegressor` | NGBoost |
-| Bamboo Isolation Forest | `IsolationForest` | scikit-learn |
-| Bamboo Random Embeddings | `RandomTreesEmbedding` | scikit-learn |
-| Categorical encoding | `OrderedTargetEncoder` | CatBoost target statistics |
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#models">Models</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#design">Design</a> ·
+  <a href="#development">Development</a>
+</p>
 
-```python
-import bamboo
+**Bamboo** is a family of tree ensembles for **Python**, **Node.js** and **browsers**,
+built on one dependency-free Rust core. **Random forests** and **gradient boosting**
+predict values and classes, **probabilistic regression** predicts a full conditional
+distribution, and **isolation forests**, **density forests** and **random tree
+embeddings** describe data without labels. Every model is deterministic and loads
+unchanged in Python and JavaScript; supervised models explain their predictions with
+exact SHAP values.
 
-clf = bamboo.BoostClassifier().fit(df, "label")          # pandas / polars / numpy
-proba = clf.predict_proba(df_test)
+The library provides:
 
-reg = bamboo.ProbabilisticRegressor("gamma").fit(X, claim_amounts)
-params = reg.predict_params(X_new)                        # {'shape': ..., 'rate': ...}
-p99 = reg.predict_quantiles(X_new, 0.99)                  # also predict_cdf, predict_interval
+- **Data in place:** numpy, pandas, polars and Arrow tables read without copying;
+  numerical, categorical, text, vector and geographic features; missing values handled
+  natively.
+- **Configurable trees:** depth-wise, leaf-wise or oblivious growth; best or random
+  splits; shared or honest leaves; monotone and interaction constraints.
+- **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
+  Tweedie, log loss, cross-entropy, multiclass), ordered target statistics for
+  categorical features and their combinations, minimal variance sampling and early
+  stopping.
+- **20 predictive distributions**, plus multivariate normal and Student-t for correlated
+  outputs, fitted by natural gradients: densities, CDF, quantiles, intervals and CRPS;
+  right-, left- and interval-censored targets.
+- **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
+  proximities.
+- **Portable models:** one versioned binary format shared by Python and JavaScript, and
+  exact ONNX export of forests, boosters and isolation forests.
+- **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without
+  depending on it.
 
-prem = bamboo.BoostRegressor(loss="tweedie", monotone_constraints={"claims": 1}).fit(df, y)
-phi = prem.shap_values(df)                                # exact TreeSHAP, rows add up
+## Installation
+
+Bamboo is not on PyPI or npm yet. Build it from a clone (needs Rust, `uv` and Node.js):
+
+```bash
+make setup   # .venv, npm packages, wasm target
+make dev     # build the Python extension in place
+make dist    # wheel, sdist and npm tarball in dist/
 ```
 
-- Zero-copy input from numpy, pandas and polars; numerical, categorical, text and vector features; missing values.
-- Configurable trees: depth-wise / leaf-wise / oblivious growth, best / random splits, shared or honest leaves,
-  monotone constraints.
-- Quantile (scikit-learn HGB) or greedy log-sum (CatBoost) binning; ordered target statistics for
-  high-cardinality categoricals.
-- 20 predictive distributions (NGBoost-style natural gradients) with CDF, quantiles, intervals and CRPS;
-  quantile regression forests.
-- Right-, left- and interval-censored targets (survival analysis) for probabilistic regression; interaction constraints (GAM-style
-  models); leaf indices (`apply`) for supervised embeddings.
-- Minimal variance sampling and multi-output regression (MultiRMSE) for boosting; density trees with cross-validated pruning; extended isolation forests and SCiForest.
-- Exact SHAP values and SHAP interaction values; scikit-learn compatible estimators (checked by `check_estimator`) without depending on it.
-- Deterministic: the same seed gives bit-identical models whatever the number of threads.
-- One portable binary model format shared by Python and JavaScript; exact ONNX export of forests, boosters and isolation forests.
+## Quick start
 
-`benchmarks/compare.py` (100 000 rows, 25% held out, Apple M2 with 8 cores; more in the algorithm pages of the docs):
+A probabilistic regressor predicts a distribution per row. Here the noise of `y` grows
+with `x0`:
+
+```python
+import numpy as np
+import bamboo
+
+rng = np.random.default_rng(0)
+X = rng.uniform(0, 4, size=(5000, 2))
+y = np.sin(2 * X[:, 0]) + rng.normal(0, 0.1 + 0.3 * X[:, 0])
+
+reg = bamboo.ProbabilisticRegressor("normal").fit(X, y)
+X_new = np.array([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]])
+reg.predict_params(X_new)          # loc 0.86, -0.65, 0.57   (true 0.84, -0.76, 0.66)
+                                   # scale 0.24, 0.71, 1.05  (true 0.25, 0.70, 1.15)
+reg.predict_interval(X_new, 0.9)   # 90% intervals, wider where the noise is larger
+reg.shap_values(X_new)             # (rows, features + bias, parameters); x1 gets ~0
+reg.save("model.bamboo")
+```
+
+The same file predicts in Node.js or a browser:
+
+```ts
+import { readFileSync } from "node:fs";
+import { loadBamboo } from "@bamboo-ml/bamboo";
+
+const bb = await loadBamboo();
+const model = bb.load(readFileSync("model.bamboo"));
+model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.57
+```
+
+## Models
+
+| Model | Python | Features |
+|---|---|---|
+| Random forest | `RandomForestClassifier`, `RandomForestRegressor` | Bagging with out-of-bag scores, extra trees (`splitter="random"`), honest trees, quantile regression forests (`predict_quantiles`, `predict_interval`), proximities in or out of bag |
+| Gradient boosting | `BoostClassifier`, `BoostRegressor` | 10 losses (squared, absolute, Huber, quantile, Poisson, gamma, Tweedie, log loss, cross-entropy, multiclass), multi-output regression, oblivious trees by default, ordered target statistics with combinations of 2 to 4 categorical features, ordered boosting, minimal variance sampling, quantile-refitted leaves, early stopping |
+| Probabilistic regression | `ProbabilisticRegressor` | 20 distributions plus multivariate normal and Student-t, natural gradients, right-, left- and interval-censored targets; parameters, CDF, quantiles, intervals, variances, covariances, log-likelihood, CRPS |
+| Isolation forest | `IsolationForest` | Axis-parallel, extended, SCiForest and generalized cuts; scikit-learn-scale scores, `contamination` threshold |
+| Density estimation | `DensityForest` | Densities and log-likelihoods, constant or linear leaves, cross-validated pruning, a broad tail for new points; `n_estimators=1` for a single tree |
+| Random tree embedding | `RandomTreesEmbedding` | One-hot code of the leaves, as a dense array or a sparse CSR matrix |
+| Categorical encoders | `OrderedTargetEncoder`, `FrequencyEncoder` | Ordered target statistics without target leakage in `fit_transform`; category frequencies |
+
+Every supervised model also gives exact SHAP values and interaction values, leaf indices
+(`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
+constraints except in the forest classifier. Forests, boosters and isolation forests
+export to ONNX.
+
+## Benchmarks
+
+`benchmarks/compare.py`: 100 000 rows, 25% held out, Apple M2 with 8 cores.
 
 | Model | Classification (accuracy, fit) | Regression (R², fit) |
 |---|---|---|
@@ -51,18 +116,40 @@ phi = prem.shap_values(df)                                # exact TreeSHAP, rows
 | scikit-learn HGB | 0.9754, 3.3 s | 0.9548, 0.7 s |
 | CatBoost | **0.9777**, 3.4 s | 0.9587, 1.4 s |
 
-Probabilistic regression matches or beats NGBoost's held-out likelihood at 1/20 to 1/100 of its fit time,
-and density forests beat cross-validated KDE on non-Gaussian shapes at ~200x the speed.
+Probabilistic regression matches or beats NGBoost's held-out likelihood at 1/20 to 1/100
+of its fit time. Density forests beat cross-validated KDE on non-Gaussian shapes at
+about 200 times the speed. The algorithm pages of the documentation hold the details.
+
+## Design
+
+1. **One core.** Every algorithm lives in Rust, with no dependencies. The Python and
+   JavaScript packages only convert data and forward parameters.
+2. **One learner.** Forests, boosting and probabilistic regression grow their trees
+   from the same gradient and hessian statistics.
+3. **Deterministic.** The same seed gives bit-identical models whatever the number of
+   threads.
+4. **Zero copy in.** The core reads strided column views; the binned matrix is the
+   first copy.
+5. **Exact or nothing.** ONNX export is offered only where the ONNX graph reproduces
+   Bamboo's predictions exactly.
+
+## Validation
+
+- Forests and isolation forests are checked against scikit-learn, distributions against
+  `scipy.stats`, ONNX exports against onnxruntime.
+- Every estimator runs scikit-learn's estimator checks; the few expected failures are
+  listed in `python/tests/test_sklearn_compat.py`.
+- A Python-to-JavaScript interop check reloads Python models in Node.js and compares
+  predictions.
 
 ## Development
 
-```console
-make setup   # once
-make dev     # build the Python extension
-make check   # format, lint, type check, test (Rust, Python, JS, interop), docs
+```bash
+make check   # format, lint, type check, tests (Rust, Python, JS, interop), docs
 ```
 
-Read [AGENTS.md](AGENTS.md) before contributing. Documentation sources are in `docs/` (`make docs`).
+Read [AGENTS.md](AGENTS.md) before contributing. The documentation sources are in
+`docs/` (`make docs`).
 
 ## License
 
