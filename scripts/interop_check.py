@@ -11,16 +11,16 @@ import sys
 import tempfile
 from pathlib import Path
 
-import bamboo
+import bamboo_forest
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 
 NODE_SCRIPT = """
 import { readFileSync } from "node:fs";
-import { loadBamboo } from "./src/index.ts";
+import { loadBambooForest } from "./src/index.ts";
 const [modelPath, xPath] = process.argv.slice(2);
-const bb = await loadBamboo();
+const bb = await loadBambooForest();
 const model = bb.load(readFileSync(modelPath));
 const x = JSON.parse(readFileSync(xPath, "utf8"));
 console.log(JSON.stringify(Array.from(model.predict(x, "predict").values)));
@@ -32,11 +32,11 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
     rng = np.random.default_rng(0)
     X = rng.normal(size=(200, 4))
     y = X[:, 0] - 2 * X[:, 1] + rng.normal(scale=0.1, size=200)
-    reg = bamboo.BoostRegressor(n_estimators=50).fit(X, y)
+    reg = bamboo_forest.BoostRegressor(n_estimators=50).fit(X, y)
     # Geographic features: the geometries travel inside the model file.
     G = np.column_stack([rng.random(300), 10 + rng.random(300), 106 + rng.random(300)])
     label = (G[:, 1] - 10 > G[:, 2] - 106).astype(int)
-    geo = bamboo.BoostClassifier(
+    geo = bamboo_forest.BoostClassifier(
         n_estimators=30,
         geo_features=[(1, 2)],
         geo_processing={
@@ -67,7 +67,7 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
     msg = np.array([words[i % 6] for i in range(120)], dtype=object)
     num = rng.normal(size=120)
     target = np.array([("cheap" in (m or "").lower()) + 0.1 * v for m, v in zip(msg, num, strict=True)])
-    text = bamboo.RandomForestRegressor(
+    text = bamboo_forest.RandomForestRegressor(
         n_estimators=10, text_features=["msg"], text_processing={"min_count": 1}
     ).fit({"num": num, "msg": msg}, target)
     payload = {"x": num[:, None].tolist(), "texts": [msg.tolist()]}
@@ -81,7 +81,7 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
 def main() -> int:
     for name, est, X, expected in _cases():
         with tempfile.TemporaryDirectory() as tmp:
-            model_path = Path(tmp) / "model.bamboo"
+            model_path = Path(tmp) / "model.bamboo_forest"
             x_path = Path(tmp) / "x.json"
             script = ROOT / "js" / ".interop.mjs"
             est.save(model_path)  # type: ignore[attr-defined]

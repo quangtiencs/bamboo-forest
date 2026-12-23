@@ -1,0 +1,435 @@
+//! Python extension module `bamboo_forest._core`.
+//!
+//! The binding is deliberately thin: it turns numpy arrays into zero-copy core
+//! column views, forwards JSON parameters to `bamboo_forest_core::api` and returns numpy
+//! arrays. All estimator logic lives in the Python package (`python/bamboo_forest`) and
+//! all algorithmic logic in `bamboo_forest_core`.
+
+mod arrow;
+
+use bamboo_forest_core::BambooForestError;
+use bamboo_forest_core::api;
+use bamboo_forest_core::data::{
+    CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView, TextBuffer,
+};
+use bamboo_forest_core::features::FeaturePipeline;
+use bamboo_forest_core::io::Model;
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
+use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyList, PyTuple};
+
+fn to_py_err(e: BambooForestError) -> PyErr {
+    match e {
+        BambooForestError::InvalidData(_) | BambooForestError::InvalidParameter(_) => {
+            PyValueError::new_err(e.to_string())
+        }
+        BambooForestError::Unsupported(_) => PyNotImplementedError::new_err(e.to_string()),
+        BambooForestError::NotFitted(_) | BambooForestError::Format(_) => {
+            PyRuntimeError::new_err(e.to_string())
+        }
+    }
+}
+
+/// A borrowed numpy array of one supported dtype.
+enum Held<'py> {
+    F32(PyReadonlyArray1<'py, f32>),
+    F64(PyReadonlyArray1<'py, f64>),
+    I32(PyReadonlyArray1<'py, i32>),
+    I64(PyReadonlyArray1<'py, i64>),
+    U8(PyReadonlyArray1<'py, u8>),
+    /// A text column, copied into an Arrow-layout buffer.
+    Text(TextBuffer),
+}
+
+struct ColumnSpec<'py> {
+    name: String,
+    categorical: bool,
+    cardinality: u32,
+    array: Held<'py>,
+}
+
+fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec<'py>>> {
+    let mut out = Vec::with_capacity(columns.len());
+    for item in columns.iter() {
+        let t = item.cast::<PyTuple>()?;
+        let name: String = t.get_item(0)?.extract()?;
+        let kind: String = t.get_item(1)?.extract()?;
+        let arr = t.get_item(2)?;
+        let cardinality: u32 = t.get_item(3)?.extract()?;
+        if kind == "text" {
+            let list = arr.cast::<PyList>().map_err(|_| {
+                PyValueError::new_err(format!("text column '{name}': expected a list"))
+            })?;
+            let values = list
+                .iter()
+                .map(|v| {
+                    if v.is_none() {
+                        Ok(None)
+                    } else {
+                        v.extract::<String>().map(Some).map_err(|_| {
+                            PyValueError::new_err(format!(
+                                "text column '{name}': values must be str or None"
+                            ))
+                        })
+                    }
+                })
+                .collect::<PyResult<Vec<Option<String>>>>()?;
+            out.push(ColumnSpec {
+                name,
+                categorical: false,
+                cardinality: 0,
+                array: Held::Text(TextBuffer::from_values(values.iter().map(|v| v.as_deref()))),
+            });
+            continue;
+        }
+        let array = if let Ok(a) = arr.extract::<PyReadonlyArray1<f64>>() {
+            Held::F64(a)
+        } else if let Ok(a) = arr.extract::<PyReadonlyArray1<f32>>() {
+            Held::F32(a)
+        } else if let Ok(a) = arr.extract::<PyReadonlyArray1<i32>>() {
+            Held::I32(a)
+        } else if let Ok(a) = arr.extract::<PyReadonlyArray1<i64>>() {
+            Held::I64(a)
+        } else if let Ok(a) = arr.extract::<PyReadonlyArray1<u8>>() {
+            Held::U8(a)
+        } else {
+            return Err(PyValueError::new_err(format!(
+                "column '{name}': expected a 1-D float32/float64/int32/int64/uint8 array"
+            )));
+        };
+        let categorical = match kind.as_str() {
+            "numerical" => false,
+            "categorical" => true,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown column kind '{kind}'"
+                )));
+            }
+        };
+        out.push(ColumnSpec {
+            name,
+            categorical,
+            cardinality,
+            array,
+        });
+    }
+    Ok(out)
+}
+
+/// Strided slice over a numpy array without copying.
+///
+/// Returns `(buffer, stride, len)` where element `i` is `buffer[i * stride]`.
+fn strided<'a, T: numpy::Element>(
+    a: &'a PyReadonlyArray1<'_, T>,
+) -> PyResult<(&'a [T], usize, usize)> {
+    let len = a.len();
+    if len == 0 {
+        return Ok((&[], 1, 0));
+    }
+    let stride_bytes = a.strides()[0];
+    let size = std::mem::size_of::<T>() as isize;
+    if stride_bytes <= 0 || stride_bytes % size != 0 {
+        return Err(PyValueError::new_err(
+            "arrays must have positive, element-aligned strides",
+        ));
+    }
+    let stride = (stride_bytes / size) as usize;
+    let span = (len - 1) * stride + 1;
+    // SAFETY: `a` is a live read-only borrow of a numpy array whose `len` elements
+    // are located at `data + i * stride` (checked positive and aligned above); the
+    // span covers exactly the addressed elements and lives as long as the borrow.
+    // Concurrent mutation from Python while the GIL is released is the caller's
+    // responsibility, as for any numpy-consuming extension.
+    let buf = unsafe { std::slice::from_raw_parts(a.data() as *const T, span) };
+    Ok((buf, stride, len))
+}
+
+fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
+    let mut ds = Dataset::new();
+    for c in cols {
+        let (buf, stride, len) = match &c.array {
+            Held::F32(a) => strided(a).map(|(b, s, l)| (NumericBuffer::F32(b), s, l))?,
+            Held::F64(a) => strided(a).map(|(b, s, l)| (NumericBuffer::F64(b), s, l))?,
+            Held::I32(a) => strided(a).map(|(b, s, l)| (NumericBuffer::I32(b), s, l))?,
+            Held::I64(a) => strided(a).map(|(b, s, l)| (NumericBuffer::I64(b), s, l))?,
+            Held::U8(a) => strided(a).map(|(b, s, l)| (NumericBuffer::U8(b), s, l))?,
+            Held::Text(t) => {
+                ds.push_text(c.name.clone(), t.view()).map_err(to_py_err)?;
+                continue;
+            }
+        };
+        let column = if c.categorical {
+            ColumnData::Categorical(
+                CategoricalView::new(buf, 0, stride, len, c.cardinality).map_err(to_py_err)?,
+            )
+        } else {
+            ColumnData::Numerical(NumericView::new(buf, 0, stride, len).map_err(to_py_err)?)
+        };
+        ds.push(c.name.clone(), column).map_err(to_py_err)?;
+    }
+    Ok(ds)
+}
+
+fn opt_vec(a: &Option<PyReadonlyArray1<'_, f64>>) -> PyResult<Option<Vec<f64>>> {
+    a.as_ref()
+        .map(|a| Ok(a.as_array().iter().copied().collect()))
+        .transpose()
+}
+
+/// A fitted core model (any family).
+#[pyclass(module = "bamboo_forest._core", name = "CoreModel", frozen)]
+struct CoreModel {
+    inner: Model,
+}
+
+#[pymethods]
+impl CoreModel {
+    /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
+    #[staticmethod]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn fit(
+        py: Python<'_>,
+        kind: &str,
+        columns: &Bound<'_, PyList>,
+        params_json: &str,
+        y: Option<PyReadonlyArray1<'_, f64>>,
+        sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+        eval_columns: Option<&Bound<'_, PyList>>,
+        eval_y: Option<PyReadonlyArray1<'_, f64>>,
+        eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+        y_upper: Option<PyReadonlyArray1<'_, f64>>,
+        eval_y_upper: Option<PyReadonlyArray1<'_, f64>>,
+        pipeline: Option<PyRef<'_, CorePipeline>>,
+    ) -> PyResult<Self> {
+        let pipeline = pipeline.map(|p| p.inner.clone());
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let ecols = eval_columns.map(extract_columns).transpose()?;
+        let eds = ecols.as_ref().map(|c| build_dataset(c)).transpose()?;
+        let (y, w) = (opt_vec(&y)?, opt_vec(&sample_weight)?);
+        let (ey, ew) = (opt_vec(&eval_y)?, opt_vec(&eval_sample_weight)?);
+        let (c, ec) = (opt_vec(&y_upper)?, opt_vec(&eval_y_upper)?);
+        let kind = kind.to_string();
+        let params = params_json.to_string();
+        let model = py.detach(|| {
+            let eval = match (&eds, &ey) {
+                (Some(d), Some(y)) => Some(api::Eval {
+                    data: d,
+                    y,
+                    sample_weight: ew.as_deref(),
+                    y_upper: ec.as_deref(),
+                }),
+                _ => None,
+            };
+            api::fit(
+                &kind,
+                &ds,
+                y.as_deref(),
+                w.as_deref(),
+                c.as_deref(),
+                eval,
+                &params,
+                pipeline.as_ref(),
+            )
+        });
+        Ok(Self {
+            inner: model.map_err(to_py_err)?,
+        })
+    }
+
+    /// Compute a prediction view; returns a 2-D float64 array.
+    #[pyo3(signature = (columns, view, n_jobs=-1, y=None))]
+    fn predict<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        view: &str,
+        n_jobs: i32,
+        y: Option<PyReadonlyArray1<'py, f64>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let y = opt_vec(&y)?;
+        let n = ds.n_rows();
+        let view = view.to_string();
+        let (values, k) = py
+            .detach(|| api::predict(&self.inner, &ds, &view, y.as_deref(), n_jobs))
+            .map_err(to_py_err)?;
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n, k])?.into_any())
+    }
+
+    /// Interventional SHAP values of `columns` against the rows of `background`.
+    fn shap_interventional<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        background: &Bound<'py, PyList>,
+        n_jobs: i32,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let bg_cols = extract_columns(background)?;
+        let bg = build_dataset(&bg_cols)?;
+        let n = ds.n_rows();
+        let (values, k) = py
+            .detach(|| api::shap_interventional(&self.inner, &ds, &bg, n_jobs))
+            .map_err(to_py_err)?;
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n, k])?.into_any())
+    }
+
+    /// Proximities between the rows of `columns` and those of `other` (the same
+    /// rows when `None`); `oob` counts only trees where training rows are out of bag.
+    #[pyo3(signature = (columns, other, n_jobs, oob=false))]
+    fn proximity<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        other: Option<&Bound<'py, PyList>>,
+        n_jobs: i32,
+        oob: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let other_cols = other.map(extract_columns).transpose()?;
+        let other_ds = other_cols.as_deref().map(build_dataset).transpose()?;
+        let n = ds.n_rows();
+        let (values, k) = py
+            .detach(|| api::proximity_with(&self.inner, &ds, other_ds.as_ref(), oob, n_jobs))
+            .map_err(to_py_err)?;
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n, k])?.into_any())
+    }
+
+    /// Fitted attributes as a JSON string.
+    fn summary_json(&self) -> String {
+        api::summary_json(&self.inner)
+    }
+
+    /// Model kind ("forest", "boost", ...).
+    #[getter]
+    fn kind(&self) -> &'static str {
+        api::kind(&self.inner)
+    }
+
+    /// Serialise with a metadata string.
+    #[pyo3(signature = (metadata=""))]
+    fn to_bytes<'py>(&self, py: Python<'py>, metadata: &str) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, &self.inner.to_bytes_with_metadata(metadata))
+    }
+
+    /// Export as an ONNX model (`ai.onnx.ml.TreeEnsemble`), when representable exactly.
+    fn to_onnx<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = bamboo_forest_core::io::onnx::to_onnx(&self.inner).map_err(to_py_err)?;
+        Ok(PyBytes::new(py, &bytes))
+    }
+
+    /// Deserialise; returns `(model, metadata)`.
+    #[staticmethod]
+    fn from_bytes(data: &[u8]) -> PyResult<(Self, String)> {
+        let (inner, meta) = Model::from_bytes_with_metadata(data).map_err(to_py_err)?;
+        Ok((Self { inner }, meta))
+    }
+}
+
+/// A fitted feature pipeline (derived features: text tokens, geographic).
+#[pyclass(module = "bamboo_forest._core", name = "FeaturePipeline", frozen)]
+struct CorePipeline {
+    inner: FeaturePipeline,
+}
+
+#[pymethods]
+impl CorePipeline {
+    /// Parse a JSON specification and fit it on `columns` (learns text
+    /// vocabularies). Releases the GIL.
+    #[staticmethod]
+    fn fit(py: Python<'_>, spec_json: &str, columns: &Bound<'_, PyList>) -> PyResult<Self> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let spec = spec_json.to_string();
+        let inner = py
+            .detach(|| api::fit_pipeline(&spec, &ds))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
+    /// Derived features as `(name, kind, cardinality)`, in order.
+    fn output_specs(&self) -> Vec<(String, &'static str, u32)> {
+        self.inner
+            .output_specs()
+            .into_iter()
+            .map(|(name, kind)| match kind {
+                bamboo_forest_core::data::FeatureKind::Numerical => (name, "numerical", 0),
+                bamboo_forest_core::data::FeatureKind::Categorical { cardinality } => {
+                    (name, "categorical", cardinality)
+                }
+            })
+            .collect()
+    }
+}
+
+/// Coordinates `(x, y)` of point geometries given as WKB bytes or WKT / hex WKB /
+/// GeoJSON text; `None` and empty points give NaN. Returns an `(n, 2)` array.
+#[pyfunction]
+fn point_coordinates<'py>(
+    py: Python<'py>,
+    items: &Bound<'py, PyList>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let mut out = Vec::with_capacity(2 * items.len());
+    for (i, item) in items.iter().enumerate() {
+        let geometry = if item.is_none() {
+            None
+        } else if let Ok(b) = item.extract::<&[u8]>() {
+            Some(bamboo_forest_core::geo::Geometry::parse_bytes(b))
+        } else if let Ok(t) = item.extract::<&str>() {
+            Some(bamboo_forest_core::geo::Geometry::parse_text(t))
+        } else {
+            return Err(PyValueError::new_err(format!(
+                "point {i}: expected bytes or str, got {}",
+                item.get_type().name()?
+            )));
+        };
+        let c = match geometry.transpose().map_err(to_py_err)? {
+            None => [f64::NAN, f64::NAN],
+            Some(g) if g.is_empty() => [f64::NAN, f64::NAN],
+            Some(g) if g.lines.is_empty() && g.polygons.is_empty() && g.points.len() == 1 => {
+                g.points[0]
+            }
+            Some(_) => {
+                return Err(PyValueError::new_err(format!(
+                    "point {i}: geographic features need point geometries"
+                )));
+            }
+        };
+        out.extend(c);
+    }
+    let n = items.len();
+    Ok(PyArray1::from_vec(py, out).reshape([n, 2])?.into_any())
+}
+
+/// Parameter names accepted by a model kind (single source of truth: the core).
+#[pyfunction]
+fn param_names(kind: &str) -> PyResult<Vec<&'static str>> {
+    bamboo_forest_core::params::param_names(kind).map_err(to_py_err)
+}
+
+/// Version of the native core.
+#[pyfunction]
+fn core_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[pymodule]
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<CoreModel>()?;
+    m.add_class::<CorePipeline>()?;
+    m.add_class::<arrow::ArrowOwner>()?;
+    m.add_function(wrap_pyfunction!(arrow::arrow_columns, m)?)?;
+    m.add_function(wrap_pyfunction!(param_names, m)?)?;
+    m.add_function(wrap_pyfunction!(core_version, m)?)?;
+    m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;
+    Ok(())
+}

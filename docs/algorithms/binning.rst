@@ -87,5 +87,5 @@ otherwise collapses on zero.
 Adding a binner
 ---------------
 
-Binners live in ``crates/bamboo-core/src/binning/``; a new method only has to
+Binners live in ``crates/bamboo_forest_core/src/binning/``; a new method only has to
 return sorted, strictly increasing edges from the non-missing values of a column.

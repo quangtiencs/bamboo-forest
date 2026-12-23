@@ -6,9 +6,9 @@ dependencies and runs in Node.js (>= 22.6) and browsers.
 
 .. code-block:: ts
 
-   import { loadBamboo, RandomForestClassifier } from "@bamboo-ml/bamboo";
+   import { loadBambooForest, RandomForestClassifier } from "bamboo_forest";
 
-   const bb = await loadBamboo();                 // bundled bamboo.wasm
+   const bb = await loadBambooForest();                 // bundled bamboo_forest.wasm
    const clf = new RandomForestClassifier<string>(bb, { n_trees: 100 })
      .fit(rows, labels);                          // rows: number[][]
    const proba = clf.predictProba(rows);

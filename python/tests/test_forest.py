@@ -9,8 +9,8 @@ from sklearn.ensemble import RandomForestClassifier as SkRFC
 from sklearn.ensemble import RandomForestRegressor as SkRFR
 from sklearn.model_selection import train_test_split
 
-import bamboo
-from bamboo import RandomForestClassifier, RandomForestRegressor
+import bamboo_forest
+from bamboo_forest import RandomForestClassifier, RandomForestRegressor
 
 
 @pytest.mark.parametrize("loader", [load_breast_cancer, load_iris])
@@ -99,9 +99,9 @@ def test_params_clone_and_persistence(tmp_path):
     expected = clf.predict_proba(X)
     restored = pickle.loads(pickle.dumps(clf))
     np.testing.assert_array_equal(restored.predict_proba(X), expected)
-    path = tmp_path / "model.bamboo"
+    path = tmp_path / "model.bamboo_forest"
     clf.save(path)
-    loaded = bamboo.load(path)
+    loaded = bamboo_forest.load(path)
     assert isinstance(loaded, RandomForestClassifier)
     np.testing.assert_array_equal(loaded.predict_proba(X), expected)
     assert loaded.get_params() == clf.get_params()
@@ -116,7 +116,7 @@ def test_unknown_parameter_is_rejected():
 
 
 def test_not_fitted():
-    with pytest.raises(bamboo.NotFittedError):
+    with pytest.raises(bamboo_forest.NotFittedError):
         RandomForestClassifier().predict(np.zeros((2, 2)))
 
 

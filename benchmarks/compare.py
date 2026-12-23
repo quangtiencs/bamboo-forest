@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-import bamboo
+import bamboo_forest
 from sklearn.datasets import make_classification, make_friedman1
 from sklearn.ensemble import (
     HistGradientBoostingClassifier,
@@ -52,8 +52,8 @@ def main() -> None:
 
     print(f"classification n={n} p=40 (accuracy)")
     run(
-        "bamboo RandomForest",
-        bamboo.RandomForestClassifier(n_estimators=100),
+        "bamboo_forest RandomForest",
+        bamboo_forest.RandomForestClassifier(n_estimators=100),
         clf_data,
         accuracy_score,
     )
@@ -63,7 +63,7 @@ def main() -> None:
         clf_data,
         accuracy_score,
     )
-    run("bamboo Boost", bamboo.BoostClassifier(), clf_data, accuracy_score)
+    run("bamboo_forest Boost", bamboo_forest.BoostClassifier(), clf_data, accuracy_score)
     run(
         "sklearn HGB",
         HistGradientBoostingClassifier(max_iter=500),
@@ -91,8 +91,8 @@ def main() -> None:
 
     print(f"regression n={n} p=20 (R²)")
     run(
-        "bamboo RandomForest",
-        bamboo.RandomForestRegressor(n_estimators=100, max_features=0.33),
+        "bamboo_forest RandomForest",
+        bamboo_forest.RandomForestRegressor(n_estimators=100, max_features=0.33),
         reg_data,
         r2_score,
     )
@@ -102,7 +102,7 @@ def main() -> None:
         reg_data,
         r2_score,
     )
-    run("bamboo Boost", bamboo.BoostRegressor(), reg_data, r2_score)
+    run("bamboo_forest Boost", bamboo_forest.BoostRegressor(), reg_data, r2_score)
     run("sklearn HGB", HistGradientBoostingRegressor(max_iter=500), reg_data, r2_score)
     if importlib.util.find_spec("catboost"):
         from catboost import CatBoostRegressor

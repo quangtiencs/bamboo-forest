@@ -10,8 +10,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-import bamboo
-from bamboo import BoostClassifier, RandomForestClassifier, RandomForestRegressor
+import bamboo_forest
+from bamboo_forest import BoostClassifier, RandomForestClassifier, RandomForestRegressor
 
 UPPER = "POLYGON ((106 10, 107 11, 106 11, 106 10))"
 LOWER = "POLYGON ((106 10, 107 10, 107 11, 106 10))"
@@ -227,8 +227,8 @@ def test_persistence_keeps_the_geometries(rng, tmp_path):
     clf = BoostClassifier(
         n_estimators=10, geo_features=[("lat", "lng")], geo_processing=_layers()
     ).fit(X, y)
-    clf.save(tmp_path / "geo.bamboo")
-    back = bamboo.load(tmp_path / "geo.bamboo")
+    clf.save(tmp_path / "geo.bamboo_forest")
+    back = bamboo_forest.load(tmp_path / "geo.bamboo_forest")
     assert isinstance(back, BoostClassifier)
     np.testing.assert_array_equal(back.predict_proba(X), clf.predict_proba(X))
     assert back.geo_processing["layers"][0]["geometries"] == "<stored in the model>"

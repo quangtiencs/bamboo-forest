@@ -1,21 +1,21 @@
-Bamboo
-======
+Bamboo Forest
+=============
 
-Bamboo is a family of tree-based learners with a dependency-free Rust core and
+Bamboo Forest is a family of tree-based learners with a dependency-free Rust core and
 thin bindings for **Python** (primary), **Node.js** and **browsers**
 (WebAssembly).
 
-========================================  ===========================================
-Product                                    Estimators
-========================================  ===========================================
-Bamboo Random Forest                       :class:`~bamboo.RandomForestClassifier`, :class:`~bamboo.RandomForestRegressor`
-Bamboo Boost                               :class:`~bamboo.BoostClassifier`, :class:`~bamboo.BoostRegressor`
-Bamboo Density Estimation                  :class:`~bamboo.DensityForest`
-Bamboo Probabilistic Regression            :class:`~bamboo.ProbabilisticRegressor`
-Bamboo Isolation Forest                    :class:`~bamboo.IsolationForest`
-Bamboo Random Embeddings                   :class:`~bamboo.RandomTreesEmbedding`
-Categorical encoding                       :class:`~bamboo.OrderedTargetEncoder`
-========================================  ===========================================
+========================================  =============================================================================================
+Product                                   Estimators
+========================================  =============================================================================================
+Random forest                             :class:`~bamboo_forest.RandomForestClassifier`, :class:`~bamboo_forest.RandomForestRegressor`
+Gradient boosting                         :class:`~bamboo_forest.BoostClassifier`, :class:`~bamboo_forest.BoostRegressor`
+Density estimation                        :class:`~bamboo_forest.DensityForest`
+Probabilistic regression                  :class:`~bamboo_forest.ProbabilisticRegressor`
+Isolation forest                          :class:`~bamboo_forest.IsolationForest`
+Random tree embedding                     :class:`~bamboo_forest.RandomTreesEmbedding`
+Categorical encoding                      :class:`~bamboo_forest.OrderedTargetEncoder`
+========================================  =============================================================================================
 
 .. toctree::
    :maxdepth: 2

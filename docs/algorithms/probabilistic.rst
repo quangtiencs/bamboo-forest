@@ -1,7 +1,7 @@
 Probabilistic regression
 ========================
 
-Bamboo ProbReg follows NGBoost (Duan et al., ICML 2020): the conditional
+Probabilistic regression follows NGBoost (Duan et al., ICML 2020): the conditional
 distribution :math:`y \mid x \sim D(\theta(x))` has unconstrained parameters
 :math:`\theta` (e.g. :math:`(\mu, \log\sigma)`) learned by boosting with the
 **natural gradient** :math:`\mathcal I(\theta)^{-1}\nabla_\theta(-\log p)`, which
@@ -18,10 +18,10 @@ falling as predicted variances shrink), so early stopping is **on by default**:
 "auto"``) and training stops after 50 iterations without improvement.
 
 Held-out NLL against NGBoost 0.5 (500 iterations, its defaults) on 5 000-row
-synthetic problems, Bamboo with its defaults:
+synthetic problems, Bamboo Forest with its defaults:
 
 =====================  ==============  ==============
-Problem                NGBoost         Bamboo
+Problem                NGBoost         Bamboo Forest
 =====================  ==============  ==============
 Friedman #1, normal    1.823 (8.0 s)   1.646 (0.3 s)
 Poisson counts         2.226 (3.1 s)   2.225 (0.1 s)
@@ -206,7 +206,7 @@ normals; the predicted correlation was off by 0.06 on average (0.35 s to fit).
    >>> X = rng.uniform(-1, 1, size=(2000, 2))
    >>> e = rng.multivariate_normal([0, 0], [[1, 0.6], [0.6, 1]], size=2000)
    >>> Y = np.column_stack([X[:, 0], -X[:, 1]]) + e
-   >>> m = bamboo.ProbabilisticRegressor("multivariate_normal").fit(X, Y)
+   >>> m = bamboo_forest.ProbabilisticRegressor("multivariate_normal").fit(X, Y)
    >>> m.predict(X[:3]).shape, m.predict_covariance(X[:3]).shape
    ((3, 2), (3, 2, 2))
 
@@ -269,14 +269,14 @@ median was off by 5.6 % on average; imputing interval midpoints gave 12 %.
 .. testcode::
 
    import numpy as np
-   import bamboo
+   import bamboo_forest
 
    rng = np.random.default_rng(0)
    z = rng.normal(2.0, 1.0, size=2000)
    limit = 1.5  # values below the detection limit are only known to be < 1.5
    y = np.where(z < limit, -np.inf, z)
    upper = np.where(z < limit, limit, z)
-   model = bamboo.ProbabilisticRegressor("normal", n_estimators=1)
+   model = bamboo_forest.ProbabilisticRegressor("normal", n_estimators=1)
    model.fit(np.zeros((len(z), 1)), y, y_upper=upper)
    loc = model.predict_params(np.zeros((1, 1)))["loc"][0]
    print(round(loc, 1))
@@ -316,7 +316,7 @@ and of ``scipy.integrate`` in the Python tests.
    >>> rng = np.random.default_rng(0)
    >>> X = rng.uniform(size=(2000, 2))
    >>> y = 3 * X[:, 0] + rng.normal(size=2000)
-   >>> m = bamboo.ProbabilisticRegressor("normal").fit(X[:1500], y[:1500])
+   >>> m = bamboo_forest.ProbabilisticRegressor("normal").fit(X[:1500], y[:1500])
    >>> crps = m.crps(X[1500:], y[1500:])
    >>> mae = np.abs(m.predict(X[1500:]) - y[1500:])
    >>> bool(crps.mean() < mae.mean())   # a calibrated distribution beats its mean

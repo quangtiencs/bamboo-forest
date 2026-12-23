@@ -8,8 +8,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from bamboo import BoostClassifier, IsolationForest, RandomForestRegressor, _core
-from bamboo._data import _ARROW_CACHE
+from bamboo_forest import BoostClassifier, IsolationForest, RandomForestRegressor, _core
+from bamboo_forest._data import _ARROW_CACHE
 
 pl = pytest.importorskip("polars")
 

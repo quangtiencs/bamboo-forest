@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from sklearn.utils.estimator_checks import parametrize_with_checks
 
-import bamboo
+import bamboo_forest
 
 # Bootstrap / row subsampling make integer weights differ from repeated rows, as
 # for scikit-learn's own random forests.
@@ -15,15 +15,15 @@ _STOCHASTIC = {
 }
 
 ESTIMATORS: list[Any] = [
-    bamboo.RandomForestClassifier(n_estimators=5),
-    bamboo.RandomForestRegressor(n_estimators=5),
-    bamboo.BoostClassifier(n_estimators=50),
-    bamboo.BoostRegressor(n_estimators=100),
-    bamboo.ProbabilisticRegressor(n_estimators=50),
-    bamboo.IsolationForest(n_estimators=5),
-    bamboo.RandomTreesEmbedding(n_estimators=5),
-    bamboo.OrderedTargetEncoder(),
-    bamboo.FrequencyEncoder(),
+    bamboo_forest.RandomForestClassifier(n_estimators=5),
+    bamboo_forest.RandomForestRegressor(n_estimators=5),
+    bamboo_forest.BoostClassifier(n_estimators=50),
+    bamboo_forest.BoostRegressor(n_estimators=100),
+    bamboo_forest.ProbabilisticRegressor(n_estimators=50),
+    bamboo_forest.IsolationForest(n_estimators=5),
+    bamboo_forest.RandomTreesEmbedding(n_estimators=5),
+    bamboo_forest.OrderedTargetEncoder(),
+    bamboo_forest.FrequencyEncoder(),
 ]
 
 
@@ -44,14 +44,14 @@ _ISOLATION = {
 
 
 def _expected_failures(estimator: Any) -> dict[str, str]:
-    if isinstance(estimator, bamboo.OrderedTargetEncoder):
+    if isinstance(estimator, bamboo_forest.OrderedTargetEncoder):
         return _ENCODER
-    if isinstance(estimator, bamboo.IsolationForest):
+    if isinstance(estimator, bamboo_forest.IsolationForest):
         return _ISOLATION
-    return {} if isinstance(estimator, bamboo.RandomTreesEmbedding) else _STOCHASTIC
+    return {} if isinstance(estimator, bamboo_forest.RandomTreesEmbedding) else _STOCHASTIC
 
 
-# Bamboo deliberately does not inherit from sklearn.base.BaseEstimator (no
+# Bamboo Forest deliberately does not inherit from sklearn.base.BaseEstimator (no
 # dependency); the checks verify that it behaves like one. The warning about it is
 # raised while the checks are generated.
 with warnings.catch_warnings():
@@ -67,8 +67,8 @@ def test_sklearn_compatible(estimator: Any, check: Any) -> None:
 def test_is_classifier_and_regressor() -> None:
     from sklearn.base import is_classifier, is_outlier_detector, is_regressor
 
-    assert is_classifier(bamboo.BoostClassifier())
-    assert is_regressor(bamboo.RandomForestRegressor())
-    assert is_outlier_detector(bamboo.IsolationForest())
-    with pytest.raises(bamboo.NotFittedError):
-        bamboo.BoostRegressor().predict([[0.0]])
+    assert is_classifier(bamboo_forest.BoostClassifier())
+    assert is_regressor(bamboo_forest.RandomForestRegressor())
+    assert is_outlier_detector(bamboo_forest.IsolationForest())
+    with pytest.raises(bamboo_forest.NotFittedError):
+        bamboo_forest.BoostRegressor().predict([[0.0]])

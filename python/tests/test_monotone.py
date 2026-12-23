@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 
 @pytest.fixture
@@ -24,9 +24,11 @@ def _profile(model, x: np.ndarray, feature: int, row: int = 0) -> np.ndarray:
 
 
 ESTIMATORS = [
-    lambda c: bamboo.BoostRegressor(n_estimators=100, monotone_constraints=c),
-    lambda c: bamboo.BoostRegressor(n_estimators=100, growth="leafwise", monotone_constraints=c),
-    lambda c: bamboo.RandomForestRegressor(n_estimators=20, monotone_constraints=c),
+    lambda c: bamboo_forest.BoostRegressor(n_estimators=100, monotone_constraints=c),
+    lambda c: bamboo_forest.BoostRegressor(
+        n_estimators=100, growth="leafwise", monotone_constraints=c
+    ),
+    lambda c: bamboo_forest.RandomForestRegressor(n_estimators=20, monotone_constraints=c),
 ]
 
 
@@ -41,7 +43,7 @@ def test_predictions_are_monotone(data, make):
 
 def test_binary_classifier_probability_is_monotone(data):
     x, y = data
-    m = bamboo.BoostClassifier(n_estimators=100, monotone_constraints={0: 1}).fit(x, y > 0)
+    m = bamboo_forest.BoostClassifier(n_estimators=100, monotone_constraints={0: 1}).fit(x, y > 0)
     grid = np.linspace(-3, 3, 61)
     probe = np.repeat(x[:1], len(grid), axis=0)
     probe[:, 0] = grid
@@ -52,9 +54,9 @@ def test_poisson_rate_is_monotone():
     rng = np.random.default_rng(1)
     x = rng.uniform(size=(3000, 2))
     y = rng.poisson(np.exp(x[:, 0] + 0.3 * np.sin(12 * x[:, 0])))
-    m = bamboo.ProbabilisticRegressor("poisson", n_estimators=200, monotone_constraints=[1, 0]).fit(
-        x, y
-    )
+    m = bamboo_forest.ProbabilisticRegressor(
+        "poisson", n_estimators=200, monotone_constraints=[1, 0]
+    ).fit(x, y)
     grid = np.linspace(0, 1, 50)
     probe = np.column_stack([grid, np.full(50, 0.5)])
     assert np.all(np.diff(m.predict(probe)) >= -1e-12)
@@ -70,13 +72,13 @@ def test_dataframe_names_and_unconstrained_categoricals():
         }
     )
     y = 0.05 * df["age"].to_numpy() + rng.normal(size=1000)
-    m = bamboo.BoostRegressor(n_estimators=50, monotone_constraints={"age": 1}).fit(df, y)
+    m = bamboo_forest.BoostRegressor(n_estimators=50, monotone_constraints={"age": 1}).fit(df, y)
     probe = pd.DataFrame(
         {"age": np.linspace(18, 80, 40), "region": pd.Categorical(["n"] * 40, ["e", "n", "s"])}
     )
     assert np.all(np.diff(m.predict(probe)) >= -1e-12)
     with pytest.raises(ValueError, match="categorical"):
-        bamboo.BoostRegressor(monotone_constraints={"region": 1}).fit(df, y)
+        bamboo_forest.BoostRegressor(monotone_constraints={"region": 1}).fit(df, y)
 
 
 @pytest.mark.parametrize(
@@ -91,12 +93,14 @@ def test_dataframe_names_and_unconstrained_categoricals():
 def test_invalid_constraints(data, constraints, match):
     x, y = data
     with pytest.raises(ValueError, match=match):
-        bamboo.BoostRegressor(monotone_constraints=constraints).fit(x, y)
+        bamboo_forest.BoostRegressor(monotone_constraints=constraints).fit(x, y)
 
 
 def test_multi_output_models_reject_constraints(data):
     x, y = data
     with pytest.raises(ValueError, match="single output"):
-        bamboo.BoostClassifier(monotone_constraints=[1, 0, 0]).fit(x, np.digitize(y, [-1, 1]))
+        bamboo_forest.BoostClassifier(monotone_constraints=[1, 0, 0]).fit(
+            x, np.digitize(y, [-1, 1])
+        )
     with pytest.raises(ValueError, match="single output"):
-        bamboo.ProbabilisticRegressor("normal", monotone_constraints=[1, 0, 0]).fit(x, y)
+        bamboo_forest.ProbabilisticRegressor("normal", monotone_constraints=[1, 0, 0]).fit(x, y)

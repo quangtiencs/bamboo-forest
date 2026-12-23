@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 _RNG = np.random.default_rng(0)
 _N = 50
@@ -32,19 +32,19 @@ CASES: dict[str, tuple[np.ndarray, np.ndarray]] = {
 }
 
 ESTIMATORS: dict[str, Callable[[], Any]] = {
-    "rf_regressor": lambda: bamboo.RandomForestRegressor(n_estimators=5),
-    "rf_classifier": lambda: bamboo.RandomForestClassifier(n_estimators=5),
-    "boost_regressor": lambda: bamboo.BoostRegressor(n_estimators=10),
-    "boost_classifier": lambda: bamboo.BoostClassifier(n_estimators=10),
-    "boost_leafwise": lambda: bamboo.BoostRegressor(n_estimators=10, growth="leafwise"),
-    "probreg_normal": lambda: bamboo.ProbabilisticRegressor(n_estimators=10),
-    "probreg_gamma": lambda: bamboo.ProbabilisticRegressor("gamma", n_estimators=10),
-    "isolation": lambda: bamboo.IsolationForest(n_estimators=5),
-    "embedding": lambda: bamboo.RandomTreesEmbedding(n_estimators=5),
-    "density_tree": lambda: bamboo.DensityForest(n_estimators=1, sample_fraction=1.0),
-    "density_forest": lambda: bamboo.DensityForest(n_estimators=5),
-    "target_encoder": lambda: bamboo.OrderedTargetEncoder(),
-    "frequency_encoder": lambda: bamboo.FrequencyEncoder(),
+    "rf_regressor": lambda: bamboo_forest.RandomForestRegressor(n_estimators=5),
+    "rf_classifier": lambda: bamboo_forest.RandomForestClassifier(n_estimators=5),
+    "boost_regressor": lambda: bamboo_forest.BoostRegressor(n_estimators=10),
+    "boost_classifier": lambda: bamboo_forest.BoostClassifier(n_estimators=10),
+    "boost_leafwise": lambda: bamboo_forest.BoostRegressor(n_estimators=10, growth="leafwise"),
+    "probreg_normal": lambda: bamboo_forest.ProbabilisticRegressor(n_estimators=10),
+    "probreg_gamma": lambda: bamboo_forest.ProbabilisticRegressor("gamma", n_estimators=10),
+    "isolation": lambda: bamboo_forest.IsolationForest(n_estimators=5),
+    "embedding": lambda: bamboo_forest.RandomTreesEmbedding(n_estimators=5),
+    "density_tree": lambda: bamboo_forest.DensityForest(n_estimators=1, sample_fraction=1.0),
+    "density_forest": lambda: bamboo_forest.DensityForest(n_estimators=5),
+    "target_encoder": lambda: bamboo_forest.OrderedTargetEncoder(),
+    "frequency_encoder": lambda: bamboo_forest.FrequencyEncoder(),
 }
 _UNSUPERVISED = {"isolation", "embedding", "density_tree", "density_forest", "frequency_encoder"}
 

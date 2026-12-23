@@ -13,7 +13,7 @@ checks, without importing scikit-learn: they work in pipelines, ``clone``,
    >>> from sklearn.datasets import make_classification
    >>> from sklearn.model_selection import cross_val_score
    >>> X, y = make_classification(n_samples=300, random_state=0)
-   >>> scores = cross_val_score(bamboo.BoostClassifier(n_estimators=50), X, y, cv=3)
+   >>> scores = cross_val_score(bamboo_forest.BoostClassifier(n_estimators=50), X, y, cv=3)
    >>> bool(scores.mean() > 0.8)
    True
 
@@ -23,7 +23,7 @@ for distributions), not R².
 Random forests
 --------------
 
-:class:`~bamboo.RandomForestClassifier` and :class:`~bamboo.RandomForestRegressor`
+:class:`~bamboo_forest.RandomForestClassifier` and :class:`~bamboo_forest.RandomForestRegressor`
 reproduce scikit-learn's estimators (bootstrap, ``max_features``, out-of-bag
 score, MDI importances) on histogram trees. The same classes cover
 Extremely Randomized Trees (``splitter="random", bootstrap=False``),
@@ -31,7 +31,7 @@ honest forests (``honest=True``) and other growth policies.
 
 .. doctest::
 
-   >>> et = bamboo.RandomForestClassifier(n_estimators=30, splitter="random",
+   >>> et = bamboo_forest.RandomForestClassifier(n_estimators=30, splitter="random",
    ...                                    bootstrap=False).fit(X, y)
    >>> et.feature_importances_.shape
    (20,)
@@ -45,7 +45,7 @@ conditional quantiles without any distributional assumption (see
 
    >>> xq = np.random.default_rng(4).uniform(size=(2000, 1))
    >>> yq = xq[:, 0] + xq[:, 0] * np.random.default_rng(5).exponential(size=2000)
-   >>> qrf = bamboo.RandomForestRegressor(n_estimators=50, min_samples_leaf=10,
+   >>> qrf = bamboo_forest.RandomForestRegressor(n_estimators=50, min_samples_leaf=10,
    ...                                    store_leaf_targets=True).fit(xq, yq)
    >>> lo, hi = qrf.predict_interval(np.array([[0.1], [0.9]]), coverage=0.8).T
    >>> bool(hi[1] - lo[1] > hi[0] - lo[0])  # wider where the noise is larger
@@ -54,7 +54,7 @@ conditional quantiles without any distributional assumption (see
 Boosting
 --------
 
-:class:`~bamboo.BoostRegressor` / :class:`~bamboo.BoostClassifier` default to
+:class:`~bamboo_forest.BoostRegressor` / :class:`~bamboo_forest.BoostClassifier` default to
 CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
 ``eval_set`` or ``validation_fraction``:
 
@@ -62,7 +62,7 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
 
    >>> from sklearn.datasets import make_friedman1
    >>> X, y = make_friedman1(n_samples=800, random_state=0)
-   >>> reg = bamboo.BoostRegressor(n_estimators=2000, learning_rate=0.3,
+   >>> reg = bamboo_forest.BoostRegressor(n_estimators=2000, learning_rate=0.3,
    ...                             early_stopping_rounds=20,
    ...                             validation_fraction=0.2).fit(X, y)
    >>> reg.n_trees_ == reg.best_iteration_ + 1
@@ -102,7 +102,7 @@ with the bootstrap): with few trees some pairs have none and get NaN.
 
 .. doctest::
 
-   >>> rf = bamboo.RandomForestRegressor(n_estimators=200).fit(X, y)
+   >>> rf = bamboo_forest.RandomForestRegressor(n_estimators=200).fit(X, y)
    >>> oob = rf.proximity(X, oob=True)
    >>> oob.shape == (len(X), len(X)), bool(np.allclose(oob, oob.T))
    (True, True)
@@ -118,7 +118,7 @@ a mapping from feature names / indices); see :doc:`../algorithms/trees`:
 
    >>> x = np.random.default_rng(1).uniform(size=(1000, 2))
    >>> y = x[:, 0] + 0.3 * np.sin(12 * x[:, 0]) + x[:, 1]
-   >>> mono = bamboo.BoostRegressor(n_estimators=100, monotone_constraints=[1, 0]).fit(x, y)
+   >>> mono = bamboo_forest.BoostRegressor(n_estimators=100, monotone_constraints=[1, 0]).fit(x, y)
    >>> grid = np.column_stack([np.linspace(0, 1, 50), np.full(50, 0.5)])
    >>> bool(np.all(np.diff(mono.predict(grid)) >= 0))
    True
@@ -131,7 +131,7 @@ tree path; with one group per feature the model is additive (a GAM):
 
 .. doctest::
 
-   >>> gam = bamboo.BoostRegressor(n_estimators=100, interaction_constraints=[[0], [1]])
+   >>> gam = bamboo_forest.BoostRegressor(n_estimators=100, interaction_constraints=[[0], [1]])
    >>> gam = gam.fit(x, y)
    >>> lo, hi = np.array([[0.2, 0.1], [0.2, 0.9]]), np.array([[0.8, 0.1], [0.8, 0.9]])
    >>> d = gam.predict(hi) - gam.predict(lo)  # effect of x0, at two values of x1
@@ -141,14 +141,14 @@ tree path; with one group per feature the model is additive (a GAM):
 Probabilistic regression
 ------------------------
 
-:class:`~bamboo.ProbabilisticRegressor` predicts a whole distribution:
+:class:`~bamboo_forest.ProbabilisticRegressor` predicts a whole distribution:
 
 .. doctest::
 
    >>> rng = np.random.default_rng(0)
    >>> x = rng.uniform(size=(2000, 1))
    >>> counts = rng.poisson(1 + 4 * x[:, 0])
-   >>> m = bamboo.ProbabilisticRegressor("poisson", n_estimators=100).fit(x, counts)
+   >>> m = bamboo_forest.ProbabilisticRegressor("poisson", n_estimators=100).fit(x, counts)
    >>> sorted(m.predict_params(x[:3]))
    ['rate']
 
@@ -175,7 +175,7 @@ so the outcome is only known to exceed ``y``:
    >>> event = np.exp(1 + xs[:, 0]) * rng.weibull(1.5, size=3000)
    >>> end_of_study = rng.exponential(4.0, size=3000)
    >>> t, still_alive = np.minimum(event, end_of_study), event > end_of_study
-   >>> surv = bamboo.ProbabilisticRegressor("weibull").fit(xs, t, censored=still_alive)
+   >>> surv = bamboo_forest.ProbabilisticRegressor("weibull").fit(xs, t, censored=still_alive)
    >>> surv.predict_quantiles(xs[:2], 0.5).shape
    (2,)
 
@@ -192,7 +192,7 @@ the raw distribution parameters of a probabilistic regressor):
 
    >>> x = rng.normal(size=(500, 3))
    >>> y = 2 * x[:, 0] + x[:, 1] ** 2
-   >>> booster = bamboo.BoostRegressor(n_estimators=50).fit(x, y)
+   >>> booster = bamboo_forest.BoostRegressor(n_estimators=50).fit(x, y)
    >>> phi = booster.shap_values(x)
    >>> phi.shape
    (500, 4)
@@ -236,17 +236,17 @@ for new data:
 
    >>> codes = np.random.default_rng(2).integers(0, 50, size=(1000, 1))
    >>> target = codes[:, 0] % 7 + np.random.default_rng(3).normal(size=1000)
-   >>> enc = bamboo.OrderedTargetEncoder()
+   >>> enc = bamboo_forest.OrderedTargetEncoder()
    >>> train_features = enc.fit_transform(codes, target)
    >>> enc.transform(codes[:3]).shape
    (3, 1)
 
-:class:`~bamboo.FrequencyEncoder` needs no target: each category becomes its
+:class:`~bamboo_forest.FrequencyEncoder` needs no target: each category becomes its
 share of the training rows.
 
 .. doctest::
 
-   >>> bamboo.FrequencyEncoder().fit(codes).transform(codes[:2]).shape
+   >>> bamboo_forest.FrequencyEncoder().fit(codes).transform(codes[:2]).shape
    (2, 1)
 
 Density estimation, anomalies, embeddings
@@ -255,12 +255,12 @@ Density estimation, anomalies, embeddings
 .. doctest::
 
    >>> Z = rng.normal(size=(1000, 2))
-   >>> dens = bamboo.DensityForest(n_estimators=20).fit(Z)
+   >>> dens = bamboo_forest.DensityForest(n_estimators=20).fit(Z)
    >>> bool(dens.density(np.zeros((1, 2)))[0] > dens.density(np.full((1, 2), 2.5))[0])
    True
-   >>> iso = bamboo.IsolationForest().fit(Z)
+   >>> iso = bamboo_forest.IsolationForest().fit(Z)
    >>> iso.predict(np.array([[0.0, 0.0], [8.0, 8.0]])).tolist()
    [1, -1]
-   >>> emb = bamboo.RandomTreesEmbedding(n_estimators=5, max_depth=3).fit(Z)
+   >>> emb = bamboo_forest.RandomTreesEmbedding(n_estimators=5, max_depth=3).fit(Z)
    >>> emb.transform(Z[:2]).sum(axis=1).tolist()
    [5.0, 5.0]

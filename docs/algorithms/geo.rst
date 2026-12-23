@@ -2,7 +2,7 @@ Geographic features
 ===================
 
 Geographic features are derived inside the core by a *feature pipeline*
-(``bamboo-core::features``, ADR-19) from raw coordinate columns and reference
+(``bamboo_forest_core::features``, ADR-19) from raw coordinate columns and reference
 layers of geometries. The pipeline is fitted with the model and stored in its
 binary file, so Python and JavaScript compute the same values. Usage is described
 in :ref:`geographic-features`.

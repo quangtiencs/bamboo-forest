@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 
 def _data() -> tuple[np.ndarray, np.ndarray]:
@@ -17,10 +17,10 @@ def _data() -> tuple[np.ndarray, np.ndarray]:
 @pytest.mark.parametrize(
     "est",
     [
-        bamboo.RandomForestRegressor(n_estimators=10),
-        bamboo.BoostRegressor(n_estimators=40),
-        bamboo.BoostRegressor(n_estimators=40, growth="leafwise"),
-        bamboo.ProbabilisticRegressor(n_estimators=40),
+        bamboo_forest.RandomForestRegressor(n_estimators=10),
+        bamboo_forest.BoostRegressor(n_estimators=40),
+        bamboo_forest.BoostRegressor(n_estimators=40, growth="leafwise"),
+        bamboo_forest.ProbabilisticRegressor(n_estimators=40),
     ],
     ids=repr,
 )
@@ -43,7 +43,7 @@ def test_boosted_leaf_embedding_feeds_a_linear_model():
     from sklearn.preprocessing import OneHotEncoder
 
     x, y = _data()
-    gb = bamboo.BoostRegressor(n_estimators=50).fit(x[:2000], y[:2000])
+    gb = bamboo_forest.BoostRegressor(n_estimators=50).fit(x[:2000], y[:2000])
     enc = OneHotEncoder(handle_unknown="ignore").fit(gb.apply(x[:2000]))
     lin = Ridge(alpha=1.0).fit(enc.transform(gb.apply(x[:2000])), y[:2000])
     score = lin.score(enc.transform(gb.apply(x[2000:])), y[2000:])
@@ -71,9 +71,9 @@ def test_boosted_leaf_embedding_feeds_a_linear_model():
 @pytest.mark.parametrize(
     "est",
     [
-        bamboo.RandomForestClassifier(n_estimators=30),
-        bamboo.BoostRegressor(n_estimators=20),
-        bamboo.ProbabilisticRegressor(n_estimators=20),
+        bamboo_forest.RandomForestClassifier(n_estimators=30),
+        bamboo_forest.BoostRegressor(n_estimators=20),
+        bamboo_forest.ProbabilisticRegressor(n_estimators=20),
     ],
     ids=repr,
 )
@@ -93,7 +93,7 @@ def test_forest_proximity_finds_the_class_structure():
     rng = np.random.default_rng(3)
     x = np.vstack([rng.normal(-2, 1, size=(200, 5)), rng.normal(2, 1, size=(200, 5))])
     y = np.repeat([0, 1], 200)
-    rf = bamboo.RandomForestClassifier(n_estimators=100).fit(x, y)
+    rf = bamboo_forest.RandomForestClassifier(n_estimators=100).fit(x, y)
     prox = rf.proximity(x)
     same = prox[y[:, None] == y[None, :]].mean()
     other = prox[y[:, None] != y[None, :]].mean()
@@ -106,5 +106,5 @@ def test_classifier_with_categorical_target_statistics():
     y = (codes % 3 == 0).astype(int)
     pd = pytest.importorskip("pandas")
     df = pd.DataFrame({"c": pd.Categorical(codes), "x": rng.normal(size=2000)})
-    clf = bamboo.BoostClassifier(n_estimators=20).fit(df, y)
+    clf = bamboo_forest.BoostClassifier(n_estimators=20).fit(df, y)
     assert clf.apply(df).shape == (2000, clf.n_trees_)

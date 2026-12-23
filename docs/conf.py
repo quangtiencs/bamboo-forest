@@ -1,4 +1,4 @@
-"""Sphinx configuration for Bamboo."""
+"""Sphinx configuration for Bamboo Forest."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "_ext"))
 
-import bamboo  # noqa: E402  (needs the built extension: `make dev`)
+import bamboo_forest  # noqa: E402  (needs the built extension: `make dev`)
 
-project = "Bamboo"
-author = "Bamboo developers"
-release = bamboo.__version__
+project = "Bamboo Forest"
+author = "Bamboo Forest developers"
+release = bamboo_forest.__version__
 version = release
 
 extensions = [
@@ -19,7 +19,7 @@ extensions = [
     "sphinx.ext.doctest",
     "sphinx.ext.mathjax",
     "sphinx.ext.napoleon",
-    "bamboo_params",
+    "bamboo_forest_params",
 ]
 
 autodoc_default_options = {
@@ -35,4 +35,4 @@ nitpicky = False
 exclude_patterns = ["_build"]
 html_theme = "alabaster"
 html_static_path: list[str] = []
-doctest_global_setup = "import numpy as np\nimport bamboo"
+doctest_global_setup = "import numpy as np\nimport bamboo_forest"

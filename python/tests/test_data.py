@@ -3,8 +3,8 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from bamboo import BoostClassifier, RandomForestClassifier, RandomForestRegressor
-from bamboo._data import infer_schema, to_core_columns
+from bamboo_forest import BoostClassifier, RandomForestClassifier, RandomForestRegressor
+from bamboo_forest._data import infer_schema, to_core_columns
 
 
 def test_numpy_columns_are_zero_copy(rng):
@@ -135,7 +135,7 @@ def test_models_saved_with_python_tokenisation_still_load() -> None:
     """Before the core pipeline, Python tokenised text into ``column:token`` features."""
     import json
 
-    from bamboo._data import FeatureInfo
+    from bamboo_forest._data import FeatureInfo
 
     texts = np.array(
         ["cheap pills", "team meeting", "cheap watches", "meeting notes"] * 10, dtype=object

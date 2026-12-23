@@ -1,7 +1,11 @@
-# AGENTS.md — Bamboo
+# AGENTS.md — Bamboo Forest
 
-Bamboo is a family of tree-based learning algorithms with a Rust core and thin
+Bamboo Forest is a family of tree-based learning algorithms with a Rust core and thin
 bindings for Python (primary), Node.js / browsers (WebAssembly).
+
+The name is **Bamboo Forest** in prose and `bamboo_forest` for every package, module,
+crate and file (`bamboo_forest_core`, `bamboo_forest.wasm`, ...; ADR-24). Never
+`bamboo`, `bamboo-ml` or `bamboo_random_forest`.
 
 This file is the contract for humans and coding agents working in this repo.
 Read it fully before changing code. Keep it short and up to date: if a rule here
@@ -16,19 +20,19 @@ becomes wrong, fix the rule in the same change.
 
 | Product | Python class(es) | Core module | Reference to match / beat |
 |---|---|---|---|
-| Bamboo Random Forest | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTrees*` (via `splitter="random"`) | `models::forest` | scikit-learn RandomForest |
-| Bamboo Boost | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
-| Bamboo Density Estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
-| Bamboo Probabilistic Regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
-| Bamboo Isolation Forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
-| Bamboo Random Embeddings | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
+| Random forest | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTrees*` (via `splitter="random"`) | `models::forest` | scikit-learn RandomForest |
+| Gradient boosting | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
+| Density estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
+| Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
+| Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
+| Random tree embedding | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
 | Categorical encoding | `OrderedTargetEncoder` | `encoding` + `models::encoder` | CatBoost target statistics |
 
 ## Repository layout
 
 ```
 Cargo.toml                 Rust workspace
-crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
+crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/data/                Column views (zero-copy, strided), Dataset, feature types
   src/binning/             Discretizers: quantile (sklearn HGB-like, default), greedy log-sum (CatBoost-like)
   src/encoding/            Standalone categorical encoders (ordered target statistics, ...)
@@ -46,11 +50,11 @@ crates/bamboo-core/        Pure Rust core. ZERO third-party dependencies.
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
-crates/bamboo-python/      PyO3 extension module `bamboo._core` (deps: pyo3, numpy)
-crates/bamboo-wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
-python/                    Python package `bamboo` (pyproject.toml, maturin), tests
+crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (deps: pyo3, numpy)
+crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
+python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests
 LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
-js/                        TypeScript package `@bamboo-ml/bamboo` wrapping the wasm module (Node + browser)
+js/                        TypeScript package `bamboo_forest` wrapping the wasm module (Node + browser)
 docs/                      Sphinx documentation (user guide, algorithms, design, API)
 scripts/                   Repo tooling (e.g. Python->JS interop check)
 Makefile                   The single entry point for every dev task
@@ -67,7 +71,7 @@ make lint         # clippy -D warnings, ruff check, biome lint
 make typecheck    # ty (Python), tsc --noEmit (TS); Rust is type-checked by clippy
 make test         # cargo test, pytest (+doctests), node --test, Python->JS interop
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
-make wasm         # build crates/bamboo-wasm -> js/wasm/bamboo.wasm
+make wasm         # build crates/bamboo_forest_wasm -> js/wasm/bamboo_forest.wasm
 make bench        # rough core training timings
 make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean environments
 make commits      # commit messages follow Conventional Commits (also part of make lint)
@@ -111,9 +115,9 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
 
 ## Dependency policy
 
-- `bamboo-core`: **no dependencies** (std only). Write small things yourself (RNG,
+- `bamboo_forest_core`: **no dependencies** (std only). Write small things yourself (RNG,
   thread helpers, special functions, JSON params, binary IO). Ask before adding one.
-- `bamboo-python`: only `pyo3` and `numpy`.
+- `bamboo_forest_python`: only `pyo3` and `numpy`.
 - Python runtime dependency: `numpy` only. pandas / polars / pyarrow are optional,
   detected by duck typing (never imported at module import time).
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
@@ -155,8 +159,8 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
 ## Conventions
 
 - Rust: edition 2024, `cargo fmt`, `cargo clippy --all-targets -- -D warnings`.
-  `unsafe` is forbidden in `bamboo-core` (`#![forbid(unsafe_code)]`); it is allowed only
-  at FFI boundaries (`bamboo-python` numpy buffers, `bamboo-wasm` exports), each block
+  `unsafe` is forbidden in `bamboo_forest_core` (`#![forbid(unsafe_code)]`); it is allowed only
+  at FFI boundaries (`bamboo_forest_python` numpy buffers, `bamboo_forest_wasm` exports), each block
   with a `// SAFETY:` comment.
 - Adding a model parameter: add it in `params.rs` (name + default), use it in the
   model config, then expose it in Python (`__init__` + `_docs.PARAMS`) and mention it
@@ -168,7 +172,7 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   Defaults: `random_state=0` (deterministic, ADR-6).
 - TypeScript: strict mode + `erasableSyntaxOnly` (tests run on Node's type stripping,
   no build step), biome for lint + format, ESM only.
-- Other libraries are named (in code, comments, docs, README) only when Bamboo
+- Other libraries are named (in code, comments, docs, README) only when Bamboo Forest
   benchmarks against them, imports them (dependencies, optional inputs, test
   oracles), or implements a method taken from them (e.g. CatBoost's ordered target
   statistics, scikit-learn's quantile binner). Otherwise describe the technique, and
@@ -180,18 +184,18 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
 
 - API reference is generated from docstrings (sphinx autodoc) — never hand-copy
   signatures into `.rst` files.
-- Every hyper-parameter of every estimator is documented through `bamboo/_docs.py`;
+- Every hyper-parameter of every estimator is documented through `bamboo_forest/_docs.py`;
   `python/tests/test_docs_consistency.py` checks that every Python parameter either
-  maps to a core parameter (`bamboo.param_names(kind)`, single source of truth in
-  `crates/bamboo-core/src/params.rs`) or is declared Python-only.
+  maps to a core parameter (`bamboo_forest.param_names(kind)`, single source of truth in
+  `crates/bamboo_forest_core/src/params.rs`) or is declared Python-only.
 - Code examples in `docs/` are executed (`sphinx.ext.doctest`) by `make docs`.
 - Algorithmic choices go into `docs/algorithms/*.rst`; architectural decisions are
   numbered entries in `docs/design/decisions.rst` (append, never rewrite history).
   A change in behavior updates the matching page in the same commit.
 - `docs/design/roadmap.rst` is the living status list (implemented / planned). Update
   it when you finish or start a feature.
-- `.. bamboo-params:: <kind>` (docs/_ext) renders the core's parameter names at build
-  time; Python docstring parameter sections are generated from `bamboo/_docs.py`
+- `.. bamboo-forest-params:: <kind>` (docs/_ext) renders the core's parameter names at build
+  time; Python docstring parameter sections are generated from `bamboo_forest/_docs.py`
   (`@document`), which raises at import time if a constructor argument is undocumented.
 
 ## Status

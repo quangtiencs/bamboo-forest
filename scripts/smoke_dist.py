@@ -15,18 +15,18 @@ import tarfile
 import tempfile
 
 PY_CHECK = """
-import numpy as np, bamboo
+import numpy as np, bamboo_forest
 rng = np.random.default_rng(0)
 X = rng.normal(size=(300, 4)); y = X[:, 0] + 0.1 * rng.normal(size=300)
-m = bamboo.BoostRegressor(n_estimators=20).fit(X, y)
+m = bamboo_forest.BoostRegressor(n_estimators=20).fit(X, y)
 assert m.score(X, y) > 0.8, m.score(X, y)
-assert bamboo.__file__.find("site-packages") >= 0, bamboo.__file__
-print("wheel OK:", bamboo.__file__)
+assert bamboo_forest.__file__.find("site-packages") >= 0, bamboo_forest.__file__
+print("wheel OK:", bamboo_forest.__file__)
 """
 
 JS_CHECK = """
-import { loadBamboo, RandomForestRegressor } from "@bamboo-ml/bamboo";
-const bb = await loadBamboo();
+import { loadBambooForest, RandomForestRegressor } from "bamboo_forest";
+const bb = await loadBambooForest();
 const X = Array.from({ length: 200 }, (_, i) => [i / 200, (i * 7) % 13]);
 const y = X.map(([a]) => 3 * (a ?? 0));
 const m = new RandomForestRegressor(bb, { n_trees: 20 }).fit(X, y);
@@ -53,7 +53,7 @@ def main(dist: str) -> None:
         run([py, "-I", "-c", PY_CHECK], cwd=tmp)
 
         app = os.path.join(tmp, "app")
-        pkg = os.path.join(app, "node_modules", "@bamboo-ml", "bamboo")
+        pkg = os.path.join(app, "node_modules", "bamboo_forest")
         os.makedirs(pkg)
         with tarfile.open(tarballs[0]) as tar:
             tar.extractall(os.path.join(tmp, "npm"), filter="data")

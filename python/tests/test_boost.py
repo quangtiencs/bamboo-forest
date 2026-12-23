@@ -7,7 +7,7 @@ from sklearn.datasets import load_breast_cancer, make_classification, make_fried
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.model_selection import train_test_split
 
-from bamboo import BoostClassifier, BoostRegressor
+from bamboo_forest import BoostClassifier, BoostRegressor
 
 
 def test_regression_competitive_with_hgb():

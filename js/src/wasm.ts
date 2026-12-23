@@ -1,10 +1,10 @@
 /**
- * Low-level access to the Bamboo WebAssembly module (raw C ABI, see
- * crates/bamboo-wasm/src/lib.rs). Users normally go through `index.ts`.
+ * Low-level access to the Bamboo Forest WebAssembly module (raw C ABI, see
+ * crates/bamboo_forest_wasm/src/lib.rs). Users normally go through `index.ts`.
  */
 
-/** Exports of `bamboo.wasm`. Pointers are byte offsets into `memory`. */
-export interface BambooExports {
+/** Exports of `bamboo_forest.wasm`. Pointers are byte offsets into `memory`. */
+export interface BambooForestExports {
   memory: WebAssembly.Memory;
   bb_alloc(size: number): number;
   bb_free(ptr: number, size: number): void;
@@ -78,8 +78,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /** Error raised by the native core (invalid data, parameters, corrupted model...). */
-export class BambooError extends Error {
-  override name = "BambooError";
+export class BambooForestError extends Error {
+  override name = "BambooForestError";
 }
 
 function isNode(): boolean {
@@ -95,25 +95,25 @@ async function bytesOf(source: WasmSource | undefined): Promise<BufferSource | W
   if (source instanceof WebAssembly.Module) return source;
   if (source instanceof ArrayBuffer || ArrayBuffer.isView(source)) return source;
   if (isResponse(source)) return await source.arrayBuffer();
-  const url: string | URL = source ?? new URL("../wasm/bamboo.wasm", import.meta.url);
+  const url: string | URL = source ?? new URL("../wasm/bamboo_forest.wasm", import.meta.url);
   if (isNode()) {
     const fs = await import("node:fs/promises");
     const path = typeof url === "string" && !url.startsWith("file:") ? url : new URL(url);
     return await fs.readFile(path);
   }
   const res = await fetch(url);
-  if (!res.ok) throw new BambooError(`cannot fetch bamboo.wasm: HTTP ${res.status}`);
+  if (!res.ok) throw new BambooForestError(`cannot fetch bamboo_forest.wasm: HTTP ${res.status}`);
   return await res.arrayBuffer();
 }
 
 /** Instantiate the module (no imports are required). */
-export async function instantiate(source?: WasmSource): Promise<BambooExports> {
+export async function instantiate(source?: WasmSource): Promise<BambooForestExports> {
   const bytes = await bytesOf(source);
   const instance =
     bytes instanceof WebAssembly.Module
       ? await WebAssembly.instantiate(bytes, {})
       : (await WebAssembly.instantiate(bytes, {})).instance;
-  return instance.exports as unknown as BambooExports;
+  return instance.exports as unknown as BambooForestExports;
 }
 
 /**
@@ -122,15 +122,15 @@ export async function instantiate(source?: WasmSource): Promise<BambooExports> {
  */
 export class Arena {
   private readonly allocations: Array<[number, number]> = [];
-  readonly wasm: BambooExports;
+  readonly wasm: BambooForestExports;
 
-  constructor(wasm: BambooExports) {
+  constructor(wasm: BambooForestExports) {
     this.wasm = wasm;
   }
 
   alloc(bytes: number): number {
     const ptr = this.wasm.bb_alloc(bytes);
-    if (ptr === 0) throw new BambooError("out of WebAssembly memory");
+    if (ptr === 0) throw new BambooForestError("out of WebAssembly memory");
     this.allocations.push([ptr, bytes]);
     return ptr;
   }
@@ -181,26 +181,26 @@ export class Arena {
 }
 
 /** Throw the core's last error message. */
-export function raiseLastError(wasm: BambooExports): never {
+export function raiseLastError(wasm: BambooForestExports): never {
   const arena = new Arena(wasm);
   try {
     const lenPtr = arena.slot();
     const ptr = wasm.bb_last_error(lenPtr);
     const len = arena.readSlot(lenPtr);
     const msg = decoder.decode(new Uint8Array(wasm.memory.buffer, ptr, len).slice());
-    throw new BambooError(msg || "unknown error");
+    throw new BambooForestError(msg || "unknown error");
   } finally {
     arena.release();
   }
 }
 
 /** Copy (and free) a byte buffer returned by an export. */
-export function takeBytes(wasm: BambooExports, ptr: number, len: number): Uint8Array {
+export function takeBytes(wasm: BambooForestExports, ptr: number, len: number): Uint8Array {
   const out = new Uint8Array(wasm.memory.buffer, ptr, len).slice();
   wasm.bb_free(ptr, len);
   return out;
 }
 
-export function takeString(wasm: BambooExports, ptr: number, len: number): string {
+export function takeString(wasm: BambooForestExports, ptr: number, len: number): string {
   return decoder.decode(takeBytes(wasm, ptr, len));
 }

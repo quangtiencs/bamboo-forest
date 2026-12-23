@@ -54,12 +54,12 @@ jobs:
           if [ -f /tmp/smoke/Scripts/python.exe ]; then PY=/tmp/smoke/Scripts/python.exe; else PY=/tmp/smoke/bin/python; fi
           "$PY" -m pip install --quiet dist/*.whl
           cd /tmp && "$PY" -c "
-          import numpy as np, bamboo
+          import numpy as np, bamboo_forest
           rng = np.random.default_rng(0)
           X = rng.normal(size=(300, 4)); y = X[:, 0] + 0.1 * rng.normal(size=300)
-          m = bamboo.BoostRegressor(n_estimators=20).fit(X, y)
+          m = bamboo_forest.BoostRegressor(n_estimators=20).fit(X, y)
           assert m.score(X, y) > 0.8
-          print('wheel OK', bamboo.__file__)
+          print('wheel OK', bamboo_forest.__file__)
           "
       - uses: actions/upload-artifact@v4
         with:

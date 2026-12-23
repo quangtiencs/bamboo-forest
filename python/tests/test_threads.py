@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 # Large enough for the chunked parallel paths (gradients, NLL, partitions).
 N = 40_000
@@ -26,24 +26,36 @@ def data() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 CASES: list[tuple[str, Any, str]] = [
     (
         "rf",
-        lambda j: bamboo.RandomForestRegressor(n_estimators=8, max_depth=10, n_jobs=j),
+        lambda j: bamboo_forest.RandomForestRegressor(n_estimators=8, max_depth=10, n_jobs=j),
         "predict",
     ),
-    ("rf-clf", lambda j: bamboo.RandomForestClassifier(n_estimators=8, n_jobs=j), "predict_proba"),
-    ("boost", lambda j: bamboo.BoostRegressor(n_estimators=30, n_jobs=j), "predict"),
+    (
+        "rf-clf",
+        lambda j: bamboo_forest.RandomForestClassifier(n_estimators=8, n_jobs=j),
+        "predict_proba",
+    ),
+    ("boost", lambda j: bamboo_forest.BoostRegressor(n_estimators=30, n_jobs=j), "predict"),
     (
         "boost-depthwise",
-        lambda j: bamboo.BoostClassifier(n_estimators=20, growth="depthwise", n_jobs=j),
+        lambda j: bamboo_forest.BoostClassifier(n_estimators=20, growth="depthwise", n_jobs=j),
         "predict_proba",
     ),
     (
         "probreg",
-        lambda j: bamboo.ProbabilisticRegressor("gamma", n_estimators=30, n_jobs=j),
+        lambda j: bamboo_forest.ProbabilisticRegressor("gamma", n_estimators=30, n_jobs=j),
         "predict",
     ),
-    ("isolation", lambda j: bamboo.IsolationForest(n_estimators=20, n_jobs=j), "score_samples"),
-    ("embedding", lambda j: bamboo.RandomTreesEmbedding(n_estimators=10, n_jobs=j), "transform"),
-    ("density", lambda j: bamboo.DensityForest(n_estimators=10, n_jobs=j), "score_samples"),
+    (
+        "isolation",
+        lambda j: bamboo_forest.IsolationForest(n_estimators=20, n_jobs=j),
+        "score_samples",
+    ),
+    (
+        "embedding",
+        lambda j: bamboo_forest.RandomTreesEmbedding(n_estimators=10, n_jobs=j),
+        "transform",
+    ),
+    ("density", lambda j: bamboo_forest.DensityForest(n_estimators=10, n_jobs=j), "score_samples"),
 ]
 
 
@@ -69,7 +81,7 @@ def test_censored_probreg_and_shap_do_not_depend_on_threads(data):
     x, y, censored = data
     out = []
     for jobs in (1, 4):
-        m = bamboo.ProbabilisticRegressor("weibull", n_estimators=20, n_jobs=jobs)
+        m = bamboo_forest.ProbabilisticRegressor("weibull", n_estimators=20, n_jobs=jobs)
         m.fit(x, y, censored=censored)
         out.append((m.predict(x[:500]), m.shap_values(x[:200])))
     np.testing.assert_array_equal(out[0][0], out[1][0])

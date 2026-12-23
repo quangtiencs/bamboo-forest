@@ -1,7 +1,7 @@
 Python API
 ==========
 
-.. currentmodule:: bamboo
+.. currentmodule:: bamboo_forest
 
 Supervised
 ----------

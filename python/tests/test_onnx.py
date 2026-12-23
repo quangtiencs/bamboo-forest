@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 onnx = pytest.importorskip("onnx")
 ort = pytest.importorskip("onnxruntime")
@@ -36,48 +36,48 @@ def _data(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray, np.ndarray]
 Case = tuple[Callable[[], Any], str, Callable[[Any, np.ndarray], np.ndarray]]
 CASES: dict[str, Case] = {
     "forest_regressor": (
-        lambda: bamboo.RandomForestRegressor(n_estimators=8, categorical_features=[4]),
+        lambda: bamboo_forest.RandomForestRegressor(n_estimators=8, categorical_features=[4]),
         "reg",
         lambda m, X: m.predict(X)[:, None],
     ),
     "forest_classifier": (
-        lambda: bamboo.RandomForestClassifier(n_estimators=8, categorical_features=[4]),
+        lambda: bamboo_forest.RandomForestClassifier(n_estimators=8, categorical_features=[4]),
         "cls",
         lambda m, X: m.predict_proba(X),
     ),
     "boost_oblivious": (
-        lambda: bamboo.BoostRegressor(n_estimators=30, categorical_features=[4]),
+        lambda: bamboo_forest.BoostRegressor(n_estimators=30, categorical_features=[4]),
         "reg",
         lambda m, X: m.predict(X)[:, None],
     ),
     "boost_leafwise_poisson": (
-        lambda: bamboo.BoostRegressor(
+        lambda: bamboo_forest.BoostRegressor(
             n_estimators=30, growth="leafwise", loss="poisson", categorical_features=[4]
         ),
         "count",
         lambda m, X: m.predict(X)[:, None],
     ),
     "boost_multi_output": (
-        lambda: bamboo.BoostRegressor(
+        lambda: bamboo_forest.BoostRegressor(
             n_estimators=30, cat_encoding="target", categorical_features=[4]
         ),
         "multi",
         lambda m, X: m.predict(X),
     ),
     "boost_multiclass": (
-        lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
+        lambda: bamboo_forest.BoostClassifier(n_estimators=30, categorical_features=[4]),
         "cls",
         lambda m, X: m.predict_proba(X),
     ),
     "isolation": (
-        lambda: bamboo.IsolationForest(
+        lambda: bamboo_forest.IsolationForest(
             n_estimators=30, contamination=0.1, categorical_features=[4]
         ),
         "reg",
         lambda m, X: m.score_samples(X)[:, None],
     ),
     "boost_binary": (
-        lambda: bamboo.BoostClassifier(n_estimators=30, categorical_features=[4]),
+        lambda: bamboo_forest.BoostClassifier(n_estimators=30, categorical_features=[4]),
         "bin",
         lambda m, X: m.predict_proba(X)[:, 1:],
     ),
@@ -103,18 +103,18 @@ def test_onnx_rejects_inexact_models() -> None:
     rng = np.random.default_rng(1)
     X = rng.normal(size=(200, 3))
     with pytest.raises(NotImplementedError, match="extended isolation"):
-        bamboo.IsolationForest(n_estimators=3, method="extended").fit(X).to_onnx()
+        bamboo_forest.IsolationForest(n_estimators=3, method="extended").fit(X).to_onnx()
     labels = np.array(["a", "b", "c", "d"] * 50, dtype=object)
     data = {"x": X[:, 0], "s": labels}
     with pytest.raises(NotImplementedError, match="encoded in Python"):
-        bamboo.RandomForestRegressor(n_estimators=3).fit(data, X[:, 1]).to_onnx()
+        bamboo_forest.RandomForestRegressor(n_estimators=3).fit(data, X[:, 1]).to_onnx()
     with pytest.raises(NotImplementedError, match="probabilistic"):
-        bamboo.ProbabilisticRegressor(n_estimators=3).fit(X, X[:, 1]).to_onnx()
+        bamboo_forest.ProbabilisticRegressor(n_estimators=3).fit(X, X[:, 1]).to_onnx()
 
 
 def test_onnx_isolation_decision_function() -> None:
     X, _, _ = _data(np.random.default_rng(2))
-    model = bamboo.IsolationForest(n_estimators=20, contamination=0.05).fit(X)
+    model = bamboo_forest.IsolationForest(n_estimators=20, contamination=0.05).fit(X)
     sess = ort.InferenceSession(model.to_onnx(), providers=["CPUExecutionProvider"])
     out = np.asarray(sess.run(["decision_function"], {"X": X})[0])[:, 0]
     np.testing.assert_allclose(out, model.decision_function(X), rtol=1e-12, atol=1e-12)
@@ -132,11 +132,11 @@ def test_onnx_boosters_with_target_statistics(classifier: bool, stats: dict[str,
     X_test = X[:50].copy()
     X_test[:4, 1] = [150.0, -3.0, 99.0, np.nan]  # unseen, negative, last, missing
     if classifier:
-        clf = bamboo.BoostClassifier(n_estimators=30, categorical_features=[1, 2], **stats)
+        clf = bamboo_forest.BoostClassifier(n_estimators=30, categorical_features=[1, 2], **stats)
         clf.fit(X, y > 0)
         model, expected = clf, clf.predict_proba(X_test)[:, 1:]
     else:
-        reg = bamboo.BoostRegressor(n_estimators=30, categorical_features=[1, 2], **stats)
+        reg = bamboo_forest.BoostRegressor(n_estimators=30, categorical_features=[1, 2], **stats)
         reg.fit(X, y)
         model, expected = reg, reg.predict(X_test)[:, None]
     np.testing.assert_allclose(_run(model, X_test), expected, rtol=1e-12, atol=1e-12)

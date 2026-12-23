@@ -92,6 +92,6 @@ Multi-token categorical-set splits
    geographic regions) already become 0/1 features, one token per split; a set
    split mainly saves splits on synonyms, too little for its cost.
 One-hot encoder as a transformer
-   Bamboo's models split on categorical features natively (one-vs-rest splits up
+   Bamboo Forest's models split on categorical features natively (one-vs-rest splits up
    to ``max_cat_onehot`` categories), so they never need one-hot inputs. Encoding
    features for other models is left to general-purpose one-hot encoders.

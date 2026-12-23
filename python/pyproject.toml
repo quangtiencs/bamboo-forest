@@ -3,7 +3,7 @@ requires = ["maturin>=1.9,<2"]
 build-backend = "maturin"
 
 [project]
-name = "bamboo-ml"
+name = "bamboo_forest"
 description = "Fast, accurate tree ensembles: random forests, boosting, density estimation, probabilistic regression, isolation forests and embeddings."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,11 +25,11 @@ polars = ["polars>=0.20"]
 dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2"]
 
 [tool.maturin]
-manifest-path = "../crates/bamboo-python/Cargo.toml"
+manifest-path = "../crates/bamboo_forest_python/Cargo.toml"
 python-source = "."
-module-name = "bamboo._core"
+module-name = "bamboo_forest._core"
 features = ["pyo3/extension-module"]
-include = ["bamboo/py.typed"]
+include = ["bamboo_forest/py.typed"]
 
 [tool.ruff]
 line-length = 100

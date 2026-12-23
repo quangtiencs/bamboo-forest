@@ -1,4 +1,4 @@
-# Bamboo — single entry point for every development task. See AGENTS.md.
+# Bamboo Forest — single entry point for every development task. See AGENTS.md.
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
@@ -7,7 +7,7 @@ PY        := $(VENV)/bin/python
 UV        ?= uv
 NPM       ?= npm
 WASM_TGT  := wasm32-unknown-unknown
-WASM_OUT  := target/$(WASM_TGT)/wasm/bamboo_wasm.wasm
+WASM_OUT  := target/$(WASM_TGT)/wasm/bamboo_forest_wasm.wasm
 PYDIR     := python
 JSDIR     := js
 
@@ -27,8 +27,8 @@ dev: ## Build the Python extension in place (release)
 	cd $(PYDIR) && VIRTUAL_ENV=$(abspath $(VENV)) ../$(VENV)/bin/maturin develop --release -q
 
 wasm: ## Build the WebAssembly module into js/wasm/
-	cargo build -p bamboo-wasm --target $(WASM_TGT) --profile wasm
-	mkdir -p $(JSDIR)/wasm && cp $(WASM_OUT) $(JSDIR)/wasm/bamboo.wasm
+	cargo build -p bamboo_forest_wasm --target $(WASM_TGT) --profile wasm
+	mkdir -p $(JSDIR)/wasm && cp $(WASM_OUT) $(JSDIR)/wasm/bamboo_forest.wasm
 
 build: dev wasm ## Build every artifact (Python extension, wasm, JS dist)
 	cd $(JSDIR) && $(NPM) run build --silent
@@ -45,7 +45,7 @@ fmt-check: ## Check formatting
 
 lint: commits ## clippy -D warnings, ruff, biome, commit messages
 	cargo clippy --workspace --all-targets -- -D warnings
-	cargo clippy -p bamboo-wasm --target $(WASM_TGT) -- -D warnings
+	cargo clippy -p bamboo_forest_wasm --target $(WASM_TGT) -- -D warnings
 	cd $(PYDIR) && ../$(VENV)/bin/ruff check .
 	cd $(JSDIR) && npx biome lint .
 
@@ -60,7 +60,7 @@ typecheck: ## ty (Python) and tsc (TypeScript)
 	cd $(JSDIR) && npx tsc --noEmit
 
 test-rust: ## cargo test (release: some tests train real models)
-	cargo test --workspace --exclude bamboo-python --release  # the PyO3 crate is tested by pytest
+	cargo test --workspace --exclude bamboo_forest_python --release  # the PyO3 crate is tested by pytest
 
 test-python: dev ## pytest (includes doctests)
 	cd $(PYDIR) && ../$(VENV)/bin/python -m pytest -q
@@ -80,8 +80,8 @@ docs: dev ## Build Sphinx docs (warnings are errors) and run doc examples
 check: fmt-check lint typecheck test docs ## Everything CI runs
 
 bench: ## Rough training timings of the core
-	cargo run --release -q --example bench -p bamboo-core -- 500 30
-	cargo run --release -q --example bench -p bamboo-core -- 50000 30
+	cargo run --release -q --example bench -p bamboo_forest_core -- 500 30
+	cargo run --release -q --example bench -p bamboo_forest_core -- 50000 30
 
 dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs
 	rm -rf dist && mkdir -p dist
@@ -91,4 +91,4 @@ dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-test
 
 clean: ## Remove build outputs
 	cargo clean
-	rm -rf dist docs/_build $(JSDIR)/dist $(JSDIR)/wasm $(PYDIR)/bamboo/_core*.so
+	rm -rf dist docs/_build $(JSDIR)/dist $(JSDIR)/wasm $(PYDIR)/bamboo_forest/_core*.so

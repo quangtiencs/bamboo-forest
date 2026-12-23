@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 
 def _data(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
@@ -19,7 +19,7 @@ def _data(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 def test_intervals_have_the_requested_coverage():
     x, y = _data(6000, 0)
     xt, yt = _data(3000, 1)
-    qrf = bamboo.RandomForestRegressor(
+    qrf = bamboo_forest.RandomForestRegressor(
         n_estimators=100, min_samples_leaf=10, store_leaf_targets=True
     ).fit(x, y)
     for coverage in (0.5, 0.8, 0.9):
@@ -34,13 +34,13 @@ def test_intervals_have_the_requested_coverage():
 
 def test_persistence_and_errors(tmp_path):
     x, y = _data(500, 2)
-    qrf = bamboo.RandomForestRegressor(n_estimators=10, store_leaf_targets=True).fit(x, y)
-    path = tmp_path / "qrf.bamboo"
+    qrf = bamboo_forest.RandomForestRegressor(n_estimators=10, store_leaf_targets=True).fit(x, y)
+    path = tmp_path / "qrf.bamboo_forest"
     qrf.save(path)
-    again = bamboo.load(path)
-    assert isinstance(again, bamboo.RandomForestRegressor)
+    again = bamboo_forest.load(path)
+    assert isinstance(again, bamboo_forest.RandomForestRegressor)
     np.testing.assert_array_equal(again.predict_quantiles(x, 0.3), qrf.predict_quantiles(x, 0.3))
-    plain = bamboo.RandomForestRegressor(n_estimators=5).fit(x, y)
+    plain = bamboo_forest.RandomForestRegressor(n_estimators=5).fit(x, y)
     with pytest.raises(ValueError, match="store_leaf_targets"):
         plain.predict_quantiles(x, 0.5)
     with pytest.raises(ValueError, match="levels"):
@@ -52,7 +52,7 @@ def test_sample_weights_shift_the_quantiles():
     x = np.zeros((1000, 1))
     y = rng.normal(size=1000)
     w = np.where(y > 0, 10.0, 1.0)
-    qrf = bamboo.RandomForestRegressor(n_estimators=20, store_leaf_targets=True)
+    qrf = bamboo_forest.RandomForestRegressor(n_estimators=20, store_leaf_targets=True)
     unweighted = qrf.fit(x, y).predict_quantiles(x[:1], 0.5)[0]
     weighted = qrf.fit(x, y, sample_weight=w).predict_quantiles(x[:1], 0.5)[0]
     assert weighted > unweighted + 0.4

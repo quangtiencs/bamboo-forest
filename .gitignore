@@ -6,7 +6,7 @@ __pycache__/
 *.pyd
 .pytest_cache/
 .ruff_cache/
-python/bamboo/_core*.so
+python/bamboo_forest/_core*.so
 docs/_build/
 js/node_modules/
 js/dist/

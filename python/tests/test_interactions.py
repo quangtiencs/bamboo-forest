@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 
 def _data(n: int = 3000) -> tuple[np.ndarray, np.ndarray]:
@@ -17,10 +17,10 @@ def _data(n: int = 3000) -> tuple[np.ndarray, np.ndarray]:
 
 
 ESTIMATORS: list[Any] = [
-    bamboo.RandomForestRegressor(n_estimators=20),
-    bamboo.BoostRegressor(n_estimators=100),
-    bamboo.BoostRegressor(n_estimators=100, growth="oblivious"),
-    bamboo.ProbabilisticRegressor(n_estimators=100),
+    bamboo_forest.RandomForestRegressor(n_estimators=20),
+    bamboo_forest.BoostRegressor(n_estimators=100),
+    bamboo_forest.BoostRegressor(n_estimators=100, growth="oblivious"),
+    bamboo_forest.ProbabilisticRegressor(n_estimators=100),
 ]
 
 
@@ -44,21 +44,23 @@ def test_names_and_accuracy():
     pd = pytest.importorskip("pandas")
     x, y = _data()
     df = pd.DataFrame({"a": x[:, 0], "b": x[:, 1], "c": x[:, 2]})
-    free = bamboo.BoostRegressor().fit(df[:2000], y[:2000]).score(df[2000:], y[2000:])
-    model = bamboo.BoostRegressor(interaction_constraints=[["a", "b"], ["c"]])
+    free = bamboo_forest.BoostRegressor().fit(df[:2000], y[:2000]).score(df[2000:], y[2000:])
+    model = bamboo_forest.BoostRegressor(interaction_constraints=[["a", "b"], ["c"]])
     constrained = model.fit(df[:2000], y[:2000]).score(df[2000:], y[2000:])
     assert constrained > free - 0.005
-    additive = bamboo.BoostRegressor(interaction_constraints=[["a"], ["b"], ["c"]])
+    additive = bamboo_forest.BoostRegressor(interaction_constraints=[["a"], ["b"], ["c"]])
     assert additive.fit(df[:2000], y[:2000]).score(df[2000:], y[2000:]) < 0.8
 
 
 def test_classifier_and_validation():
     x, y = _data()
-    clf = bamboo.RandomForestClassifier(n_estimators=10, interaction_constraints=[[0], [1, 2]])
+    clf = bamboo_forest.RandomForestClassifier(
+        n_estimators=10, interaction_constraints=[[0], [1, 2]]
+    )
     assert clf.fit(x, y > 0).score(x, y > 0) > 0.8
     with pytest.raises(ValueError, match="unknown feature"):
-        bamboo.BoostRegressor(interaction_constraints=[["zz"]]).fit(x, y)
+        bamboo_forest.BoostRegressor(interaction_constraints=[["zz"]]).fit(x, y)
     with pytest.raises(ValueError, match="no feature at index"):
-        bamboo.BoostRegressor(interaction_constraints=[[0, 5]]).fit(x, y)
+        bamboo_forest.BoostRegressor(interaction_constraints=[[0, 5]]).fit(x, y)
     with pytest.raises(TypeError, match="sequence of feature groups"):
-        bamboo.BoostRegressor(interaction_constraints=[0, 1]).fit(x, y)
+        bamboo_forest.BoostRegressor(interaction_constraints=[0, 1]).fit(x, y)

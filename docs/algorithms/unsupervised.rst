@@ -42,7 +42,7 @@ Path lengths and scores are computed as above. Missing values lie on the hyperpl
    >>> t = rng.normal(size=2000)
    >>> X = np.vstack([np.column_stack([t, t + 0.1 * rng.normal(size=2000)]), [[2.0, -2.0]]])
    >>> def rank(method):
-   ...     s = bamboo.IsolationForest(n_estimators=300, method=method).fit(X).score_samples(X)
+   ...     s = bamboo_forest.IsolationForest(n_estimators=300, method=method).fit(X).score_samples(X)
    ...     return int((s[:-1] < s[-1]).sum())   # inliers judged more abnormal
    >>> rank("extended") < rank("standard")
    True
@@ -108,7 +108,7 @@ scikit-learn's ``RandomTreesEmbedding``.
 Density estimation trees and forests
 ------------------------------------
 
-:class:`~bamboo.DensityForest` averages density estimation trees; a single tree
+:class:`~bamboo_forest.DensityForest` averages density estimation trees; a single tree
 on all rows (a density estimation tree, DET) is ``DensityForest(n_estimators=1,
 sample_fraction=1.0)`` (a separate ``DensityTree`` class was removed: it was this
 configuration under another name, ADR-23). The tables below call it "one tree".
@@ -134,7 +134,7 @@ diagonal Gaussian :math:`q` (training mean, twice the training standard deviatio
 and ``tail_weight`` :math:`w = 10^{-3}` by default (0 restores the pure tree
 estimate). Inside the data the density changes by 0.1%.
 
-A single tree is discontinuous and high-variance. :class:`~bamboo.DensityForest`
+A single tree is discontinuous and high-variance. :class:`~bamboo_forest.DensityForest`
 averages trees grown on random subsamples (``sample_fraction``) with optional
 random dimension subsets (``max_features``); averaging smooths the estimate and
 improves the held-out log-likelihood (tested). ``splitter="random"`` draws one

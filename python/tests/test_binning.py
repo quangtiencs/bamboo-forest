@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from bamboo import BoostRegressor, RandomForestRegressor
+from bamboo_forest import BoostRegressor, RandomForestRegressor
 
 
 def _tree(**kw):

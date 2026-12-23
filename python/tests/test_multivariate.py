@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-import bamboo
-from bamboo import ProbabilisticRegressor
+import bamboo_forest
+from bamboo_forest import ProbabilisticRegressor
 
 
 def _data(n, seed=0):
@@ -51,9 +51,9 @@ def test_three_outputs_persistence_and_errors(tmp_path):
     m = ProbabilisticRegressor("multivariate_student_t", n_estimators=50).fit(x, y)
     cov = m.predict_covariance(x[:5])
     assert cov.shape == (5, 3, 3)
-    path = tmp_path / "mv.bamboo"
+    path = tmp_path / "mv.bamboo_forest"
     m.save(path)
-    loaded = bamboo.load(path)
+    loaded = bamboo_forest.load(path)
     assert isinstance(loaded, ProbabilisticRegressor)
     np.testing.assert_array_equal(loaded.predict_covariance(x), m.predict_covariance(x))
     assert loaded.log_likelihood(x, y).shape == (800,)

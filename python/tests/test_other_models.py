@@ -8,8 +8,8 @@ from sklearn.ensemble import IsolationForest as SkIF
 from sklearn.ensemble import RandomTreesEmbedding as SkRTE
 from sklearn.metrics import roc_auc_score
 
-import bamboo
-from bamboo import (
+import bamboo_forest
+from bamboo_forest import (
     DensityForest,
     IsolationForest,
     ProbabilisticRegressor,
@@ -60,9 +60,9 @@ def test_linear_density_leaves(rng, tmp_path):
     const = DensityForest(n_estimators=50).fit(X)
     linear = DensityForest(n_estimators=50, leaf_model="linear").fit(X)
     assert linear.score(Xt) > const.score(Xt) + 0.05
-    path = tmp_path / "density.bamboo"
+    path = tmp_path / "density.bamboo_forest"
     linear.save(path)
-    loaded = bamboo.load(path)
+    loaded = bamboo_forest.load(path)
     assert isinstance(loaded, DensityForest)
     np.testing.assert_array_equal(loaded.density(Xt[:50]), linear.density(Xt[:50]))
     with pytest.raises(ValueError, match="leaf_model"):
@@ -173,9 +173,9 @@ def test_probreg_early_stopping_and_persistence(rng, tmp_path):
     )
     m.fit(x, y)
     assert m.best_iteration_ is not None
-    path = tmp_path / "m.bamboo"
+    path = tmp_path / "m.bamboo_forest"
     m.save(path)
-    loaded = bamboo.load(path)
+    loaded = bamboo_forest.load(path)
     assert isinstance(loaded, ProbabilisticRegressor)
     np.testing.assert_array_equal(loaded.predict_variance(x), m.predict_variance(x))
 
@@ -226,11 +226,11 @@ def test_density_tree_files_load_as_one_tree_forests() -> None:
     for k in ("n_estimators", "max_features", "sample_fraction"):
         del meta["params"][k]
     old = forest._model.to_bytes(json.dumps(meta))
-    loaded = bamboo.DensityForest.from_bytes(old)
+    loaded = bamboo_forest.DensityForest.from_bytes(old)
     assert isinstance(loaded, DensityForest)
     assert loaded.get_params() == forest.get_params()
     np.testing.assert_array_equal(loaded.density(X), forest.density(X))
-    assert not hasattr(bamboo, "DensityTree")
+    assert not hasattr(bamboo_forest, "DensityTree")
 
 
 def test_isolation_forest_sample_weight_acts_like_repeated_rows() -> None:

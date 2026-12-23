@@ -41,7 +41,7 @@ naming the column, to be cast first. A one-shot stream (such as a
 
 .. doctest::
 
-   >>> from bamboo._data import infer_schema, to_core_columns
+   >>> from bamboo_forest._data import infer_schema, to_core_columns
    >>> X = np.random.default_rng(0).normal(size=(5, 3))
    >>> cols = to_core_columns(X, infer_schema(X))
    >>> all(np.shares_memory(c[2], X) for c in cols)
@@ -86,7 +86,7 @@ Text
       >>> data = {"title": np.array(["cheap pills", "team meeting", "cheap watches",
       ...                            "meeting notes"] * 10, dtype=object)}
       >>> spam = np.array([1, 0, 1, 0] * 10)
-      >>> clf = bamboo.RandomForestClassifier(n_estimators=10, text_features=["title"])
+      >>> clf = bamboo_forest.RandomForestClassifier(n_estimators=10, text_features=["title"])
       >>> clf.fit(data, spam).predict({"title": np.array(["CHEAP stuff"], dtype=object)})
       array([1])
 
@@ -112,7 +112,7 @@ names the points, ``geo_processing`` holds the layers.
    ...     {"name": "river", "calcer": "distance",
    ...      "geometries": [{"type": "LineString", "coordinates": [[106, 10], [107, 11]]}]},
    ... ]}
-   >>> clf = bamboo.BoostClassifier(n_estimators=20, geo_features={"home": ("lat", "lng")},
+   >>> clf = bamboo_forest.BoostClassifier(n_estimators=20, geo_features={"home": ("lat", "lng")},
    ...                              geo_processing=layers).fit(X, y)
    >>> clf.score(X, y) > 0.99
    True
@@ -165,7 +165,7 @@ Layers
       ...     {"name": "road", "calcer": ["nearest", "distance"], "max_distance": 15_000,
       ...      "ids": ["south", "north"], "geometries": roads},
       ... ]}
-      >>> reg = bamboo.RandomForestRegressor(n_estimators=5, geo_features=[("lat", "lng")],
+      >>> reg = bamboo_forest.RandomForestRegressor(n_estimators=5, geo_features=[("lat", "lng")],
       ...                                    geo_processing=road_layers).fit(X, X["lat"])
       >>> reg._schema.feature_names
       ['lat', 'lng', 'lat_lng:road', 'lat_lng:road:distance']

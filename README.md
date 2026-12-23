@@ -1,4 +1,4 @@
-<h1 align="center">Bamboo</h1>
+<h1 align="center">Bamboo Forest</h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
@@ -15,7 +15,7 @@
   <a href="#development">Development</a>
 </p>
 
-**Bamboo** is a family of tree ensembles for **Python**, **Node.js** and **browsers**,
+**Bamboo Forest** is a family of tree ensembles for **Python**, **Node.js** and **browsers**,
 built on one dependency-free Rust core. **Random forests** and **gradient boosting**
 predict values and classes, **probabilistic regression** predicts a full conditional
 distribution, and **isolation forests**, **density forests** and **random tree
@@ -46,7 +46,7 @@ The library provides:
 
 ## Installation
 
-Bamboo is not on PyPI or npm yet. Build it from a clone (needs Rust, `uv` and Node.js):
+Bamboo Forest is not on PyPI or npm yet. Build it from a clone (needs Rust, `uv` and Node.js):
 
 ```bash
 make setup   # .venv, npm packages, wasm target
@@ -61,29 +61,29 @@ with `x0`:
 
 ```python
 import numpy as np
-import bamboo
+import bamboo_forest
 
 rng = np.random.default_rng(0)
 X = rng.uniform(0, 4, size=(5000, 2))
 y = np.sin(2 * X[:, 0]) + rng.normal(0, 0.1 + 0.3 * X[:, 0])
 
-reg = bamboo.ProbabilisticRegressor("normal").fit(X, y)
+reg = bamboo_forest.ProbabilisticRegressor("normal").fit(X, y)
 X_new = np.array([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]])
 reg.predict_params(X_new)          # loc 0.86, -0.65, 0.57   (true 0.84, -0.76, 0.66)
                                    # scale 0.24, 0.71, 1.05  (true 0.25, 0.70, 1.15)
 reg.predict_interval(X_new, 0.9)   # 90% intervals, wider where the noise is larger
 reg.shap_values(X_new)             # (rows, features + bias, parameters); x1 gets ~0
-reg.save("model.bamboo")
+reg.save("model.bamboo_forest")
 ```
 
 The same file predicts in Node.js or a browser:
 
 ```ts
 import { readFileSync } from "node:fs";
-import { loadBamboo } from "@bamboo-ml/bamboo";
+import { loadBambooForest } from "bamboo_forest";
 
-const bb = await loadBamboo();
-const model = bb.load(readFileSync("model.bamboo"));
+const bb = await loadBambooForest();
+const model = bb.load(readFileSync("model.bamboo_forest"));
 model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.57
 ```
 
@@ -110,9 +110,9 @@ export to ONNX.
 
 | Model | Classification (accuracy, fit) | Regression (R², fit) |
 |---|---|---|
-| Bamboo RandomForest | 0.9589, 2.6 s | 0.9271, 3.7 s |
+| bamboo_forest RandomForest | 0.9589, 2.6 s | 0.9271, 3.7 s |
 | scikit-learn RandomForest | 0.9603, 5.3 s | 0.9269, 5.3 s |
-| Bamboo Boost | 0.9733, 2.4 s (0.9776 with CatBoost's learning rate) | **0.9594**, 1.6 s |
+| Gradient boosting | 0.9733, 2.4 s (0.9776 with CatBoost's learning rate) | **0.9594**, 1.6 s |
 | scikit-learn HGB | 0.9754, 3.3 s | 0.9548, 0.7 s |
 | CatBoost | **0.9777**, 3.4 s | 0.9587, 1.4 s |
 
@@ -131,7 +131,7 @@ about 200 times the speed. The algorithm pages of the documentation hold the det
 4. **Zero copy in.** The core reads strided column views; the binned matrix is the
    first copy.
 5. **Exact or nothing.** ONNX export is offered only where the ONNX graph reproduces
-   Bamboo's predictions exactly.
+   Bamboo Forest's predictions exactly.
 
 ## Validation
 

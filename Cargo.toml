@@ -1,14 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/bamboo-core", "crates/bamboo-python", "crates/bamboo-wasm"]
-default-members = ["crates/bamboo-core"]
+members = ["crates/bamboo_forest_core", "crates/bamboo_forest_python", "crates/bamboo_forest_wasm"]
+default-members = ["crates/bamboo_forest_core"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.85"
-repository = "https://github.com/bamboo-ml/bamboo"
+repository = "https://github.com/quangtiencs/bamboo-random-forest"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

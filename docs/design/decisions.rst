@@ -61,14 +61,14 @@ ADR-11 — scikit-learn compatible without depending on scikit-learn
    ``set_params``, ``__sklearn_tags__``, validation messages) and pass
    ``sklearn.utils.estimator_checks`` (``python/tests/test_sklearn_compat.py``).
    scikit-learn objects (tags, ``DataConversionWarning``, ``NotFittedError``) are
-   only used when scikit-learn itself is already loaded, so importing ``bamboo``
+   only used when scikit-learn itself is already loaded, so importing ``bamboo_forest``
    never imports it. Unsupported options are absent from signatures rather than
    accepted and rejected (e.g. ``sample_weight`` of the isolation forest).
 
 ADR-12 — ONNX export through ``ai.onnx.ml.TreeEnsemble`` (ML opset 5)
    Implements ADR-4. The opset-5 operator keeps ``double`` thresholds, leaf values
    and outputs and supports set-membership splits, so exported forests and
-   boosters reproduce Bamboo's predictions exactly (tested against onnxruntime).
+   boosters reproduce Bamboo Forest's predictions exactly (tested against onnxruntime).
    Multi-output trees are emitted once per target (one leaf weight per target);
    the booster's base score is folded into its first tree; oblivious trees are
    expanded into complete binary trees. The protobuf is written by hand in
@@ -195,3 +195,12 @@ ADR-23 — One density estimator class
    ``cv_folds`` pruning it is the best of the two on flat densities with sharp
    edges), and files saved from ``DensityTree`` load as the equivalent
    ``DensityForest``; pickles of the old class do not.
+
+ADR-24 — The library is named Bamboo Forest
+   Every name a user types or installs is ``bamboo_forest``: the Python package
+   and import, the npm package, the wasm file, the crates (``bamboo_forest_core``,
+   ``bamboo_forest_python``, ``bamboo_forest_wasm``) and the public identifiers
+   (``BambooForestEstimator``, ``BambooForestError``, ``loadBambooForest``). The
+   shorter ``bamboo`` and the earlier ``bamboo-ml`` were dropped before the first
+   release, so the name stays one and the same everywhere. The native format keeps
+   its ``BAMBOOML`` magic bytes, so files saved before the rename still load.

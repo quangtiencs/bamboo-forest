@@ -1,15 +1,15 @@
 /**
- * Bamboo for JavaScript / TypeScript: tree ensembles running on the Rust core
+ * Bamboo Forest for JavaScript / TypeScript: tree ensembles running on the Rust core
  * compiled to WebAssembly. Works in Node.js (>= 22.6) and browsers, with zero
  * runtime dependencies.
  *
- * Parameter names are the core's (see `Bamboo.paramNames(kind)`), identical to
+ * Parameter names are the core's (see `BambooForest.paramNames(kind)`), identical to
  * the Python package where the Python name is not a scikit-learn alias.
  *
  * @example
  * ```ts
- * import { loadBamboo, RandomForestClassifier } from "@bamboo-ml/bamboo";
- * const bb = await loadBamboo();
+ * import { loadBambooForest, RandomForestClassifier } from "bamboo_forest";
+ * const bb = await loadBambooForest();
  * const clf = new RandomForestClassifier(bb, { n_trees: 100 }).fit(X, labels);
  * const proba = clf.predictProba(X);
  * ```
@@ -17,8 +17,8 @@
 
 import {
   Arena,
-  type BambooExports,
-  BambooError,
+  type BambooForestExports,
+  BambooForestError,
   instantiate,
   raiseLastError,
   takeBytes,
@@ -26,7 +26,7 @@ import {
   type WasmSource,
 } from "./wasm.ts";
 
-export { BambooError, type WasmSource } from "./wasm.ts";
+export { BambooForestError, type WasmSource } from "./wasm.ts";
 
 /** Model families. */
 export type ModelKind =
@@ -165,10 +165,10 @@ export interface FitOptions {
 /** Censoring upper bounds for the core (`Infinity` = right-censored). */
 function upperBounds(options: FitOptions, arena: Arena): [number, number] {
   const { y, censored, yUpper } = options;
-  if (censored && yUpper) throw new BambooError("pass either censored or yUpper, not both");
+  if (censored && yUpper) throw new BambooForestError("pass either censored or yUpper, not both");
   if (yUpper) return arena.f64(yUpper);
   if (!censored) return [0, 0];
-  if (!y) throw new BambooError("censored needs y");
+  if (!y) throw new BambooForestError("censored needs y");
   return arena.f64(
     Array.from(censored, (c, i) => (c ? Number.POSITIVE_INFINITY : (y[i] ?? Number.NaN))),
   );
@@ -189,7 +189,8 @@ interface Dense {
 
 function toDense(x: FeatureMatrix): Dense {
   if ("data" in x) {
-    if (x.data.length !== x.nRows * x.nCols) throw new BambooError("data length != nRows * nCols");
+    if (x.data.length !== x.nRows * x.nCols)
+      throw new BambooForestError("data length != nRows * nCols");
     return x;
   }
   const nRows = x.length;
@@ -197,7 +198,7 @@ function toDense(x: FeatureMatrix): Dense {
   const data = new Float64Array(nRows * nCols);
   x.forEach((row, i) => {
     if (row.length !== nCols)
-      throw new BambooError(`row ${i} has ${row.length} values, expected ${nCols}`);
+      throw new BambooForestError(`row ${i} has ${row.length} values, expected ${nCols}`);
     data.set(row, i * nCols);
   });
   return { data, nRows, nCols };
@@ -212,7 +213,7 @@ function columnMeta(
   for (const [k, card] of Object.entries(categorical ?? {})) {
     const j = Number(k);
     if (!Number.isInteger(j) || j < 0 || j >= nCols)
-      throw new BambooError(`invalid categorical column ${k}`);
+      throw new BambooForestError(`invalid categorical column ${k}`);
     kinds[j] = 1;
     cards[j] = card;
   }
@@ -221,7 +222,7 @@ function columnMeta(
 
 const registry =
   typeof FinalizationRegistry !== "undefined"
-    ? new FinalizationRegistry<{ wasm: BambooExports; handle: number }>(({ wasm, handle }) =>
+    ? new FinalizationRegistry<{ wasm: BambooForestExports; handle: number }>(({ wasm, handle }) =>
         wasm.bb_free_model(handle),
       )
     : undefined;
@@ -229,10 +230,10 @@ const registry =
 /** A fitted model living in WebAssembly memory. */
 export class Model {
   private handle: number;
-  private readonly wasm: BambooExports;
+  private readonly wasm: BambooForestExports;
   readonly categorical: Categorical | undefined;
 
-  constructor(wasm: BambooExports, handle: number, categorical?: Categorical) {
+  constructor(wasm: BambooForestExports, handle: number, categorical?: Categorical) {
     this.wasm = wasm;
     this.handle = handle;
     this.categorical = categorical;
@@ -240,7 +241,7 @@ export class Model {
   }
 
   private live(): number {
-    if (this.handle === 0) throw new BambooError("model was freed");
+    if (this.handle === 0) throw new BambooForestError("model was freed");
     return this.handle;
   }
 
@@ -307,7 +308,7 @@ export class Model {
     const d = toDense(x);
     const dz = toDense(z);
     if (dz.nCols !== d.nCols) {
-      throw new BambooError(`z has ${dz.nCols} columns, x has ${d.nCols}`);
+      throw new BambooForestError(`z has ${dz.nCols} columns, x has ${d.nCols}`);
     }
     const [kinds, cards] = columnMeta(d.nCols, this.categorical);
     const arena = new Arena(this.wasm);
@@ -359,7 +360,7 @@ export class Model {
     }
   }
 
-  /** Serialise to the native Bamboo binary format (readable from Python too). */
+  /** Serialise to the native Bamboo Forest binary format (readable from Python too). */
   /**
    * Export as ONNX (`ai.onnx.ml.TreeEnsemble`): input `X` is a float64 matrix,
    * output `prediction` matches `predict` exactly. Throws for models ONNX cannot
@@ -414,10 +415,10 @@ export class Model {
 }
 
 /** Entry point bound to one WebAssembly instance. */
-export class Bamboo {
-  readonly wasm: BambooExports;
+export class BambooForest {
+  readonly wasm: BambooForestExports;
 
-  constructor(wasm: BambooExports) {
+  constructor(wasm: BambooForestExports) {
     this.wasm = wasm;
   }
 
@@ -493,8 +494,8 @@ export class Bamboo {
 }
 
 /** Load and instantiate the WebAssembly module (defaults to the bundled file). */
-export async function loadBamboo(source?: WasmSource): Promise<Bamboo> {
-  return new Bamboo(await instantiate(source));
+export async function loadBambooForest(source?: WasmSource): Promise<BambooForest> {
+  return new BambooForest(await instantiate(source));
 }
 
 function rows(p: Prediction): number[][] {
@@ -512,19 +513,19 @@ function encodeLabels<T extends string | number>(labels: ReadonlyArray<T>): [T[]
 
 abstract class Estimator {
   protected model: Model | undefined;
-  protected readonly bb: Bamboo;
+  protected readonly bb: BambooForest;
   readonly params: Params;
   readonly categorical: Categorical | undefined;
   readonly pipeline: FeaturePipeline | undefined;
 
   /**
-   * @param bb - loaded module (`await loadBamboo()`).
+   * @param bb - loaded module (`await loadBambooForest()`).
    * @param params - core parameters, e.g. `{ n_trees: 200, max_depth: 8 }`.
    * @param categorical - integer-coded categorical columns: index -> cardinality.
    * @param pipeline - derived features (geographic), fitted and saved with the model.
    */
   constructor(
-    bb: Bamboo,
+    bb: BambooForest,
     params: Params = {},
     categorical?: Categorical,
     pipeline?: FeaturePipeline,
@@ -536,7 +537,7 @@ abstract class Estimator {
   }
 
   protected fitted(): Model {
-    if (!this.model) throw new BambooError(`${this.constructor.name} is not fitted`);
+    if (!this.model) throw new BambooForestError(`${this.constructor.name} is not fitted`);
     return this.model;
   }
 
@@ -559,7 +560,8 @@ abstract class Classifier<T extends string | number> extends Estimator {
 
   fit(x: Input, labels: ReadonlyArray<T>, sampleWeight?: ArrayLike<number>): this {
     const [classes, y] = encodeLabels(labels);
-    if (classes.length < 2) throw new BambooError("classification needs at least two classes");
+    if (classes.length < 2)
+      throw new BambooForestError("classification needs at least two classes");
     this.classes = classes;
     const params: Params =
       this.kind === "forest"
@@ -607,22 +609,22 @@ abstract class Regressor extends Estimator {
   }
 }
 
-/** Random forest classifier (Bamboo Random Forest). */
+/** Random forest classifier. */
 export class RandomForestClassifier<T extends string | number = number> extends Classifier<T> {
   protected readonly kind = "forest";
 }
 
-/** Random forest regressor (Bamboo Random Forest). */
+/** Random forest regressor. */
 export class RandomForestRegressor extends Regressor {
   protected readonly kind = "forest";
 }
 
-/** Gradient boosting classifier (Bamboo Boost). */
+/** Gradient boosting classifier. */
 export class BoostClassifier<T extends string | number = number> extends Classifier<T> {
   protected readonly kind = "boost";
 }
 
-/** Gradient boosting regressor (Bamboo Boost). */
+/** Gradient boosting regressor. */
 export class BoostRegressor extends Regressor {
   protected readonly kind = "boost";
 }

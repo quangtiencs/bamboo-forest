@@ -1,0 +1,16 @@
+[package]
+name = "bamboo_forest_wasm"
+description = "WebAssembly C-ABI exports of Bamboo Forest."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bamboo_forest_core = { path = "../bamboo_forest_core" }
+
+[lints]
+workspace = true

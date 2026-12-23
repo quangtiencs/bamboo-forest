@@ -5,21 +5,21 @@ from pathlib import Path
 
 import pytest
 
-import bamboo
-from bamboo import _docs
+import bamboo_forest
+from bamboo_forest import _docs
 
 ESTIMATORS = [
-    getattr(bamboo, name)
-    for name in bamboo.__all__
-    if inspect.isclass(getattr(bamboo, name))
-    and issubclass(getattr(bamboo, name), bamboo.BambooEstimator)
-    and getattr(bamboo, name) is not bamboo.BambooEstimator
+    getattr(bamboo_forest, name)
+    for name in bamboo_forest.__all__
+    if inspect.isclass(getattr(bamboo_forest, name))
+    and issubclass(getattr(bamboo_forest, name), bamboo_forest.BambooForestEstimator)
+    and getattr(bamboo_forest, name) is not bamboo_forest.BambooForestEstimator
 ]
 
 
 @pytest.mark.parametrize("cls", ESTIMATORS, ids=lambda c: c.__name__)
 def test_every_parameter_reaches_the_core_or_is_python_only(cls):
-    core = set(bamboo.param_names(cls._kind))
+    core = set(bamboo_forest.param_names(cls._kind))
     for name in cls._get_param_names():
         if name in cls._python_only:
             continue

@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 
 @pytest.fixture
@@ -20,7 +20,7 @@ def data() -> tuple[np.ndarray, np.ndarray]:
 @pytest.mark.parametrize("growth", ["depthwise", "leafwise", "oblivious"])
 def test_boost_regressor_shap_adds_up_to_raw_score(data, growth):
     x, y = data
-    m = bamboo.BoostRegressor(n_estimators=50, growth=growth).fit(x, y)
+    m = bamboo_forest.BoostRegressor(n_estimators=50, growth=growth).fit(x, y)
     phi = m.shap_values(x)
     assert phi.shape == (600, 5)
     np.testing.assert_allclose(phi.sum(axis=1), m.predict(x), atol=1e-9)
@@ -35,12 +35,12 @@ def test_boost_regressor_shap_adds_up_to_raw_score(data, growth):
 def test_boost_classifier_shap_explains_the_logit(data):
     x, y = data
     yc = (y > 0).astype(int)
-    m = bamboo.BoostClassifier(n_estimators=30).fit(x, yc)
+    m = bamboo_forest.BoostClassifier(n_estimators=30).fit(x, yc)
     phi = m.shap_values(x)
     assert phi.shape == (600, 5)
     np.testing.assert_allclose(phi.sum(axis=1), m.decision_function(x), atol=1e-9)
     y3 = np.digitize(y, [-1.0, 1.0])
-    m3 = bamboo.BoostClassifier(n_estimators=20).fit(x, y3)
+    m3 = bamboo_forest.BoostClassifier(n_estimators=20).fit(x, y3)
     phi3 = m3.shap_values(x)
     assert phi3.shape == (600, 5, 3)
     np.testing.assert_allclose(phi3.sum(axis=1), m3.decision_function(x), atol=1e-9)
@@ -48,9 +48,9 @@ def test_boost_classifier_shap_explains_the_logit(data):
 
 def test_forest_shap_adds_up_to_prediction(data):
     x, y = data
-    reg = bamboo.RandomForestRegressor(n_estimators=20).fit(x, y)
+    reg = bamboo_forest.RandomForestRegressor(n_estimators=20).fit(x, y)
     np.testing.assert_allclose(reg.shap_values(x).sum(axis=1), reg.predict(x), atol=1e-9)
-    clf = bamboo.RandomForestClassifier(n_estimators=20).fit(x, y > 0)
+    clf = bamboo_forest.RandomForestClassifier(n_estimators=20).fit(x, y > 0)
     phi = clf.shap_values(x)
     assert phi.shape == (600, 5, 2)
     np.testing.assert_allclose(phi.sum(axis=1), clf.predict_proba(x), atol=1e-9)
@@ -63,7 +63,7 @@ def test_categorical_target_statistics_credit_the_source_feature():
     effect = rng.normal(size=200)
     x = np.column_stack([rng.normal(size=n), city]).astype(float)
     y = x[:, 0] + effect[city] + 0.1 * rng.normal(size=n)
-    m = bamboo.BoostRegressor(
+    m = bamboo_forest.BoostRegressor(
         n_estimators=100, categorical_features=[1], cat_encoding="target"
     ).fit(x, y)
     phi = m.shap_values(x)
@@ -74,7 +74,7 @@ def test_categorical_target_statistics_credit_the_source_feature():
 
 def test_probabilistic_regressor_shap_explains_raw_parameters(data):
     x, y = data
-    m = bamboo.ProbabilisticRegressor(distribution="normal", n_estimators=50).fit(x, y)
+    m = bamboo_forest.ProbabilisticRegressor(distribution="normal", n_estimators=50).fit(x, y)
     phi = m.shap_values(x)
     assert phi.shape == (600, 5, 2)
     # The location parameter is the mean of a normal distribution.
@@ -82,17 +82,17 @@ def test_probabilistic_regressor_shap_explains_raw_parameters(data):
 
 
 def test_models_without_shap_values():
-    assert not hasattr(bamboo.IsolationForest(), "shap_values")
-    assert not hasattr(bamboo.DensityForest(), "shap_values")
+    assert not hasattr(bamboo_forest.IsolationForest(), "shap_values")
+    assert not hasattr(bamboo_forest.DensityForest(), "shap_values")
 
 
 @pytest.mark.parametrize(
     "est",
     [
-        bamboo.BoostRegressor(n_estimators=30),
-        bamboo.RandomForestRegressor(n_estimators=5, max_depth=6),
-        bamboo.BoostClassifier(n_estimators=10),
-        bamboo.ProbabilisticRegressor(n_estimators=10),
+        bamboo_forest.BoostRegressor(n_estimators=30),
+        bamboo_forest.RandomForestRegressor(n_estimators=5, max_depth=6),
+        bamboo_forest.BoostClassifier(n_estimators=10),
+        bamboo_forest.ProbabilisticRegressor(n_estimators=10),
     ],
     ids=repr,
 )
@@ -100,7 +100,7 @@ def test_interaction_values_add_up(est):
     rng = np.random.default_rng(0)
     x = rng.normal(size=(300, 3))
     y = x[:, 0] * x[:, 1] + x[:, 2]
-    if isinstance(est, bamboo.BoostClassifier):
+    if isinstance(est, bamboo_forest.BoostClassifier):
         y = (y > 0).astype(int)
     est.fit(x, y)
     inter = est.shap_interaction_values(x[:20])
@@ -119,7 +119,7 @@ def test_interactions_find_the_product_term():
     rng = np.random.default_rng(1)
     x = rng.normal(size=(2000, 3))
     y = x[:, 0] * x[:, 1] + x[:, 2]
-    m = bamboo.BoostRegressor(n_estimators=200).fit(x, y)
+    m = bamboo_forest.BoostRegressor(n_estimators=200).fit(x, y)
     strength = np.abs(m.shap_interaction_values(x[:200])).mean(axis=0)
     assert strength[0, 1] > 5 * max(strength[0, 2], strength[1, 2])
 
@@ -131,7 +131,7 @@ def test_interactions_with_target_statistics_columns():
     x = rng.normal(size=1500)
     y = (codes % 3 + (x > 0)) % 3
     df = pd.DataFrame({"c": pd.Categorical(codes), "x": x})
-    clf = bamboo.BoostClassifier(n_estimators=20).fit(df, y)
+    clf = bamboo_forest.BoostClassifier(n_estimators=20).fit(df, y)
     inter = clf.shap_interaction_values(df[:30])
     shap = clf.shap_values(df[:30])
     assert inter.shape == (30, 3, 3, 3)
@@ -142,10 +142,10 @@ def test_interactions_with_target_statistics_columns():
 @pytest.mark.parametrize(
     ("est", "raw"),
     [
-        (bamboo.BoostRegressor(n_estimators=40), "predict"),
-        (bamboo.BoostClassifier(n_estimators=20), "decision_function"),
-        (bamboo.RandomForestClassifier(n_estimators=10, max_depth=8), "predict_proba"),
-        (bamboo.ProbabilisticRegressor(n_estimators=20), None),
+        (bamboo_forest.BoostRegressor(n_estimators=40), "predict"),
+        (bamboo_forest.BoostClassifier(n_estimators=20), "decision_function"),
+        (bamboo_forest.RandomForestClassifier(n_estimators=10, max_depth=8), "predict_proba"),
+        (bamboo_forest.ProbabilisticRegressor(n_estimators=20), None),
     ],
     ids=lambda v: type(v).__name__ if not isinstance(v, str | None) else str(v),
 )
@@ -168,7 +168,9 @@ def test_interventional_shap_of_an_additive_model_is_centred_shape_functions():
     x = rng.normal(size=(2000, 3))
     x[:, 1] = x[:, 0] + 0.3 * rng.normal(size=2000)  # strongly correlated features
     y = np.sin(x[:, 0]) + x[:, 1] ** 2 + 0.5 * x[:, 2] + 0.1 * rng.normal(size=2000)
-    m = bamboo.BoostRegressor(n_estimators=60, interaction_constraints=[[0], [1], [2]]).fit(x, y)
+    m = bamboo_forest.BoostRegressor(n_estimators=60, interaction_constraints=[[0], [1], [2]]).fit(
+        x, y
+    )
     bg, rows = x[:40], x[100:110]
     phi = m.shap_values(rows, background=bg)
     # f(x) = g0(x0) + g1(x1) + g2(x2): phi_i = g_i(x_i) - mean_z g_i(z_i), i.e.
@@ -187,9 +189,9 @@ def test_interventional_shap_with_target_statistics_and_checks():
     city = rng.integers(0, 100, n)
     x = np.column_stack([rng.normal(size=n), city]).astype(float)
     y = x[:, 0] + rng.normal(size=100)[city]
-    m = bamboo.BoostRegressor(n_estimators=50, categorical_features=[1], cat_encoding="target").fit(
-        x, y
-    )
+    m = bamboo_forest.BoostRegressor(
+        n_estimators=50, categorical_features=[1], cat_encoding="target"
+    ).fit(x, y)
     phi = m.shap_values(x[:30], background=x[-30:])
     assert phi.shape == (30, 3)
     np.testing.assert_allclose(phi.sum(axis=1), m.predict(x[:30]), atol=1e-9)

@@ -9,23 +9,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
-name = "bamboo-core"
+name = "bamboo_forest_core"
 version = "0.1.0"
 
 [[package]]
-name = "bamboo-python"
+name = "bamboo_forest_python"
 version = "0.1.0"
 dependencies = [
- "bamboo-core",
+ "bamboo_forest_core",
  "numpy",
  "pyo3",
 ]
 
 [[package]]
-name = "bamboo-wasm"
+name = "bamboo_forest_wasm"
 version = "0.1.0"
 dependencies = [
- "bamboo-core",
+ "bamboo_forest_core",
 ]
 
 [[package]]

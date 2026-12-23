@@ -1,7 +1,7 @@
 Persistence
 ===========
 
-Models are stored in Bamboo's native binary format: little-endian, versioned,
+Models are stored in Bamboo Forest's native binary format: little-endian, versioned,
 checksummed (FNV-1a), with a metadata string in which each binding keeps what it
 needs (class labels, category vocabularies, parameters). The same file is
 readable from Python, Node.js and browsers.
@@ -10,10 +10,10 @@ readable from Python, Node.js and browsers.
 
    >>> import os, tempfile
    >>> X = np.arange(20.0).reshape(10, 2); y = np.arange(10.0)
-   >>> reg = bamboo.RandomForestRegressor(n_estimators=5).fit(X, y)
-   >>> path = os.path.join(tempfile.mkdtemp(), "model.bamboo")
+   >>> reg = bamboo_forest.RandomForestRegressor(n_estimators=5).fit(X, y)
+   >>> path = os.path.join(tempfile.mkdtemp(), "model.bamboo_forest")
    >>> reg.save(path)
-   >>> bool(np.all(bamboo.load(path).predict(X) == reg.predict(X)))
+   >>> bool(np.all(bamboo_forest.load(path).predict(X) == reg.predict(X)))
    True
 
 ``pickle`` works too (it embeds the same bytes). Corrupted or truncated files
@@ -30,7 +30,7 @@ Random forests, boosters and (standard) isolation forests export to ONNX (``ai.o
    >>> import onnxruntime as ort
    >>> from sklearn.datasets import make_friedman1
    >>> X, y = make_friedman1(n_samples=300, random_state=0)
-   >>> booster = bamboo.BoostRegressor(n_estimators=50).fit(X, y)
+   >>> booster = bamboo_forest.BoostRegressor(n_estimators=50).fit(X, y)
    >>> session = ort.InferenceSession(booster.to_onnx(), providers=["CPUExecutionProvider"])
    >>> onnx_pred = session.run(["prediction"], {"X": X})[0][:, 0]
    >>> bool(np.allclose(onnx_pred, booster.predict(X), rtol=1e-12))

@@ -2,8 +2,8 @@ import numpy as np
 import pytest
 from sklearn.datasets import make_classification
 
-import bamboo
-from bamboo import BoostRegressor, RandomForestClassifier, RandomForestRegressor
+import bamboo_forest
+from bamboo_forest import BoostRegressor, RandomForestClassifier, RandomForestRegressor
 
 
 def _knn_accuracy(prox, y, k=10):
@@ -39,9 +39,9 @@ def test_oob_proximity_errors_and_persistence(tmp_path):
     X = rng.normal(size=(300, 4))
     y = X[:, 0] + rng.normal(size=300)
     rf = RandomForestRegressor(n_estimators=30).fit(X, y)
-    path = tmp_path / "rf.bamboo"
+    path = tmp_path / "rf.bamboo_forest"
     rf.save(path)
-    loaded = bamboo.load(path)
+    loaded = bamboo_forest.load(path)
     assert isinstance(loaded, RandomForestRegressor)
     np.testing.assert_array_equal(loaded.proximity(X, oob=True), rf.proximity(X, oob=True))
     with pytest.raises(ValueError, match="training rows"):

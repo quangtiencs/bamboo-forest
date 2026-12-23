@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-import bamboo
+import bamboo_forest
 
 stats = pytest.importorskip("scipy.stats")
 
@@ -85,7 +85,7 @@ def test_cdf_and_quantiles_match_scipy(dist):
     rng = np.random.default_rng(0)
     x = rng.uniform(size=(400, 2))
     y = _target(dist, rng, x)
-    m = bamboo.ProbabilisticRegressor(dist, n_estimators=30, df=3.0).fit(x, y)
+    m = bamboo_forest.ProbabilisticRegressor(dist, n_estimators=30, df=3.0).fit(x, y)
     params = m.predict_params(x[:5])
     levels = [0.05, 0.5, 0.95]
     q = m.predict_quantiles(x[:5], levels)
@@ -100,7 +100,7 @@ def test_zero_inflated_poisson_quantiles():
     rng = np.random.default_rng(1)
     x = rng.uniform(size=(1000, 1))
     y = np.where(rng.uniform(size=1000) < 0.4, 0, rng.poisson(3 + 3 * x[:, 0])).astype(float)
-    m = bamboo.ProbabilisticRegressor("zero_inflated_poisson", n_estimators=50).fit(x, y)
+    m = bamboo_forest.ProbabilisticRegressor("zero_inflated_poisson", n_estimators=50).fit(x, y)
     p = m.predict_params(x[:3])
     for i, row in enumerate(m.predict_quantiles(x[:3], [0.3, 0.5, 0.9])):
         pi, lam = p["zero_prob"][i], p["rate"][i]
@@ -114,7 +114,7 @@ def test_interval_coverage_and_validation():
     rng = np.random.default_rng(2)
     x = rng.uniform(size=(4000, 1))
     y = rng.normal(loc=x[:, 0], scale=0.2 + x[:, 0])
-    m = bamboo.ProbabilisticRegressor("normal", n_estimators=200).fit(x[:3000], y[:3000])
+    m = bamboo_forest.ProbabilisticRegressor("normal", n_estimators=200).fit(x[:3000], y[:3000])
     lo, hi = m.predict_interval(x[3000:], coverage=0.8).T
     inside = np.mean((y[3000:] >= lo) & (y[3000:] <= hi))
     assert 0.75 < inside < 0.85
@@ -132,7 +132,7 @@ def test_crps_matches_numerical_integration(dist):
     rng = np.random.default_rng(1)
     x = rng.uniform(size=(300, 2))
     y = _target(dist, rng, x)
-    m = bamboo.ProbabilisticRegressor(dist, n_estimators=30).fit(x, y)
+    m = bamboo_forest.ProbabilisticRegressor(dist, n_estimators=30).fit(x, y)
     crps = m.crps(x[:5], y[:5])
     params = m.predict_params(x[:5])
     for i in range(5):
@@ -158,11 +158,11 @@ def test_zero_inflated_negative_binomial():
     tr, te = slice(0, 4000), slice(4000, None)
     nll = {}
     for dist in ("zinb", "zero_inflated_poisson", "negative_binomial"):
-        m = bamboo.ProbabilisticRegressor(dist, n_estimators=300).fit(x[tr], y[tr])
+        m = bamboo_forest.ProbabilisticRegressor(dist, n_estimators=300).fit(x[tr], y[tr])
         nll[dist] = -m.score(x[te], y[te])
     assert nll["zinb"] < nll["negative_binomial"] - 0.01
     assert nll["zinb"] < nll["zero_inflated_poisson"] - 0.05
-    m = bamboo.ProbabilisticRegressor("zinb", n_estimators=300).fit(x[tr], y[tr])
+    m = bamboo_forest.ProbabilisticRegressor("zinb", n_estimators=300).fit(x[tr], y[tr])
     assert m.param_names_ == ["zero_prob", "mu", "alpha"]
     p = m.predict_params(x[:3])
     for i, row in enumerate(m.predict_quantiles(x[:3], [0.3, 0.5, 0.9])):
@@ -185,10 +185,10 @@ def test_hurdle_gamma_separates_zeros_from_amounts():
     tr, te = slice(0, 6000), slice(6000, None)
     nll = {}
     for dist, kw in [("hurdle_gamma", {}), ("hurdle_lognormal", {}), ("tweedie", {})]:
-        m = bamboo.ProbabilisticRegressor(dist, n_estimators=300, **kw).fit(x[tr], y[tr])
+        m = bamboo_forest.ProbabilisticRegressor(dist, n_estimators=300, **kw).fit(x[tr], y[tr])
         nll[dist] = -m.score(x[te], y[te])
     assert nll["hurdle_gamma"] < nll["hurdle_lognormal"] < nll["tweedie"]
-    m = bamboo.ProbabilisticRegressor("hurdle_gamma", n_estimators=300).fit(x[tr], y[tr])
+    m = bamboo_forest.ProbabilisticRegressor("hurdle_gamma", n_estimators=300).fit(x[tr], y[tr])
     assert m.param_names_ == ["zero_prob", "shape", "rate"]
     p = m.predict_params(x[te])
     assert np.mean(np.abs(p["zero_prob"] - pi[te])) < 0.04
@@ -217,7 +217,7 @@ def test_tweedie_recovers_mean_and_dispersion(power):
     rng = np.random.default_rng(4)
     x = rng.uniform(size=(12000, 2))
     y = _tweedie_sample(rng, np.exp(-1 + 2 * x[:, 0]), 1.2, power)
-    m = bamboo.ProbabilisticRegressor("tweedie", tweedie_power=power, n_estimators=300)
+    m = bamboo_forest.ProbabilisticRegressor("tweedie", tweedie_power=power, n_estimators=300)
     m.fit(x, y)
     test = rng.uniform(size=(2000, 2))
     fitted = m.predict_params(test)
@@ -235,4 +235,4 @@ def test_tweedie_recovers_mean_and_dispersion(power):
     np.testing.assert_allclose(m.predict_cdf(grid, q[:, 1]), 0.9, atol=1e-7)
     assert np.all(m.crps(grid, np.ones(3)) > 0)
     with pytest.raises(ValueError, match="power"):
-        bamboo.ProbabilisticRegressor("tweedie", tweedie_power=2.5).fit(x, y)
+        bamboo_forest.ProbabilisticRegressor("tweedie", tweedie_power=2.5).fit(x, y)
