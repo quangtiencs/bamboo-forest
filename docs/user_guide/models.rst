@@ -69,8 +69,22 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
    True
 
 Every tree ensemble also gives ``apply(X)``: the leaf each sample reaches in
-each tree. One-hot encoded, these leaf indices form a supervised embedding,
-e.g. as the input of a linear model.
+each tree. ``leaf_embedding(X)`` one-hot encodes them, one block of columns per
+tree: a supervised embedding, e.g. as the input of a linear model (dense
+float32, or ``sparse_output=True`` for a SciPy CSR matrix). ``proximity(X, Y)``
+gives Breiman's proximities: the fraction of trees in which two samples share a
+leaf. They are a model-based similarity for clustering, outlier detection or
+imputation. The core buckets the rows of ``Y`` by leaf per tree, so the cost is
+the number of co-occurring pairs, not ``len(X) x len(Y) x n_trees``.
+
+.. doctest::
+
+   >>> emb = reg.leaf_embedding(X[:5])
+   >>> emb.shape[0], int(emb[0].sum()) == reg.n_trees_
+   (5, True)
+   >>> prox = reg.proximity(X[:5])
+   >>> prox.shape, float(prox[0, 0])
+   ((5, 5), 1.0)
 
 Monotone constraints
 ~~~~~~~~~~~~~~~~~~~~

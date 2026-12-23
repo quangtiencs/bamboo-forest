@@ -241,6 +241,28 @@ impl CoreModel {
         Ok(arr.reshape([n, k])?.into_any())
     }
 
+    /// Proximities between the rows of `columns` and those of `other` (the same
+    /// rows when `None`).
+    #[pyo3(signature = (columns, other, n_jobs))]
+    fn proximity<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        other: Option<&Bound<'py, PyList>>,
+        n_jobs: i32,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let other_cols = other.map(extract_columns).transpose()?;
+        let other_ds = other_cols.as_deref().map(build_dataset).transpose()?;
+        let n = ds.n_rows();
+        let (values, k) = py
+            .detach(|| api::proximity(&self.inner, &ds, other_ds.as_ref(), n_jobs))
+            .map_err(to_py_err)?;
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n, k])?.into_any())
+    }
+
     /// Fitted attributes as a JSON string.
     fn summary_json(&self) -> String {
         api::summary_json(&self.inner)

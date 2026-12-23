@@ -690,6 +690,65 @@ class LeavesMixin:
         est: Any = self
         return est._predict_view(X, "leaves").astype(np.int64)
 
+    def leaf_embedding(self, X: Any, sparse_output: bool = False) -> Any:
+        """One-hot encoding of the leaves reached in every tree.
+
+        A supervised embedding: each tree contributes one block of columns, one
+        per leaf, with a single one per row. Feeding it to a linear model is the
+        classic "trees + logistic regression" stack (He et al. 2014).
+
+        Parameters
+        ----------
+        X : array-like or DataFrame
+            Input samples.
+        sparse_output : bool, default=False
+            Return a ``scipy.sparse.csr_matrix`` (requires scipy) instead of a
+            dense float32 array.
+
+        Returns
+        -------
+        ndarray or scipy.sparse.csr_matrix of shape (n_samples, n_leaves)
+            ``n_leaves`` is the total number of leaves of the ensemble.
+        """
+        est: Any = self
+        idx = est._predict_view(X, "leaf_columns").astype(np.int64)
+        n, t = idx.shape
+        width = int(est._summary["n_leaves"])
+        if sparse_output:
+            from scipy import sparse  # optional dependency
+
+            data = np.ones(n * t, dtype=np.float64)
+            indptr = np.arange(0, n * t + 1, t)
+            return sparse.csr_matrix((data, idx.ravel(), indptr), shape=(n, width))
+        out = np.zeros((n, width), dtype=np.float32)
+        out[np.arange(n)[:, None], idx] = 1.0
+        return out
+
+    def proximity(self, X: Any, Y: Any = None) -> np.ndarray:
+        """Proximities: the fraction of trees in which two samples share a leaf.
+
+        Breiman's random forest proximities (2001), for any tree ensemble. They
+        measure similarity as seen by the model: use them for clustering or
+        multidimensional scaling, to find outliers (low average proximity to
+        their class) or to impute missing values from similar rows.
+
+        Parameters
+        ----------
+        X : array-like or DataFrame of shape (n_samples, n_features)
+            Input samples.
+        Y : array-like or DataFrame of shape (n_samples_Y, n_features), optional
+            Second set of samples; ``X`` itself when omitted.
+
+        Returns
+        -------
+        ndarray of shape (n_samples, n_samples_Y)
+            Values in ``[0, 1]``; the diagonal of ``proximity(X)`` is 1.
+        """
+        est: Any = self
+        n_jobs = int(getattr(self, "n_jobs", -1) or -1)
+        other = None if Y is None else est._columns(Y)
+        return est._model.proximity(est._columns(X), other, n_jobs)
+
 
 def load(path: str | os.PathLike[str]) -> BambooEstimator:
     """Load an estimator saved with :meth:`BambooEstimator.save`.

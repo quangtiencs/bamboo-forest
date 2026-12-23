@@ -160,6 +160,54 @@ pub fn kind(model: &Model) -> &'static str {
 /// expected value. `n_iter` limits boosting iterations. `y` is required by the
 /// probreg `nll` and `cdf` views (outcomes) and `quantile` view (one level in
 /// `[0, 1]` per row).
+/// Trees of the supervised ensembles.
+fn supervised_trees(model: &Model) -> Option<&[crate::tree::TreeModel]> {
+    match model {
+        Model::Forest(m) => Some(&m.trees),
+        Model::Boost(m) => Some(&m.trees),
+        Model::ProbReg(m) => Some(&m.trees),
+        _ => None,
+    }
+}
+
+/// Leaf index per (row, tree) of a supervised ensemble, with its trees.
+fn tree_leaves<'m>(
+    model: &'m Model,
+    data: &Dataset<'_>,
+    n_jobs: i32,
+) -> Result<(Vec<u32>, &'m [crate::tree::TreeModel])> {
+    let leaves = match model {
+        Model::Forest(m) => m.apply(data, n_jobs)?,
+        Model::Boost(m) => m.apply(data, n_jobs)?,
+        Model::ProbReg(m) => m.apply(data, n_jobs)?,
+        _ => {
+            return Err(crate::error::BambooError::InvalidParameter(format!(
+                "leaf indices are not available for {} models",
+                kind(model)
+            )));
+        }
+    };
+    Ok((leaves, supervised_trees(model).expect("tree model")))
+}
+
+/// Proximities between the rows of `a` and those of `b` (`a` itself when
+/// `None`): the fraction of trees in which two rows share a leaf. Returns
+/// `(values, n_cols)` with `n_cols` the number of rows of `b`.
+pub fn proximity(
+    model: &Model,
+    a: &Dataset<'_>,
+    b: Option<&Dataset<'_>>,
+    n_jobs: i32,
+) -> Result<(Vec<f64>, usize)> {
+    let (la, trees) = tree_leaves(model, a, n_jobs)?;
+    let t = trees.len();
+    let (lb, n_b) = match b {
+        Some(b) => (tree_leaves(model, b, n_jobs)?.0, b.n_rows()),
+        None => (la.clone(), a.n_rows()),
+    };
+    Ok((crate::models::proximity(&la, &lb, t, n_jobs), n_b))
+}
+
 /// Interventional SHAP values of `data` against the reference rows `background`
 /// (forests, boosters, probabilistic regression): `(values, n_cols)` with
 /// `n_cols = (features + 1) * outputs`, the layout of the `"shap"` view.
@@ -228,6 +276,11 @@ pub fn predict(
             (m.specs.len() + 1).pow(2) * m.distribution.n_params(),
         ),
         (Model::Forest(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Forest(_) | Model::Boost(_) | Model::ProbReg(_), "leaf_columns") => {
+            let (mut leaves, trees) = tree_leaves(model, data, n_jobs)?;
+            crate::models::leaf_columns(trees, &mut leaves);
+            (as_f64(leaves), trees.len())
+        }
         (Model::Forest(m), "quantile") => {
             let levels = y.ok_or_else(|| {
                 BambooError::InvalidData("the 'quantile' view requires one level per row".into())
@@ -333,6 +386,13 @@ pub fn summary_json(model: &Model) -> String {
     let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
     fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
     fields.push(("n_trees".into(), n_trees.to_string()));
+    if let Model::Forest(_) | Model::Boost(_) | Model::ProbReg(_) = model {
+        let trees = supervised_trees(model).expect("tree model");
+        fields.push((
+            "n_leaves".into(),
+            crate::models::n_leaves(trees).to_string(),
+        ));
+    }
     let opt_usize = |v: Option<usize>| v.map_or("null".to_string(), |b| b.to_string());
     match model {
         Model::Forest(m) => {

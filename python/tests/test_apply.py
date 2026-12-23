@@ -48,6 +48,56 @@ def test_boosted_leaf_embedding_feeds_a_linear_model():
     lin = Ridge(alpha=1.0).fit(enc.transform(gb.apply(x[:2000])), y[:2000])
     score = lin.score(enc.transform(gb.apply(x[2000:])), y[2000:])
     assert score > 0.8
+    # The built-in embedding: one block of columns per tree, one 1 per block.
+    emb = gb.leaf_embedding(x)
+    assert emb.dtype == np.float32
+    assert emb.shape[1] == gb._summary["n_leaves"]
+    # Same leaves <=> same embedding.
+    leaves = gb.apply(x)
+    assert len(np.unique(emb, axis=0)) == len(np.unique(leaves, axis=0))
+    np.testing.assert_array_equal(
+        np.sort(np.unique(leaves, axis=0, return_index=True)[1]),
+        np.sort(np.unique(emb, axis=0, return_index=True)[1]),
+    )
+    np.testing.assert_array_equal(emb.sum(axis=1), gb.n_trees_)
+    lin2 = Ridge(alpha=1.0).fit(emb[:2000], y[:2000])
+    assert lin2.score(emb[2000:], y[2000:]) == pytest.approx(score, abs=0.02)
+    sparse = pytest.importorskip("scipy.sparse")
+    csr = gb.leaf_embedding(x[:50], sparse_output=True)
+    assert sparse.issparse(csr)
+    np.testing.assert_array_equal(csr.toarray(), emb[:50])
+
+
+@pytest.mark.parametrize(
+    "est",
+    [
+        bamboo.RandomForestClassifier(n_estimators=30),
+        bamboo.BoostRegressor(n_estimators=20),
+        bamboo.ProbabilisticRegressor(n_estimators=20),
+    ],
+    ids=repr,
+)
+def test_proximity_is_the_shared_leaf_fraction(est):
+    x, y = _data()
+    est.fit(x[:500], y[:500] > 0 if "Classifier" in type(est).__name__ else y[:500])
+    leaves_a, leaves_b = est.apply(x[:40]), est.apply(x[100:130])
+    expected = (leaves_a[:, None, :] == leaves_b[None, :, :]).mean(axis=2)
+    np.testing.assert_allclose(est.proximity(x[:40], x[100:130]), expected, atol=1e-12)
+    square = est.proximity(x[:40])
+    assert square.shape == (40, 40)
+    np.testing.assert_allclose(np.diag(square), 1.0)
+    np.testing.assert_allclose(square, square.T)
+
+
+def test_forest_proximity_finds_the_class_structure():
+    rng = np.random.default_rng(3)
+    x = np.vstack([rng.normal(-2, 1, size=(200, 5)), rng.normal(2, 1, size=(200, 5))])
+    y = np.repeat([0, 1], 200)
+    rf = bamboo.RandomForestClassifier(n_estimators=100).fit(x, y)
+    prox = rf.proximity(x)
+    same = prox[y[:, None] == y[None, :]].mean()
+    other = prox[y[:, None] != y[None, :]].mean()
+    assert same > 5 * other
 
 
 def test_classifier_with_categorical_target_statistics():

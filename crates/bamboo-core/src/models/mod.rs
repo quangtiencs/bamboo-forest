@@ -234,6 +234,82 @@ pub(crate) fn leaf_indices(trees: &[TreeModel], ds: &Dataset<'_>, n_jobs: i32) -
     out
 }
 
+/// Shift per-tree leaf indices (`n x n_trees`, from [`leaf_indices`]) to global
+/// one-hot columns: tree `j`'s leaves come after the leaves of trees `0..j`.
+/// Returns the total number of columns.
+pub(crate) fn leaf_columns(trees: &[TreeModel], leaves: &mut [u32]) -> usize {
+    let t = trees.len().max(1);
+    let mut offsets = Vec::with_capacity(trees.len());
+    let mut acc = 0usize;
+    for tree in trees {
+        offsets.push(acc as u32);
+        acc += tree.n_leaves();
+    }
+    for row in leaves.chunks_mut(t) {
+        for (v, off) in row.iter_mut().zip(&offsets) {
+            *v += off;
+        }
+    }
+    acc
+}
+
+/// Total number of leaves.
+pub(crate) fn n_leaves(trees: &[TreeModel]) -> usize {
+    trees.iter().map(TreeModel::n_leaves).sum()
+}
+
+/// Proximities (Breiman 2001): the fraction of the `t` trees in which row `i` of
+/// `a` and row `j` of `b` share a leaf, row-major `n_a x n_b`. `a` and `b` are
+/// leaf indices `n x t` (from [`leaf_indices`]). Rows of `b` are bucketed by
+/// leaf per tree, so the cost is the number of co-occurring pairs.
+pub(crate) fn proximity(a: &[u32], b: &[u32], t: usize, n_jobs: i32) -> Vec<f64> {
+    let (n_a, n_b) = (a.len() / t.max(1), b.len() / t.max(1));
+    // Per tree: rows of `b` sorted by leaf, and each leaf's range.
+    let buckets: Vec<(Vec<u32>, Vec<usize>)> = (0..t)
+        .map(|j| {
+            let n_leaf = (0..n_b)
+                .map(|r| b[r * t + j] as usize + 1)
+                .max()
+                .unwrap_or(0);
+            let mut start = vec![0usize; n_leaf + 1];
+            for r in 0..n_b {
+                start[b[r * t + j] as usize + 1] += 1;
+            }
+            for l in 0..n_leaf {
+                start[l + 1] += start[l];
+            }
+            let mut fill = start.clone();
+            let mut rows = vec![0u32; n_b];
+            for r in 0..n_b {
+                let l = b[r * t + j] as usize;
+                rows[fill[l]] = r as u32;
+                fill[l] += 1;
+            }
+            (rows, start)
+        })
+        .collect();
+    let mut out = vec![0.0; n_a * n_b];
+    let tf = t.max(1) as f64;
+    let threads = parallel::resolve_threads(n_jobs);
+    const CHUNK: usize = 64;
+    parallel::for_each_chunk_mut(&mut out, CHUNK * n_b.max(1), threads, |ci, chunk| {
+        for (k, row_out) in chunk.chunks_mut(n_b.max(1)).enumerate() {
+            let i = ci * CHUNK + k;
+            for (j, (rows, start)) in buckets.iter().enumerate() {
+                let l = a[i * t + j] as usize;
+                if l + 1 < start.len() {
+                    for &r in &rows[start[l]..start[l + 1]] {
+                        row_out[r as usize] += 1.0;
+                    }
+                }
+            }
+            // Integer counts, then one division: exact fractions (1 on the diagonal).
+            row_out.iter_mut().for_each(|v| *v /= tf);
+        }
+    });
+    out
+}
+
 /// Gain importances normalised per tree, averaged, and normalised to sum to one.
 pub(crate) fn gain_importances(trees: &[TreeModel], n_features: usize) -> Vec<f64> {
     let mut total = vec![0.0; n_features];
@@ -253,4 +329,28 @@ pub(crate) fn gain_importances(trees: &[TreeModel], n_features: usize) -> Vec<f6
         total.iter_mut().for_each(|v| *v /= s);
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proximity_counts_shared_leaves() {
+        // 3 rows x 2 trees against 2 rows x 2 trees.
+        let a = [0, 1, 0, 2, 3, 2];
+        let b = [0, 2, 3, 1];
+        let p = super::proximity(&a, &b, 2, 2);
+        assert_eq!(p, vec![0.5, 0.5, 1.0, 0.0, 0.5, 0.5]);
+        // Brute force on random leaves, several threads.
+        let mut rng = crate::rng::Rng::new(3);
+        let (n, m, t) = (150, 90, 7);
+        let a: Vec<u32> = (0..n * t).map(|_| rng.below(5) as u32).collect();
+        let b: Vec<u32> = (0..m * t).map(|_| rng.below(6) as u32).collect();
+        let p = super::proximity(&a, &b, t, 4);
+        for i in 0..n {
+            for j in 0..m {
+                let same = (0..t).filter(|&k| a[i * t + k] == b[j * t + k]).count();
+                assert_eq!(p[i * m + j], same as f64 / t as f64);
+            }
+        }
+    }
 }
