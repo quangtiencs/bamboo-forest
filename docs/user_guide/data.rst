@@ -10,7 +10,12 @@ Every estimator accepts:
   ``int64``, ``uint8`` or ``bool``);
 * a pandas DataFrame;
 * a polars DataFrame;
-* a mapping ``{name: array}``.
+* a mapping ``{name: array}``;
+* any table implementing the `Arrow PyCapsule interface
+  <https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html>`_
+  (``__arrow_c_stream__`` or ``__arrow_c_array__``): a pyarrow ``Table`` or
+  ``RecordBatch``, a DuckDB result, a nanoarrow stream, ... No Arrow library is
+  needed: the extension reads the C data interface itself.
 
 ``fit(X, y)`` takes the target as an array, or as the **name of a column** of
 ``X`` (which is then excluded from the features). At prediction time, columns of
@@ -24,6 +29,15 @@ The core reads features through *strided views* of the caller's memory: column
 with stride 1. Supported numeric columns are therefore never copied before
 training; the first copy is the compact binned matrix (``uint8``/``uint16`` per
 value). Other dtypes (``int16``, nullable pandas dtypes, ...) are converted once.
+
+Arrow columns of type ``double``, ``float``, ``int64``, ``int32`` or ``uint8``
+without nulls, and fixed-size lists of ``double`` / ``float`` (vector features),
+are read in place when the table has a single chunk; other numbers, booleans,
+nulls (NaN) and chunked columns are converted once. Strings (``utf8``,
+``large_utf8``, ``utf8_view``) and dictionary-encoded strings are categorical, or
+text with ``text_features``; other types (dates, nested lists, ...) raise an error
+naming the column, to be cast first. A one-shot stream (such as a
+``RecordBatchReader``) can only be read once: pass a table.
 
 .. doctest::
 

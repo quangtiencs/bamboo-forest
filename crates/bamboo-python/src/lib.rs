@@ -5,6 +5,8 @@
 //! arrays. All estimator logic lives in the Python package (`python/bamboo`) and
 //! all algorithmic logic in `bamboo-core`.
 
+mod arrow;
+
 use bamboo_core::BambooError;
 use bamboo_core::api;
 use bamboo_core::data::{
@@ -423,6 +425,8 @@ fn core_version() -> &'static str {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CoreModel>()?;
     m.add_class::<CorePipeline>()?;
+    m.add_class::<arrow::ArrowOwner>()?;
+    m.add_function(wrap_pyfunction!(arrow::arrow_columns, m)?)?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;

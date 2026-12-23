@@ -38,14 +38,15 @@ Implemented
   of WKT / WKB / GeoJSON geometries (region of the first or of every containing
   polygon, distance in metres to the nearest geometry), in Python and JavaScript;
   text tokenised by the pipeline, with word n-grams (text input in JavaScript,
-  ADR-20).
+  ADR-20); Arrow tables as input through the PyCapsule interface, zero-copy for
+  primitive columns (ADR-21).
 
 Planned
 -------
 
 Data
    Multi-token categorical-set splits (then also as the representation of
-   ``mode="all"`` geographic regions); Arrow C data interface input.
+   ``mode="all"`` geographic regions); Arrow input in JavaScript.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.

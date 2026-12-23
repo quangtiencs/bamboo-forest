@@ -161,3 +161,17 @@ ADR-20 — Text is tokenised by the core pipeline, fitted before the model
    to the end, after the input columns, like every derived feature. Python keeps
    its old tokeniser only to read models saved before this change. The wasm ABI
    takes text columns as JSON (an array of string / null arrays).
+
+ADR-21 — Arrow input through the C data interface, read by the extension
+   Tables are accepted through the Arrow PyCapsule interface rather than through
+   pyarrow, so that polars, DuckDB, nanoarrow, ... producers work without an
+   Arrow dependency (the dependency policy allows only pyo3 and numpy in the
+   binding). The extension moves the stream out of its capsule, keeps the record
+   batches in an owner object, and hands the Python adapter numpy arrays: views of
+   the Arrow buffers (read-only, with the owner as their base, so the batches live
+   as long as any view) for the dtypes the core reads in place, conversions
+   otherwise. The adapter then treats the table as a mapping, cached per table
+   (weakly referenced) because the data functions ask for its columns many times.
+   Arrow input stays a binding concern: the core keeps reading borrowed column
+   views (AGENTS.md, "zero copy in"), and its text view already uses the Arrow
+   ``utf8`` layout.

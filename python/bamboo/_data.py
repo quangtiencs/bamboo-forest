@@ -1,9 +1,13 @@
 """Conversion of user data into core columns, without copying when possible.
 
-Supported inputs: 2-D numpy arrays, pandas and polars DataFrames, and mappings of
+Supported inputs: 2-D numpy arrays, pandas and polars DataFrames, mappings of
 column name to array (a 2-D array value is a *vector* feature, expanded into one
-numerical feature per dimension). pandas and polars are never imported: objects are
-recognised by duck typing.
+numerical feature per dimension), and any table implementing the Arrow PyCapsule
+interface (``__arrow_c_stream__`` / ``__arrow_c_array__``: pyarrow, DuckDB,
+nanoarrow, ...). pandas and polars are never imported: objects are recognised by
+duck typing. Arrow tables are read by the extension (``_core.arrow_columns``) into
+a mapping of numpy arrays (zero-copy views of numerical columns without nulls) and
+lists of strings; that mapping is cached for the table's lifetime.
 
 Text columns (opt-in through ``text_features``) are passed to the core as text: its
 feature pipeline tokenises them and derives one 0/1 feature per frequent token ("the
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import math
 import re
+import weakref
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
@@ -111,7 +116,44 @@ def input_kind(x: Any) -> str:
         return "polars"
     if isinstance(x, Mapping):
         return "mapping"
+    if not isinstance(x, np.ndarray) and (
+        hasattr(x, "__arrow_c_stream__") or hasattr(x, "__arrow_c_array__")
+    ):
+        return "arrow"
     return "numpy"
+
+
+# id(table) -> (weak reference, columns); entries leave with their table.
+_ARROW_CACHE: dict[int, tuple[weakref.ref[Any], dict[str, Any]]] = {}
+# The last table that cannot be weakly referenced (read again otherwise).
+_ARROW_LAST: list[tuple[Any, dict[str, Any]]] = []
+
+
+def arrow_columns(x: Any) -> dict[str, Any]:
+    """Columns of an Arrow table: numpy arrays, and object arrays for strings."""
+    hit = _ARROW_CACHE.get(id(x))
+    if hit is not None and hit[0]() is x:
+        return hit[1]
+    if _ARROW_LAST and _ARROW_LAST[0][0] is x:
+        return _ARROW_LAST[0][1]
+    from bamboo import _core
+
+    columns: dict[str, Any] = {}
+    for name, values in _core.arrow_columns(x):
+        if name in columns:
+            raise ValueError(f"duplicate column name {name!r} in the Arrow table")
+        if isinstance(values, list):
+            arr = np.empty(len(values), dtype=object)
+            arr[:] = values
+            values = arr
+        columns[name] = values
+    try:
+        key = id(x)
+        _ARROW_CACHE[key] = (weakref.ref(x), columns)
+        weakref.finalize(x, _ARROW_CACHE.pop, key, None)
+    except TypeError:
+        _ARROW_LAST[:] = [(x, columns)]
+    return columns
 
 
 def n_rows(x: Any) -> int:
@@ -122,6 +164,8 @@ def n_rows(x: Any) -> int:
     if kind == "mapping":
         first = next(iter(x.values()))
         return len(first)
+    if kind == "arrow":
+        return len(next(iter(arrow_columns(x).values())))
     return int(np.asarray(x).shape[0])
 
 
@@ -134,6 +178,8 @@ def raw_columns(x: Any) -> list[tuple[str, Any]]:
         return [(str(c), x.get_column(c)) for c in x.columns]
     if kind == "mapping":
         return [(str(k), v) for k, v in x.items()]
+    if kind == "arrow":
+        return list(arrow_columns(x).items())
     arr = np.asarray(x)
     if arr.ndim != 2:
         raise ValueError(f"expected a 2-D array, got shape {arr.shape}")
@@ -149,6 +195,8 @@ def get_column(x: Any, name: str, position: int) -> Any:
     kind = input_kind(x)
     if kind == "polars":
         return x.get_column(name)
+    if kind == "arrow":
+        return arrow_columns(x)[name]
     if kind in ("pandas", "mapping"):
         keys = x.columns if kind == "pandas" else x.keys()
         if name in keys:
@@ -168,6 +216,13 @@ def check_input(x: Any) -> None:
             "convert to a dense numpy array."
         )
     kind = input_kind(x)
+    if kind == "arrow":
+        columns = arrow_columns(x)
+        if not columns:
+            raise ValueError("Found array with 0 feature(s) while a minimum of 1 is required.")
+        if len(next(iter(columns.values()))) == 0:
+            raise ValueError("Found array with 0 sample(s) while a minimum of 1 is required.")
+        return
     if kind == "mapping":
         if not x:
             raise ValueError("Found array with 0 feature(s) while a minimum of 1 is required.")
@@ -539,6 +594,8 @@ def take_rows(x: Any, idx: np.ndarray) -> Any:
         return x[idx]
     if kind == "mapping":
         return {k: np.asarray(v)[idx] for k, v in x.items()}
+    if kind == "arrow":
+        return {k: v[idx] for k, v in arrow_columns(x).items()}
     return np.asarray(x)[idx]
 
 
