@@ -37,13 +37,14 @@ Implemented
   features from latitude / longitude or point-geometry columns against layers
   of WKT / WKB / GeoJSON geometries (region of the first or of every containing
   polygon, distance in metres to the nearest geometry), in Python and JavaScript;
-  text tokenised by the pipeline (text input in JavaScript, ADR-20).
+  text tokenised by the pipeline, with word n-grams (text input in JavaScript,
+  ADR-20).
 
 Planned
 -------
 
 Data
-   n-grams, multi-token categorical-set splits (then also as the representation of
+   Multi-token categorical-set splits (then also as the representation of
    ``mode="all"`` geographic regions); Arrow C data interface input.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)

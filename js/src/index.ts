@@ -124,8 +124,10 @@ export interface TextFeatures {
   columns: ReadonlyArray<{ name: string; column: number }>;
   /** Vocabulary size per column (default 1000). */
   max_tokens?: number;
-  /** Minimum number of training rows containing a token (default 2). */
+  /** Minimum number of training rows containing a term (default 2). */
   min_count?: number;
+  /** Longest word n-gram used as a term, 1 to 8 (default 1). */
+  ngrams?: number;
 }
 
 /** Features derived inside the core (same specification as the Python package). */

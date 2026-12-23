@@ -63,7 +63,10 @@ Text
    of YDF's categorical-set splits. They come after the other features. The
    vocabulary is saved with the model; unseen tokens are ignored and missing
    texts contain no token. Because the core tokenises, a model fitted in Python
-   predicts in JavaScript from the raw texts.
+   predicts in JavaScript from the raw texts. With ``text_processing["ngrams"] = n``
+   the terms are the word n-grams of up to *n* consecutive tokens (feature
+   ``review:not good``), which lets a tree split on phrases whose words alone say
+   little.
 
    .. doctest::
 

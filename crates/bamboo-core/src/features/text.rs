@@ -1,10 +1,11 @@
 //! Text features: tokens of text columns as 0/1 features.
 //!
 //! A token is a maximal run of Unicode alphanumeric characters or `_`, lower-cased.
-//! Fitting keeps, per column, the `max_tokens` tokens found in at least
-//! `min_count` rows (most frequent first, ties in code-point order); each becomes
-//! the feature `column:token` ("the text contains the token"). Unseen tokens are
-//! ignored and missing texts contain no token.
+//! The *terms* of a text are its distinct n-grams of 1 to `ngrams` consecutive
+//! tokens, joined by single spaces. Fitting keeps, per column, the `max_tokens`
+//! terms found in at least `min_count` rows (most frequent first, ties in
+//! code-point order); each becomes the feature `column:term` ("the text contains
+//! the term"). Unseen terms are ignored and missing texts contain no term.
 
 use std::collections::HashMap;
 
@@ -19,8 +20,10 @@ use crate::parallel;
 pub struct TextConfig {
     /// Maximum vocabulary size per column.
     pub max_tokens: usize,
-    /// Minimum number of training rows containing a token.
+    /// Minimum number of training rows containing a term.
     pub min_count: usize,
+    /// Longest n-gram (1 = single tokens).
+    pub ngrams: usize,
 }
 
 impl Default for TextConfig {
@@ -28,6 +31,7 @@ impl Default for TextConfig {
         Self {
             max_tokens: 1000,
             min_count: 2,
+            ngrams: 1,
         }
     }
 }
@@ -49,8 +53,20 @@ pub struct TextFeatures {
     pub columns: Vec<TextColumn>,
 }
 
-/// Distinct tokens of `text`, sorted.
-pub fn tokens(text: &str) -> Vec<String> {
+/// Distinct terms (n-grams of 1 to `ngrams` tokens) of `text`, sorted.
+pub fn terms(text: &str, ngrams: usize) -> Vec<String> {
+    let seq = token_sequence(text);
+    let mut out: Vec<String> = Vec::with_capacity(seq.len() * ngrams);
+    for n in 1..=ngrams.min(seq.len()) {
+        out.extend(seq.windows(n).map(|w| w.join(" ")));
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Tokens of `text` in order.
+fn token_sequence(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut cur = String::new();
     for c in text.chars() {
@@ -63,14 +79,16 @@ pub fn tokens(text: &str) -> Vec<String> {
     if !cur.is_empty() {
         out.push(cur);
     }
-    out.sort_unstable();
-    out.dedup();
     out
 }
 
 impl TextFeatures {
     pub(super) fn from_json(v: &Json) -> Result<Self> {
-        check_keys(v, &["columns", "max_tokens", "min_count"], "'text'")?;
+        check_keys(
+            v,
+            &["columns", "max_tokens", "min_count", "ngrams"],
+            "'text'",
+        )?;
         let defaults = TextConfig::default();
         let count = |key: &str, default: usize| -> Result<usize> {
             match v.get(key) {
@@ -82,7 +100,12 @@ impl TextFeatures {
         let config = TextConfig {
             max_tokens: count("max_tokens", defaults.max_tokens)?,
             min_count: count("min_count", defaults.min_count)?,
+            ngrams: count("ngrams", defaults.ngrams)?,
         };
+        ensure_param!(
+            (1..=8).contains(&config.ngrams),
+            "feature pipeline: 'ngrams' must be between 1 and 8"
+        );
         ensure_param!(
             config.min_count >= 1,
             "feature pipeline: 'min_count' must be at least 1"
@@ -130,7 +153,11 @@ impl TextFeatures {
             let view = self.view(data, &self.columns[i])?;
             let mut counts: HashMap<String, usize> = HashMap::new();
             for r in 0..view.len() {
-                for t in view.get(r).map(tokens).unwrap_or_default() {
+                for t in view
+                    .get(r)
+                    .map(|t| terms(t, self.config.ngrams))
+                    .unwrap_or_default()
+                {
                     *counts.entry(t).or_insert(0) += 1;
                 }
             }
@@ -182,7 +209,11 @@ impl TextFeatures {
             let hits = parallel::map_indexed(n.div_ceil(CHUNK), threads, |k| {
                 let mut h: Vec<(u32, u32)> = Vec::new();
                 for r in k * CHUNK..((k + 1) * CHUNK).min(n) {
-                    for t in view.get(r).map(tokens).unwrap_or_default() {
+                    for t in view
+                        .get(r)
+                        .map(|t| terms(t, self.config.ngrams))
+                        .unwrap_or_default()
+                    {
                         if let Some(&j) = index.get(t.as_str()) {
                             h.push((r as u32, j));
                         }
@@ -212,9 +243,21 @@ mod tests {
 
     #[test]
     fn tokens_are_lowercase_word_runs() {
-        assert_eq!(tokens("Cheap PILLS, cheap!"), ["cheap", "pills"]);
-        assert_eq!(tokens("Hà Nội_2024 -- x"), ["hà", "nội_2024", "x"]);
-        assert!(tokens(" ,; ").is_empty());
+        assert_eq!(terms("Cheap PILLS, cheap!", 1), ["cheap", "pills"]);
+        assert_eq!(terms("Hà Nội_2024 -- x", 1), ["hà", "nội_2024", "x"]);
+        assert!(terms(" ,; ", 1).is_empty());
+    }
+
+    #[test]
+    fn ngrams_join_consecutive_tokens() {
+        assert_eq!(
+            terms("Not good, not bad", 2),
+            ["bad", "good", "good not", "not", "not bad", "not good"]
+        );
+        assert_eq!(terms("a b c", 3).len(), 6);
+        assert_eq!(terms("a", 3), ["a"]);
+        let spec = r#"{"text": {"columns": [{"name": "m", "column": 0}], "ngrams": 9}}"#;
+        assert!(FeaturePipeline::from_json(spec).is_err());
     }
 
     #[test]

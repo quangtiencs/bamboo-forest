@@ -942,7 +942,7 @@ fn decode_geometry(r: &mut Reader<'_>) -> Result<Geometry> {
 
 /// Pipeline layout: a list of sections, each a tag then its payload.
 ///
-/// * tag 1, text: `max_tokens`, `min_count`, columns (`name`, `column`,
+/// * tag 1, text: `max_tokens`, `min_count`, `ngrams`, columns (`name`, `column`,
 ///   vocabulary);
 /// * tag 2, geo: `crs` (0 wgs84, 1 planar), points (`name`, `lat`, `lng`), layers
 ///   (`name`, `calcer` (0 region-first, 1 region-all, 2 distance), `categories`,
@@ -953,6 +953,7 @@ pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
         w.u8(1);
         w.len(t.config.max_tokens);
         w.len(t.config.min_count);
+        w.len(t.config.ngrams);
         w.len(t.columns.len());
         for c in &t.columns {
             w.str(&c.name);
@@ -997,6 +998,7 @@ fn decode_text(r: &mut Reader<'_>) -> Result<TextFeatures> {
     let config = TextConfig {
         max_tokens: r.u64()? as usize,
         min_count: r.u64()? as usize,
+        ngrams: r.u64()? as usize,
     };
     let n = r.len(20)?;
     let columns = (0..n)

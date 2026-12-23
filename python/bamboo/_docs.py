@@ -139,8 +139,10 @@ PARAMS: dict[str, tuple[str, str]] = {
     "text_processing": (
         "dict",
         "Tokenisation options for ``text_features``: ``max_tokens`` (vocabulary size "
-        "per column, default 1000) and ``min_count`` (minimum number of training rows "
-        "containing a token, default 2).",
+        "per column, default 1000), ``min_count`` (minimum number of training rows "
+        "containing a term, default 2) and ``ngrams`` (longest word n-gram kept as a "
+        "term, 1 to 8, default 1: ``2`` adds pairs of consecutive tokens such as "
+        '``"not good"``).',
     ),
     "geo_features": (
         "list or dict",

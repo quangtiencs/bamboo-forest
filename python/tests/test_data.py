@@ -155,3 +155,19 @@ def test_models_saved_with_python_tokenisation_still_load() -> None:
     assert legacy.n_features_in_ == 1
     new = {"msg": np.array(["Cheap stuff", "MEETING"], dtype=object)}
     assert legacy.predict(new).tolist() == [1, 0]
+
+
+def test_text_ngrams_capture_word_order() -> None:
+    # Same words, different order: only bigrams tell the classes apart.
+    texts = np.array(["dog bites man", "man bites dog"] * 50, dtype=object)
+    y = np.array([0, 1] * 50)
+    data = {"t": texts}
+    words = RandomForestClassifier(n_estimators=5, text_features=["t"]).fit(data, y)
+    assert words.score(data, y) == 0.5
+    pairs = RandomForestClassifier(
+        n_estimators=5, text_features=["t"], text_processing={"ngrams": 2}
+    ).fit(data, y)
+    assert {"t:dog bites", "t:man bites", "t:dog"} <= set(pairs._schema.feature_names)
+    assert pairs.score(data, y) == 1.0
+    new = {"t": np.array(["The MAN bites the dog!"], dtype=object)}
+    assert pairs.predict(new).tolist() == [1]
