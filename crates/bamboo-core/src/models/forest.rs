@@ -408,6 +408,30 @@ impl RandomForest {
         self.shap(ds, n_jobs, true)
     }
 
+    /// Interventional SHAP values of [`Self::predict`] against `background`
+    /// (see `models::shap_interventional`), laid out like [`Self::shap_values`].
+    pub fn shap_values_interventional(
+        &self,
+        ds: &Dataset<'_>,
+        background: &Dataset<'_>,
+        n_jobs: i32,
+    ) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        background.check_schema(&self.specs)?;
+        let k = self.n_outputs();
+        Ok(super::shap_interventional(
+            &self.trees,
+            ds,
+            background,
+            k,
+            &vec![0.0; k],
+            1.0 / self.trees.len() as f64,
+            self.specs.len(),
+            None,
+            n_jobs,
+        ))
+    }
+
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let k = self.n_outputs();

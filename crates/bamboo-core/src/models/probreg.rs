@@ -446,6 +446,29 @@ impl ProbabilisticRegressor {
         self.shap(ds, n_jobs, true)
     }
 
+    /// Interventional SHAP values of the raw parameters against `background`
+    /// (see `models::shap_interventional`), laid out like [`Self::shap_values`].
+    pub fn shap_values_interventional(
+        &self,
+        ds: &Dataset<'_>,
+        background: &Dataset<'_>,
+        n_jobs: i32,
+    ) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        background.check_schema(&self.specs)?;
+        Ok(super::shap_interventional(
+            &self.trees,
+            ds,
+            background,
+            self.distribution.n_params(),
+            &self.base_params,
+            1.0,
+            self.specs.len(),
+            None,
+            n_jobs,
+        ))
+    }
+
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         Ok(super::shap_fn(interactions)(

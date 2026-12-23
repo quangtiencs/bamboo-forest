@@ -221,6 +221,26 @@ impl CoreModel {
         Ok(arr.reshape([n, k])?.into_any())
     }
 
+    /// Interventional SHAP values of `columns` against the rows of `background`.
+    fn shap_interventional<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        background: &Bound<'py, PyList>,
+        n_jobs: i32,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let bg_cols = extract_columns(background)?;
+        let bg = build_dataset(&bg_cols)?;
+        let n = ds.n_rows();
+        let (values, k) = py
+            .detach(|| api::shap_interventional(&self.inner, &ds, &bg, n_jobs))
+            .map_err(to_py_err)?;
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n, k])?.into_any())
+    }
+
     /// Fitted attributes as a JSON string.
     fn summary_json(&self) -> String {
         api::summary_json(&self.inner)

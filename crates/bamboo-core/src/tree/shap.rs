@@ -428,6 +428,147 @@ impl<'a> TreeExplainer<'a> {
     }
 }
 
+/// Scratch of [`TreeExplainer::explain_interventional`]: the columns on which the
+/// explained row and the reference disagree along the current path, each with
+/// the side taken (`true`: the explained row's).
+#[derive(Debug, Default)]
+pub struct InterventionalScratch {
+    path: Vec<(usize, bool)>,
+    ln_fact: Vec<f64>,
+}
+
+impl InterventionalScratch {
+    /// `ln n!` for `n <= max`.
+    fn ensure(&mut self, max: usize) {
+        while self.ln_fact.len() <= max {
+            let n = self.ln_fact.len();
+            let prev = self.ln_fact.last().copied().unwrap_or(0.0);
+            self.ln_fact
+                .push(if n == 0 { 0.0 } else { prev + (n as f64).ln() });
+        }
+    }
+}
+
+impl TreeExplainer<'_> {
+    /// Leaf reached by row `row` of `ds`.
+    pub fn leaf_of(&self, ds: &Dataset<'_>, row: usize) -> usize {
+        let mut i = 0;
+        while let Some(split) = self.nodes[i].split {
+            let f = split.feature as usize;
+            i = if split.goes_left(ds.column(f), row) {
+                self.nodes[i].left
+            } else {
+                self.nodes[i].right
+            };
+        }
+        self.nodes[i].leaf
+    }
+
+    /// Add `scale x` the interventional SHAP values of row `row` of `ds` against
+    /// the reference row `zrow` of `bg` to `phi` (layout of [`Self::explain`]).
+    ///
+    /// The game is `v(S) = f(x_S, z_{~S})`: the tree evaluated on the hybrid row
+    /// taking the columns in `S` from `x` and the others from `z` (Lundberg et
+    /// al. 2020, *From local explanations to global understanding*, interventional
+    /// TreeSHAP). Along a root-to-leaf path, the splits where `x` and `z` agree
+    /// do not depend on `S`; a leaf reached by following `x` on the columns `A`
+    /// and `z` on the columns `B` has value `v` exactly for `A ⊆ S`, `B ∩ S = ∅`,
+    /// which gives every `i ∈ A` the weight `(|A|-1)! |B|! / (|A|+|B|)!` and every
+    /// `j ∈ B` minus `|A|! (|B|-1)! / (|A|+|B|)!`. Paths needing a column on both
+    /// sides are unreachable. `φ` sums to `f(x) - f(z)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn explain_interventional(
+        &self,
+        ds: &Dataset<'_>,
+        row: usize,
+        bg: &Dataset<'_>,
+        zrow: usize,
+        feature_map: Option<&[usize]>,
+        scale: f64,
+        phi: &mut [f64],
+        scratch: &mut InterventionalScratch,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        scratch.ensure(self.depth + 1);
+        scratch.path.clear();
+        let cx = Interventional {
+            nodes: &self.nodes,
+            tree: self.tree,
+            x: (ds, row),
+            z: (bg, zrow),
+            k: self.tree.n_outputs(),
+            feature_map,
+            scale,
+        };
+        let InterventionalScratch { path, ln_fact } = scratch;
+        cx.recurse(0, 0, phi, path, ln_fact);
+    }
+}
+
+struct Interventional<'a, 'd> {
+    nodes: &'a [ShapNode<'a>],
+    tree: &'a TreeModel,
+    x: (&'a Dataset<'d>, usize),
+    z: (&'a Dataset<'d>, usize),
+    k: usize,
+    feature_map: Option<&'a [usize]>,
+    scale: f64,
+}
+
+impl Interventional<'_, '_> {
+    /// `a` = number of path columns on the explained row's side.
+    fn recurse(
+        &self,
+        i: usize,
+        a: usize,
+        phi: &mut [f64],
+        path: &mut Vec<(usize, bool)>,
+        ln_fact: &[f64],
+    ) {
+        let node = &self.nodes[i];
+        let Some(split) = node.split else {
+            let b = path.len() - a;
+            if path.is_empty() {
+                return; // v(S) is constant: no credit.
+            }
+            let v = self.tree.leaf_value(node.leaf);
+            let w = |p: usize, q: usize| (ln_fact[p] + ln_fact[q] - ln_fact[a + b]).exp();
+            let wa = if a > 0 { w(a - 1, b) } else { 0.0 };
+            let wb = if b > 0 { -w(a, b - 1) } else { 0.0 };
+            for &(c, side_x) in path.iter() {
+                let wt = self.scale * if side_x { wa } else { wb };
+                for (p, &vo) in phi[c * self.k..(c + 1) * self.k].iter_mut().zip(v) {
+                    *p += wt * vo;
+                }
+            }
+            return;
+        };
+        let f = split.feature as usize;
+        let xl = split.goes_left(self.x.0.column(f), self.x.1);
+        let zl = split.goes_left(self.z.0.column(f), self.z.1);
+        let child = |left: bool| if left { node.left } else { node.right };
+        if xl == zl {
+            self.recurse(child(xl), a, phi, path, ln_fact);
+            return;
+        }
+        let c = self.feature_map.map_or(f, |m| m[f]);
+        match path.iter().find(|&&(pc, _)| pc == c) {
+            Some(&(_, true)) => self.recurse(child(xl), a, phi, path, ln_fact),
+            Some(&(_, false)) => self.recurse(child(zl), a, phi, path, ln_fact),
+            None => {
+                path.push((c, true));
+                self.recurse(child(xl), a + 1, phi, path, ln_fact);
+                path.pop();
+                path.push((c, false));
+                self.recurse(child(zl), a, phi, path, ln_fact);
+                path.pop();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,6 +701,87 @@ mod tests {
                 }
                 let total: f64 = mat.iter().sum();
                 assert!((total - raw[r]).abs() < 1e-9, "{total} vs {}", raw[r]);
+            }
+        }
+    }
+
+    /// The tree on the hybrid row taking the features in `s` from `x` and the
+    /// others from `z`, and Shapley values of that game by enumeration.
+    fn brute_force_interventional(
+        tree: &TreeModel,
+        ds: &Dataset<'_>,
+        row: usize,
+        zrow: usize,
+        p: usize,
+    ) -> Vec<f64> {
+        let nodes = nodes_of(tree);
+        let hybrid = |s: u32| {
+            let mut i = 0;
+            while let Some(sp) = nodes[i].split {
+                let f = sp.feature as usize;
+                let r = if s & (1 << f) != 0 { row } else { zrow };
+                i = if sp.goes_left(ds.column(f), r) {
+                    nodes[i].left
+                } else {
+                    nodes[i].right
+                };
+            }
+            tree.leaf_value(nodes[i].leaf)[0]
+        };
+        let fact = |n: usize| (1..=n).product::<usize>() as f64;
+        let mut phi = vec![0.0; p];
+        for (f, out) in phi.iter_mut().enumerate() {
+            for s in (0u32..(1 << p)).filter(|s| s & (1 << f) == 0) {
+                let size = s.count_ones() as usize;
+                let w = fact(size) * fact(p - size - 1) / fact(p);
+                *out += w * (hybrid(s | (1 << f)) - hybrid(s));
+            }
+        }
+        phi
+    }
+
+    #[test]
+    fn interventional_matches_brute_force_and_adds_up() {
+        let (n, p) = (400, 4);
+        let (x, y) = data(n, p);
+        let ds = Dataset::from_row_major_f64(&x, n, p).unwrap();
+        for (growth, depth) in [
+            (GrowthPolicy::DepthWise, 5),
+            (GrowthPolicy::LeafWise, 5),
+            (GrowthPolicy::Oblivious, 6),
+        ] {
+            let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+            cfg.n_iter = 5;
+            cfg.tree.growth = growth;
+            cfg.tree.max_depth = Some(depth);
+            let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+            let tree = &m.trees[2];
+            let e = TreeExplainer::new(tree);
+            let mut scratch = InterventionalScratch::default();
+            for (row, zrow) in [(0usize, 1usize), (3, 17), (17, 3), (101, 250), (5, 5)] {
+                let mut phi = vec![0.0; p];
+                e.explain_interventional(&ds, row, &ds, zrow, None, 1.0, &mut phi, &mut scratch);
+                let bf = brute_force_interventional(tree, &ds, row, zrow, p);
+                for (a, b) in phi.iter().zip(&bf) {
+                    assert!(
+                        (a - b).abs() < 1e-12,
+                        "{growth:?} {row}/{zrow}: {phi:?} vs {bf:?}"
+                    );
+                }
+                let gap = tree.leaf_value(e.leaf_of(&ds, row))[0]
+                    - tree.leaf_value(e.leaf_of(&ds, zrow))[0];
+                assert!((phi.iter().sum::<f64>() - gap).abs() < 1e-12);
+            }
+            // Model level: rows sum to the raw output, the bias is the mean
+            // background prediction.
+            let bg = Dataset::from_row_major_f64(&x[..50 * p], 50, p).unwrap();
+            let shap = m.shap_values_interventional(&ds, &bg, 2).unwrap();
+            let raw = m.predict_raw(&ds, None, 1).unwrap();
+            let raw_bg = m.predict_raw(&bg, None, 1).unwrap();
+            let mean_bg = raw_bg.iter().sum::<f64>() / 50.0;
+            for (r, phi) in shap.chunks(p + 1).enumerate() {
+                assert!((phi.iter().sum::<f64>() - raw[r]).abs() < 1e-9);
+                assert!((phi[p] - mean_bg).abs() < 1e-9);
             }
         }
     }

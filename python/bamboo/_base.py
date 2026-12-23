@@ -538,18 +538,30 @@ class BambooEstimator:
 class ShapMixin:
     """Exact SHAP values (TreeSHAP) for tree ensembles with additive raw outputs."""
 
-    def shap_values(self, X: Any) -> np.ndarray:
-        """Exact SHAP feature contributions (path-dependent TreeSHAP).
+    def shap_values(self, X: Any, background: Any = None) -> np.ndarray:
+        """Exact SHAP feature contributions (TreeSHAP).
 
         Each row's contributions plus the expected value add up exactly to the
         model's raw output: the prediction for random forests, the raw score
         (before the link function) for boosting, the raw distribution parameters
         for probabilistic regression.
 
+        Without ``background`` the values are path-dependent: absent features are
+        integrated out with the training covers of the trees (fast, no data
+        needed). With ``background`` they are interventional: absent features
+        take the values of each background row, and the results are averaged
+        over the background rows (``shap``'s ``feature_perturbation=
+        "interventional"``). Interventional values follow the model rather than
+        the training-data correlations. They cost ``O(len(X) x len(background))``
+        tree walks, so 100 to 1000 background rows are typical.
+
         Parameters
         ----------
         X : array-like or dataframe of shape (n_samples, n_features)
             Input samples.
+        background : array-like or dataframe of shape (n_background, n_features), optional
+            Reference rows for interventional SHAP values. The expected value
+            is then the mean raw output over them.
 
         Returns
         -------
@@ -560,7 +572,13 @@ class ShapMixin:
             several values (classes, distribution parameters).
         """
         est: Any = self
-        values = est._predict_view(X, "shap")
+        if background is None:
+            values = est._predict_view(X, "shap")
+        else:
+            n_jobs = int(getattr(self, "n_jobs", -1) or -1)
+            values = est._model.shap_interventional(
+                est._columns(X), est._columns(background), n_jobs
+            )
         n_columns = len(est._schema.features) + 1
         k = values.shape[1] // n_columns
         values = values.reshape(values.shape[0], n_columns, k)

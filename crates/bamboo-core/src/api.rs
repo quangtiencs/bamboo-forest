@@ -160,6 +160,38 @@ pub fn kind(model: &Model) -> &'static str {
 /// expected value. `n_iter` limits boosting iterations. `y` is required by the
 /// probreg `nll` and `cdf` views (outcomes) and `quantile` view (one level in
 /// `[0, 1]` per row).
+/// Interventional SHAP values of `data` against the reference rows `background`
+/// (forests, boosters, probabilistic regression): `(values, n_cols)` with
+/// `n_cols = (features + 1) * outputs`, the layout of the `"shap"` view.
+pub fn shap_interventional(
+    model: &Model,
+    data: &Dataset<'_>,
+    background: &Dataset<'_>,
+    n_jobs: i32,
+) -> Result<(Vec<f64>, usize)> {
+    crate::error::ensure_param!(background.n_rows() > 0, "background must have rows");
+    Ok(match model {
+        Model::Forest(m) => (
+            m.shap_values_interventional(data, background, n_jobs)?,
+            (m.specs.len() + 1) * m.n_outputs(),
+        ),
+        Model::Boost(m) => (
+            m.shap_values_interventional(data, background, n_jobs)?,
+            (m.specs.len() + 1) * m.n_outputs(),
+        ),
+        Model::ProbReg(m) => (
+            m.shap_values_interventional(data, background, n_jobs)?,
+            (m.specs.len() + 1) * m.distribution.n_params(),
+        ),
+        _ => {
+            return Err(crate::error::BambooError::InvalidParameter(format!(
+                "interventional SHAP is not available for {} models",
+                kind(model)
+            )));
+        }
+    })
+}
+
 pub fn predict(
     model: &Model,
     data: &Dataset<'_>,

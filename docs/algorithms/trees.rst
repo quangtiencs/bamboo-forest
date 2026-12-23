@@ -192,3 +192,35 @@ split features. Target-statistics columns are conditioned together with their
 source feature. The core test compares the values with an enumeration of the
 Shapley interaction index.
 
+Interventional SHAP
+~~~~~~~~~~~~~~~~~~~
+
+``shap_values(X, background=Z)`` explains :math:`v(S) = \frac{1}{|Z|}
+\sum_{z \in Z} f(x_S, z_{\bar S})`: absent features take the values of a
+reference row instead of being integrated out along the training covers
+(Lundberg et al. 2020, *From local explanations to global understanding with
+explainable AI for trees*). This "interventional" game follows the model, not
+the correlations of the training data: a feature the model does not use gets
+exactly zero, and an additive model gets its centred shape functions
+:math:`g_i(x_i) - \bar g_i`. For one reference row :math:`z` the game is
+:math:`2^{|F|}` hybrid evaluations, but a tree only needs one walk:
+
+* at a split where :math:`x` and :math:`z` go the same way, both paths agree
+  whatever :math:`S` is;
+* where they differ on column :math:`c`, the walk follows :math:`x` (requires
+  :math:`c \in S`) and :math:`z` (requires :math:`c \notin S`); a column
+  already fixed on one side only continues on that side;
+* a leaf reached with the set :math:`A` of columns on the :math:`x` side and
+  :math:`B` on the :math:`z` side is the game's value exactly when
+  :math:`A \subseteq S` and :math:`S \cap B = \emptyset`, so its value adds
+  :math:`\frac{(|A|-1)!\,|B|!}{(|A|+|B|)!} v` to each :math:`\phi_i, i \in A`
+  and subtracts :math:`\frac{|A|!\,(|B|-1)!}{(|A|+|B|)!} v` from each
+  :math:`\phi_j, j \in B`.
+
+The values for one :math:`(x, z)` pair sum to :math:`f(x) - f(z)`; averaged over
+:math:`Z`, the expected value column is the mean raw output on the background.
+The cost is one walk per tree, row and background row, so 100–1000 background
+rows are typical. Target-statistics columns are players together with their
+source feature. The core test compares every pair with a brute-force
+enumeration of the hybrid rows.
+

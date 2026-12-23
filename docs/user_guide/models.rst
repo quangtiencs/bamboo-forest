@@ -171,6 +171,18 @@ probabilities (forests); several outputs add a last axis. Categorical features
 encoded with target statistics are credited as the original feature. The same
 values are available from JavaScript as ``model.predict(x, "shap")``.
 
+Pass ``background`` for interventional SHAP values: absent features take the
+values of the background rows instead of following the training covers, and
+the expected value becomes the mean raw output over the background:
+
+.. doctest::
+
+   >>> phi_int = booster.shap_values(x[:10], background=x[:100])
+   >>> bool(np.allclose(phi_int.sum(axis=1), booster.predict(x[:10])))
+   True
+   >>> bool(np.isclose(phi_int[0, -1], booster.predict(x[:100]).mean()))
+   True
+
 Categorical encoders
 --------------------
 

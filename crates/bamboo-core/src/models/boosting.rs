@@ -518,6 +518,43 @@ impl Booster {
         self.shap(ds, n_jobs, true)
     }
 
+    /// Interventional SHAP values of the raw score against `background` (see
+    /// `models::shap_interventional`), laid out like [`Self::shap_values`].
+    /// Target-encoded categorical features credit their source column.
+    pub fn shap_values_interventional(
+        &self,
+        ds: &Dataset<'_>,
+        background: &Dataset<'_>,
+        n_jobs: i32,
+    ) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        background.check_schema(&self.specs)?;
+        let run = |x: &Dataset<'_>, z: &Dataset<'_>, map: Option<&[usize]>| {
+            super::shap_interventional(
+                &self.trees,
+                x,
+                z,
+                self.n_outputs(),
+                &self.base_score,
+                1.0,
+                self.specs.len(),
+                map,
+                n_jobs,
+            )
+        };
+        if self.cat_encoding.is_empty() {
+            return Ok(run(ds, background, None));
+        }
+        let (cx, cz) = (
+            self.cat_encoding.transform(ds),
+            self.cat_encoding.transform(background),
+        );
+        let x = self.cat_encoding.dataset(ds, &cx)?;
+        let z = self.cat_encoding.dataset(background, &cz)?;
+        let map = self.cat_encoding.source_features(self.specs.len());
+        Ok(run(&x, &z, Some(&map)))
+    }
+
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let cols;

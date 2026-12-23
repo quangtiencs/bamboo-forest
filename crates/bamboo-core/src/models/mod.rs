@@ -56,6 +56,64 @@ pub(crate) fn shap_values(
     out
 }
 
+/// Interventional SHAP values of `init + scale * Σ_trees tree(x)` against the
+/// rows of `background` (layout of [`shap_values`]): the average over reference
+/// rows `z` of the Shapley values of `S ↦ f(x_S, z_{~S})`. The last column holds
+/// the mean prediction over the background, so every row sums to `f(x)`.
+/// Costs `O(rows x background rows x tree nodes)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn shap_interventional(
+    trees: &[TreeModel],
+    ds: &Dataset<'_>,
+    background: &Dataset<'_>,
+    k: usize,
+    init: &[f64],
+    scale: f64,
+    n_columns: usize,
+    feature_map: Option<&[usize]>,
+    n_jobs: i32,
+) -> Vec<f64> {
+    use crate::tree::shap::{InterventionalScratch, TreeExplainer};
+    let explainers: Vec<TreeExplainer<'_>> = trees.iter().map(TreeExplainer::new).collect();
+    let n_bg = background.n_rows();
+    let inv = 1.0 / n_bg.max(1) as f64;
+    let mut bias = init.to_vec();
+    for (e, t) in explainers.iter().zip(trees) {
+        for z in 0..n_bg {
+            let v = t.leaf_value(e.leaf_of(background, z));
+            for (b, x) in bias.iter_mut().zip(v) {
+                *b += scale * inv * x;
+            }
+        }
+    }
+    let width = (n_columns + 1) * k;
+    let mut out = vec![0.0; ds.n_rows() * width];
+    let threads = parallel::resolve_threads(n_jobs);
+    const CHUNK: usize = 8;
+    parallel::for_each_chunk_mut(&mut out, CHUNK * width, threads, |ci, chunk| {
+        let mut scratch = InterventionalScratch::default();
+        for (j, phi) in chunk.chunks_mut(width).enumerate() {
+            let row = ci * CHUNK + j;
+            for e in &explainers {
+                for z in 0..n_bg {
+                    e.explain_interventional(
+                        ds,
+                        row,
+                        background,
+                        z,
+                        feature_map,
+                        scale * inv,
+                        phi,
+                        &mut scratch,
+                    );
+                }
+            }
+            phi[n_columns * k..].copy_from_slice(&bias);
+        }
+    });
+    out
+}
+
 /// Signature shared by [`shap_values`] and [`shap_interactions`].
 pub(crate) type ShapFn =
     fn(&[TreeModel], &Dataset<'_>, usize, &[f64], f64, usize, Option<&[usize]>, i32) -> Vec<f64>;

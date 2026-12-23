@@ -137,3 +137,63 @@ def test_interactions_with_target_statistics_columns():
     assert inter.shape == (30, 3, 3, 3)
     np.testing.assert_allclose(inter[:, :2, :2].sum(axis=2), shap[:, :2], atol=1e-9)
     np.testing.assert_allclose(inter, inter.transpose(0, 2, 1, 3), atol=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("est", "raw"),
+    [
+        (bamboo.BoostRegressor(n_estimators=40), "predict"),
+        (bamboo.BoostClassifier(n_estimators=20), "decision_function"),
+        (bamboo.RandomForestClassifier(n_estimators=10, max_depth=8), "predict_proba"),
+        (bamboo.ProbabilisticRegressor(n_estimators=20), None),
+    ],
+    ids=lambda v: type(v).__name__ if not isinstance(v, str | None) else str(v),
+)
+def test_interventional_shap_adds_up(data, est, raw):
+    x, y = data
+    target = (y > 0).astype(int) if "Classifier" in type(est).__name__ else y
+    est.fit(x, target)
+    background = x[::20]
+    phi = est.shap_values(x[:50], background=background)
+    if raw is None:  # raw distribution parameters
+        out, out_bg = est._predict_view(x[:50], "raw"), est._predict_view(background, "raw")
+    else:
+        out, out_bg = getattr(est, raw)(x[:50]), getattr(est, raw)(background)
+    np.testing.assert_allclose(phi.sum(axis=1), out, atol=1e-9)
+    np.testing.assert_allclose(phi[0, -1], np.mean(out_bg, axis=0), atol=1e-9)
+
+
+def test_interventional_shap_of_an_additive_model_is_centred_shape_functions():
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=(2000, 3))
+    x[:, 1] = x[:, 0] + 0.3 * rng.normal(size=2000)  # strongly correlated features
+    y = np.sin(x[:, 0]) + x[:, 1] ** 2 + 0.5 * x[:, 2] + 0.1 * rng.normal(size=2000)
+    m = bamboo.BoostRegressor(n_estimators=60, interaction_constraints=[[0], [1], [2]]).fit(x, y)
+    bg, rows = x[:40], x[100:110]
+    phi = m.shap_values(rows, background=bg)
+    # f(x) = g0(x0) + g1(x1) + g2(x2): phi_i = g_i(x_i) - mean_z g_i(z_i), i.e.
+    # the mean over z of f(x_i, z_rest) - f(z).
+    for i in range(3):
+        hybrid = np.repeat(bg[None, :, :], len(rows), axis=0)
+        hybrid[:, :, i] = rows[:, i : i + 1]
+        expected = m.predict(hybrid.reshape(-1, 3)).reshape(len(rows), -1).mean(axis=1)
+        expected -= m.predict(bg).mean()
+        np.testing.assert_allclose(phi[:, i], expected, atol=1e-9)
+
+
+def test_interventional_shap_with_target_statistics_and_checks():
+    rng = np.random.default_rng(1)
+    n = 2000
+    city = rng.integers(0, 100, n)
+    x = np.column_stack([rng.normal(size=n), city]).astype(float)
+    y = x[:, 0] + rng.normal(size=100)[city]
+    m = bamboo.BoostRegressor(n_estimators=50, categorical_features=[1], cat_encoding="target").fit(
+        x, y
+    )
+    phi = m.shap_values(x[:30], background=x[-30:])
+    assert phi.shape == (30, 3)
+    np.testing.assert_allclose(phi.sum(axis=1), m.predict(x[:30]), atol=1e-9)
+    with pytest.raises(ValueError, match="0 sample"):
+        m.shap_values(x[:3], background=x[:0])
+    with pytest.raises(ValueError, match="expecting 2 features"):
+        m.shap_values(x[:3], background=x[:5, :1])
