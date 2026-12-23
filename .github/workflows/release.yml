@@ -2,7 +2,8 @@
 #
 # - Any run (manual dispatch or tag): abi3 wheels (CPython >= 3.10) for Linux
 #   (manylinux x86_64 / aarch64), macOS (x86_64 / arm64) and Windows (x64), the
-#   sdist and the npm tarball, each installed and smoke-tested.
+#   sdist and the npm tarball, each installed and smoke-tested (except the arm64
+#   macOS wheel, cross-compiled on an Intel runner).
 # - A `v*` tag additionally publishes them: PyPI through trusted publishing
 #   (configure the `pypi` environment and the publisher on PyPI first) and npm
 #   with provenance (needs the `NPM_TOKEN` secret in the `npm` environment).
@@ -33,7 +34,8 @@ jobs:
           - { os: ubuntu-latest, target: x86_64, manylinux: auto }
           - { os: ubuntu-24.04-arm, target: aarch64, manylinux: auto }
           - { os: macos-15-intel, target: x86_64 }
-          - { os: macos-15, target: aarch64 }
+          # Cross-compiled: hosted arm64 macOS runners are often unavailable.
+          - { os: macos-15-intel, target: aarch64, cross: true }
           - { os: windows-latest, target: x64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -47,7 +49,11 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux || 'off' }}
           args: --release --out ../dist
+      - name: Check the cross-compiled wheel's platform tag
+        if: ${{ matrix.cross }}
+        run: ls dist/*macosx*_arm64.whl
       - name: Smoke-test the wheel in a clean environment
+        if: ${{ !matrix.cross }}
         shell: bash
         run: |
           python -m venv /tmp/smoke
