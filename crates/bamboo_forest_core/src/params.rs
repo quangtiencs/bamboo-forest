@@ -113,8 +113,13 @@ impl Params {
         Ok(self.opt_str(key)?.unwrap_or_else(|| default.to_string()))
     }
 
-    /// `null` / "all" / "sqrt" / "log2" / float fraction / int count.
+    /// `null` / "all" / "sqrt" / "log2" / float fraction / int count; an explicit
+    /// `null` means all features (scikit-learn's `None`), an absent key the default.
     pub fn max_features(&mut self, key: &'static str, default: MaxFeatures) -> Result<MaxFeatures> {
+        if matches!(self.map.get(key), Some(Value::Null)) {
+            self.read.insert(key);
+            return Ok(MaxFeatures::All);
+        }
         Ok(match self.get(key) {
             None => default,
             Some(Value::Str(s)) => match s.as_str() {
@@ -755,6 +760,17 @@ mod tests {
         assert_eq!(cfg.n_trees, 10);
         assert_eq!(cfg.tree.max_features, MaxFeatures::Sqrt);
         assert!(p.finish().is_err());
+        // An explicit null is "all features", not the classifier's default sqrt.
+        let mut q = Params::from_json(r#"{"max_features": null}"#).unwrap();
+        assert_eq!(
+            q.max_features("max_features", MaxFeatures::Sqrt).unwrap(),
+            MaxFeatures::All
+        );
+        let mut q = Params::from_json("{}").unwrap();
+        assert_eq!(
+            q.max_features("max_features", MaxFeatures::Sqrt).unwrap(),
+            MaxFeatures::Sqrt
+        );
     }
 
     #[test]
