@@ -45,8 +45,7 @@ Planned
 -------
 
 Data
-   Multi-token categorical-set splits (then also as the representation of
-   ``mode="all"`` geographic regions); Arrow input in JavaScript.
+   Arrow input in JavaScript.
 Discretisation
    Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
    splits for small data.
@@ -83,6 +82,13 @@ GOSS sampling
    estimate of the split gain has a high variance at small sampling rates).
    Minimal variance sampling (``sampling="mvs"``) already covers gradient-based
    subsampling with a lower variance.
+Multi-token categorical-set splits
+   YDF's "contains any of the tokens in *S*" splits need a set-valued column
+   kind, a split condition, a greedy search that rescans rows for every candidate
+   token (histograms cannot score a union of tokens) and support in prediction,
+   SHAP, the native format and every growth policy. Text (and ``mode="all"``
+   geographic regions) already become 0/1 features, one token per split; a set
+   split mainly saves splits on synonyms, too little for its cost.
 One-hot encoder as a transformer
    Bamboo's models split on categorical features natively (one-vs-rest splits up
    to ``max_cat_onehot`` categories), so they never need one-hot inputs. Encoding
