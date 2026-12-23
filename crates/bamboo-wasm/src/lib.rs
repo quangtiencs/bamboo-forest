@@ -237,6 +237,64 @@ pub unsafe extern "C" fn bb_predict(
     })
 }
 
+/// Compute a view of two matrices with the same columns (`proximity`,
+/// `shap_interventional`): `x` (`n_rows x n_cols`) and `z` (`z_rows x n_cols`).
+/// Returns an f64 buffer of `n_rows * out_cols` values (free it with
+/// `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error.
+///
+/// # Safety
+/// Same buffer contract as [`bb_fit`] for both matrices; `out_cols` must be
+/// writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_predict_pair(
+    handle: u32,
+    view_ptr: *const u8,
+    view_len: usize,
+    x_ptr: *const f64,
+    n_rows: usize,
+    n_cols: usize,
+    kinds_ptr: *const u8,
+    cards_ptr: *const u32,
+    z_ptr: *const f64,
+    z_rows: usize,
+    out_cols: *mut usize,
+) -> *mut f64 {
+    // SAFETY: forwarded caller contract.
+    let run = || -> Result<*mut f64> {
+        let view = unsafe { string(view_ptr, view_len)? };
+        let (kinds, cards) = unsafe { (slice(kinds_ptr, n_cols), slice(cards_ptr, n_cols)) };
+        let mx = Matrix {
+            data: unsafe { slice(x_ptr, n_rows * n_cols) },
+            n_rows,
+            n_cols,
+            kinds,
+            cards,
+        };
+        let mz = Matrix {
+            data: unsafe { slice(z_ptr, z_rows * n_cols) },
+            n_rows: z_rows,
+            n_cols,
+            kinds,
+            cards,
+        };
+        let (a, b) = (dataset(&mx)?, dataset(&mz)?);
+        let (values, k) = with_model(handle, |(model, _)| {
+            api::predict_pair(model, &a, &b, view, 1)
+        })?;
+        let p = bb_alloc(values.len() * 8) as *mut f64;
+        // SAFETY: `p` has room for `values.len()` f64; `out_cols` is writable.
+        unsafe {
+            std::ptr::copy_nonoverlapping(values.as_ptr(), p, values.len());
+            *out_cols = k;
+        }
+        Ok(p)
+    };
+    run().unwrap_or_else(|e| {
+        set_error(&e);
+        std::ptr::null_mut()
+    })
+}
+
 /// Fitted attributes as JSON (UTF-8 buffer of `*out_len` bytes), null on error.
 ///
 /// # Safety

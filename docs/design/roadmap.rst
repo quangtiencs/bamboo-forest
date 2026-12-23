@@ -51,14 +51,14 @@ Trees / boosting
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
-   boosting, so the default stays 0.08); interventional SHAP from JavaScript; faster oblivious levels
+   boosting, so the default stays 0.08); faster oblivious levels
    (histogram pooling).
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Isolation forest
    Generalized isolation forest.
 Embeddings
-   Out-of-bag proximities; leaf embeddings and proximities from JavaScript.
+   Out-of-bag proximities.
 Density
    Smooth leaves, the improvements listed in
    :doc:`../algorithms/unsupervised`.

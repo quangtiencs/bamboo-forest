@@ -38,6 +38,19 @@ export interface BambooExports {
     yLen: number,
     outCols: number,
   ): number;
+  bb_predict_pair(
+    handle: number,
+    viewPtr: number,
+    viewLen: number,
+    xPtr: number,
+    nRows: number,
+    nCols: number,
+    kindsPtr: number,
+    cardsPtr: number,
+    zPtr: number,
+    zRows: number,
+    outCols: number,
+  ): number;
   bb_summary(handle: number, outLen: number): number;
   bb_to_bytes(handle: number, metaPtr: number, metaLen: number, outLen: number): number;
   bb_to_onnx(handle: number, outLen: number): number;

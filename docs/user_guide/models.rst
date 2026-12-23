@@ -197,6 +197,10 @@ the expected value becomes the mean raw output over the background:
    >>> bool(np.isclose(phi_int[0, -1], booster.predict(x[:100]).mean()))
    True
 
+From JavaScript, ``model.predictPair(x, background, "shap_interventional")``
+gives the same values, and ``model.predictPair(x, z, "proximity")`` the
+proximities below.
+
 Categorical encoders
 --------------------
 

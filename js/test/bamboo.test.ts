@@ -76,6 +76,24 @@ test("boosting regression and binary round trip", () => {
     const total = row.reduce((s, v) => s + v, 0);
     assert.ok(Math.abs(total - (raw[i] ?? 0)) < 1e-9);
   }
+  // Interventional SHAP against a background, and proximities.
+  const bg = x.slice(0, 20);
+  const inter = loaded.predictPair(x.slice(0, 10), bg, "shap_interventional");
+  assert.equal(inter.nCols, 3);
+  const rawBg = loaded.predict(bg, "raw").values;
+  const meanBg = rawBg.reduce((s, v) => s + v, 0) / rawBg.length;
+  for (let i = 0; i < 10; i++) {
+    const row = inter.values.subarray(3 * i, 3 * i + 3);
+    assert.ok(Math.abs(row.reduce((s, v) => s + v, 0) - (raw[i] ?? 0)) < 1e-9);
+    assert.ok(Math.abs((row[2] ?? 0) - meanBg) < 1e-9);
+  }
+  const prox = loaded.predictPair(x.slice(0, 5), x.slice(0, 5), "proximity");
+  assert.equal(prox.nCols, 5);
+  for (let i = 0; i < 5; i++) assert.equal(prox.values[6 * i], 1);
+  const cols = loaded.predict(x.slice(0, 5), "leaf_columns");
+  assert.equal(cols.nCols, loaded.summary().n_trees);
+  assert.ok(Math.max(...cols.values) < Number(loaded.summary().n_leaves));
+  assert.throws(() => loaded.predictPair(x, [[1]], "proximity"), BambooError);
   const onnx = loaded.toOnnx();
   assert.ok(onnx.length > 100);
   loaded.free();

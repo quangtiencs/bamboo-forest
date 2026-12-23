@@ -152,7 +152,8 @@ export class Model {
    * `shap` gives exact SHAP values of the raw output: `nCols = (features + 1) * outputs`,
    * the last feature slot holding the expected value. `y` (one value per row) feeds
    * the probabilistic-regression views `nll`, `crps` and `cdf` (outcomes) and `quantile`
-   * (levels in [0, 1]).
+   * (levels in [0, 1]). `leaf_columns` gives the global one-hot column of the leaf
+   * reached in every tree (`summary().n_leaves` columns in all).
    */
   predict(x: FeatureMatrix, view = "predict", y?: ArrayLike<number>): Prediction {
     const d = toDense(x);
@@ -174,6 +175,53 @@ export class Model {
         arena.u32(cards),
         yp,
         yl,
+        out,
+      );
+      if (ptr === 0) raiseLastError(this.wasm);
+      const nCols = arena.readSlot(out);
+      const len = d.nRows * nCols;
+      const values = new Float64Array(this.wasm.memory.buffer, ptr, len).slice();
+      this.wasm.bb_free(ptr, len * 8);
+      return { values, nRows: d.nRows, nCols };
+    } finally {
+      arena.release();
+    }
+  }
+
+  /**
+   * Compute a view of two matrices with the same columns: `proximity` (the fraction
+   * of trees in which a row of `x` and a row of `z` share a leaf; `nCols = z` rows)
+   * or `shap_interventional` (SHAP values of `x` with `z` as the background, laid
+   * out like `shap`).
+   */
+  predictPair(
+    x: FeatureMatrix,
+    z: FeatureMatrix,
+    view: "proximity" | "shap_interventional",
+  ): Prediction {
+    const d = toDense(x);
+    const dz = toDense(z);
+    if (dz.nCols !== d.nCols) {
+      throw new BambooError(`z has ${dz.nCols} columns, x has ${d.nCols}`);
+    }
+    const [kinds, cards] = columnMeta(d.nCols, this.categorical);
+    const arena = new Arena(this.wasm);
+    try {
+      const [xp] = arena.f64(d.data);
+      const [zp] = arena.f64(dz.data);
+      const [vp, vl] = arena.str(view);
+      const out = arena.slot();
+      const ptr = this.wasm.bb_predict_pair(
+        this.live(),
+        vp,
+        vl,
+        xp,
+        d.nRows,
+        d.nCols,
+        arena.u8(kinds),
+        arena.u32(cards),
+        zp,
+        dz.nRows,
         out,
       );
       if (ptr === 0) raiseLastError(this.wasm);

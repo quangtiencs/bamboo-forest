@@ -208,6 +208,25 @@ pub fn proximity(
     Ok((crate::models::proximity(&la, &lb, t, n_jobs), n_b))
 }
 
+/// Views computed from two datasets with the same columns: `"proximity"`
+/// (rows of `a` against rows of `b`) and `"shap_interventional"` (`b` is the
+/// background). Returns `(values, n_cols)`, row-major over the rows of `a`.
+pub fn predict_pair(
+    model: &Model,
+    a: &Dataset<'_>,
+    b: &Dataset<'_>,
+    view: &str,
+    n_jobs: i32,
+) -> Result<(Vec<f64>, usize)> {
+    match view {
+        "proximity" => proximity(model, a, Some(b), n_jobs),
+        "shap_interventional" => shap_interventional(model, a, b, n_jobs),
+        _ => Err(crate::error::BambooError::InvalidParameter(format!(
+            "unknown two-dataset view '{view}' (expected 'proximity' or 'shap_interventional')"
+        ))),
+    }
+}
+
 /// Interventional SHAP values of `data` against the reference rows `background`
 /// (forests, boosters, probabilistic regression): `(values, n_cols)` with
 /// `n_cols = (features + 1) * outputs`, the layout of the `"shap"` view.
