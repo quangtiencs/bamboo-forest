@@ -93,6 +93,13 @@ def test_density_tree_and_forest(rng):
                 * rng.poisson(1 + 4 * x).astype(float)
             ),
         ),
+        (
+            "zero_inflated_negative_binomial",
+            lambda rng, x: (
+                np.where(rng.uniform(size=x.shape) < 0.6 - 0.4 * x, 0, 1)
+                * rng.negative_binomial(2, 2 / (2 + 1 + 4 * x)).astype(float)
+            ),
+        ),
         ("logistic", lambda rng, x: 3 * x + rng.logistic(scale=0.2 + x)),
         ("loglogistic", lambda rng, x: np.exp(x + 0.3 * rng.logistic(size=x.shape))),
     ],

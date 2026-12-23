@@ -98,6 +98,9 @@ pub enum Distribution {
     /// `θ = (logit π, log λ)`: 0 with probability `π`, else Poisson(λ). Counts with
     /// excess zeros (claim frequency, defects, doctor visits).
     ZeroInflatedPoisson,
+    /// `θ = (logit π, log μ, log α)`: 0 with probability `π`, else NB2(μ, α).
+    /// Counts with both excess zeros and over-dispersion (claim frequency).
+    ZeroInflatedNegativeBinomial,
     /// `θ = (μ, log s)`. Real-valued, heavier tails than the normal.
     Logistic,
     /// `θ = (μ, log s)` of `log y` (logistic). Positive; survival times with a
@@ -112,6 +115,87 @@ pub enum Distribution {
     /// `θ = (μ, log β)`, Gumbel (maximum) distribution. Extremes: annual maxima of
     /// floods, wind speeds, demand peaks.
     Gumbel,
+}
+
+/// Largest number of distribution parameters.
+pub const MAX_PARAMS: usize = 3;
+
+/// Exact Fisher information of the zero-inflated negative binomial in
+/// `θ = (logit π, log μ, log α)`: `Σ_y p(y) s(y) s(y)^T` with the score `s`,
+/// summed until the remaining mass is below 1e-12 (at most 20 000 terms). The
+/// NB probabilities and digamma differences are updated incrementally, so each
+/// term costs a few flops.
+fn zinb_fisher(t: &[f64], f: &mut [f64]) {
+    let pi = sigmoid(t[0].clamp(-CLAMP, CLAMP));
+    let mu = t[1].clamp(-CLAMP, CLAMP).exp();
+    let r = 1.0 / t[2].clamp(-CLAMP, CLAMP).exp();
+    let mut acc = |w: f64, s: [f64; 3]| {
+        for i in 0..3 {
+            for j in 0..3 {
+                f[i * 3 + j] += w * s[i] * s[j];
+            }
+        }
+    };
+    // y = 0.
+    let ln_q = (r / (r + mu)).ln(); // log P_NB(0) = r ln q
+    let mut log_nb = r * ln_q;
+    let p0 = log_nb.exp();
+    let s0 = pi + (1.0 - pi) * p0;
+    let g_mu = |y: f64| r * (mu - y) / (r + mu);
+    // d/d log α of the NB NLL, with psi_diff = ψ(y + r) - ψ(r).
+    let g_alpha = |y: f64, psi_diff: f64| r * (psi_diff + ln_q + 1.0 - (r + y) / (r + mu));
+    let k = (1.0 - pi) * p0 / s0;
+    acc(
+        s0,
+        [
+            -(1.0 - p0) * pi * (1.0 - pi) / s0,
+            k * g_mu(0.0),
+            k * g_alpha(0.0, 0.0),
+        ],
+    );
+    let mut mass = s0;
+    let ln_ratio = (mu / (r + mu)).ln();
+    let mut psi_diff = 0.0;
+    for yi in 1..=20_000u32 {
+        let y = f64::from(yi);
+        log_nb += ((y - 1.0 + r) / y).ln() + ln_ratio;
+        psi_diff += 1.0 / (r + y - 1.0);
+        let py = (1.0 - pi) * log_nb.exp();
+        acc(py, [pi, g_mu(y), g_alpha(y, psi_diff)]);
+        mass += py;
+        if 1.0 - mass < 1e-12 && y > mu {
+            break;
+        }
+    }
+}
+
+/// Solve the 3x3 system `a x = b` (row-major `a`) by Gaussian elimination with
+/// partial pivoting; `None` when `a` is singular.
+fn solve3(a: &[f64; MAX_PARAMS * MAX_PARAMS], b: &[f64; MAX_PARAMS]) -> Option<[f64; 3]> {
+    let mut m = [[0.0; 4]; 3];
+    for i in 0..3 {
+        m[i][..3].copy_from_slice(&a[i * 3..i * 3 + 3]);
+        m[i][3] = b[i];
+    }
+    for c in 0..3 {
+        let piv = (c..3).max_by(|&i, &j| m[i][c].abs().total_cmp(&m[j][c].abs()))?;
+        if m[piv][c].abs() < 1e-300 || !m[piv][c].is_finite() {
+            return None;
+        }
+        m.swap(c, piv);
+        for r in c + 1..3 {
+            let f = m[r][c] / m[c][c];
+            for k in c..4 {
+                m[r][k] -= f * m[c][k];
+            }
+        }
+    }
+    let mut x = [0.0; 3];
+    for r in (0..3).rev() {
+        let s: f64 = (r + 1..3).map(|k| m[r][k] * x[k]).sum();
+        x[r] = (m[r][3] - s) / m[r][r];
+    }
+    x.iter().all(|v| v.is_finite()).then_some(x)
 }
 
 /// Quantile levels of the numerical CRPS.
@@ -162,6 +246,7 @@ impl Distribution {
             "weibull" => Self::Weibull,
             "beta" => Self::Beta,
             "zero_inflated_poisson" => Self::ZeroInflatedPoisson,
+            "zero_inflated_negative_binomial" | "zinb" => Self::ZeroInflatedNegativeBinomial,
             "logistic" => Self::Logistic,
             "loglogistic" => Self::LogLogistic,
             "inverse_gaussian" => Self::InverseGaussian,
@@ -179,6 +264,7 @@ impl Distribution {
     pub fn n_params(&self) -> usize {
         match self {
             Self::Poisson | Self::Exponential => 1,
+            Self::ZeroInflatedNegativeBinomial => 3,
             _ => 2,
         }
     }
@@ -196,6 +282,7 @@ impl Distribution {
             Self::Weibull => &["shape", "scale"],
             Self::Beta => &["alpha", "beta"],
             Self::ZeroInflatedPoisson => &["zero_prob", "rate"],
+            Self::ZeroInflatedNegativeBinomial => &["zero_prob", "mu", "alpha"],
             Self::Logistic => &["loc", "scale"],
             Self::LogLogistic => &["mu", "s"],
             Self::InverseGaussian => &["mean", "shape"],
@@ -220,7 +307,10 @@ impl Distribution {
                 ensure_data!(y.iter().all(|&v| v > 0.0), "{self:?} target must be > 0")
             }
             Self::Lomax => ensure_data!(y.iter().all(|&v| v >= 0.0), "lomax target must be >= 0"),
-            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => ensure_data!(
+            Self::Poisson
+            | Self::NegativeBinomial
+            | Self::ZeroInflatedPoisson
+            | Self::ZeroInflatedNegativeBinomial => ensure_data!(
                 y.iter().all(|&v| v >= 0.0 && v.fract() == 0.0),
                 "{self:?} target must be non-negative integers"
             ),
@@ -287,6 +377,20 @@ impl Distribution {
                 };
                 let pi = (1.0 - mean / lam).clamp(0.01, 0.99);
                 vec![(pi / (1.0 - pi)).ln(), lam.ln()]
+            }
+            Self::ZeroInflatedNegativeBinomial => {
+                // NB moments on the whole sample give the zero mass the NB part
+                // explains; the excess is π. Then μ and α from the moments of
+                // the mixture: mean = (1-π) μ, var = (1-π) μ (1 + μ (π + α)).
+                let m = mean.max(1e-12);
+                let a0 = ((var - m) / (m * m)).max(1e-3);
+                let r0 = 1.0 / a0;
+                let p0 = (r0 / (r0 + m)).powf(r0);
+                let zeros = y.iter().filter(|&&v| v == 0.0).count() as f64 / n;
+                let pi = ((zeros - p0) / (1.0 - p0).max(1e-12)).clamp(0.01, 0.9);
+                let mu = (m / (1.0 - pi)).max(1e-6);
+                let alpha = ((var / ((1.0 - pi) * mu) - 1.0) / mu - pi).clamp(1e-3, 1e3);
+                vec![(pi / (1.0 - pi)).ln(), mu.ln(), alpha.ln()]
             }
             Self::Logistic => vec![mean, (var.sqrt() * 3f64.sqrt() / std::f64::consts::PI).ln()],
             Self::LogLogistic => {
@@ -393,6 +497,19 @@ impl Distribution {
                     softplus(a) + lam - y * ll + lgamma(y + 1.0)
                 }
             }
+            Self::ZeroInflatedNegativeBinomial => {
+                let a = t[0].clamp(-CLAMP, CLAMP);
+                let nb = Self::NegativeBinomial.nll(y, &t[1..3]);
+                if y == 0.0 {
+                    // -log(π + (1-π) p0) with log π = -softplus(-a),
+                    // log(1-π) = -softplus(a), log p0 = -nb.
+                    let (u, v) = (-softplus(-a), -softplus(a) - nb);
+                    let m = u.max(v);
+                    -(m + ((u - m).exp() + (v - m).exp()).ln())
+                } else {
+                    softplus(a) + nb
+                }
+            }
             Self::Logistic | Self::LogLogistic => {
                 let log_y = matches!(self, Self::LogLogistic);
                 let x = if log_y { y.ln() } else { y };
@@ -468,6 +585,20 @@ impl Distribution {
                 } else {
                     g[0] = pi;
                     g[1] = lam - y;
+                }
+            }
+            Self::ZeroInflatedNegativeBinomial => {
+                let pi = sigmoid(t[0].clamp(-CLAMP, CLAMP));
+                Self::NegativeBinomial.grad(y, &t[1..3], &mut g[1..3]);
+                if y == 0.0 {
+                    let p0 = (-Self::NegativeBinomial.nll(0.0, &t[1..3])).exp();
+                    let s0 = pi + (1.0 - pi) * p0;
+                    g[0] = -(1.0 - p0) * pi * (1.0 - pi) / s0;
+                    let f = (1.0 - pi) * p0 / s0;
+                    g[1] *= f;
+                    g[2] *= f;
+                } else {
+                    g[0] = pi;
                 }
             }
             Self::Logistic | Self::LogLogistic => {
@@ -594,6 +725,7 @@ impl Distribution {
                 f[2] = f[1];
                 f[3] = p0 * g0b * g0b + (1.0 - pi) * (lam - lam * lam * el);
             }
+            Self::ZeroInflatedNegativeBinomial => zinb_fisher(t, f),
             Self::Logistic | Self::LogLogistic => {
                 let s2 = (2.0 * t[1].clamp(-CLAMP, CLAMP)).exp();
                 f[0] = 1.0 / (3.0 * s2);
@@ -624,7 +756,7 @@ impl Distribution {
 
     /// Natural gradient `F^{-1} ∇` (with a small ridge for stability).
     pub fn natural_grad(&self, y: f64, t: &[f64], out: &mut [f64]) {
-        let mut g = [0.0; 2];
+        let mut g = [0.0; MAX_PARAMS];
         self.grad(y, t, &mut g[..self.n_params()]);
         self.precondition(y, t, &g, out);
     }
@@ -634,20 +766,28 @@ impl Distribution {
     /// information of the uncensored distribution (an approximation: the
     /// censored Fisher has no closed form).
     pub fn natural_grad_interval(&self, lo: f64, hi: f64, t: &[f64], out: &mut [f64]) {
-        let mut g = [0.0; 2];
+        let mut g = [0.0; MAX_PARAMS];
         self.grad_interval(lo, hi, t, &mut g[..self.n_params()]);
         // The Fisher matrices of continuous distributions do not depend on `y`.
         self.precondition(0.0, t, &g, out);
     }
 
     /// `out = F(θ)^{-1} g` (small ridge for stability).
-    fn precondition(&self, y: f64, t: &[f64], g: &[f64; 2], out: &mut [f64]) {
+    fn precondition(&self, y: f64, t: &[f64], g: &[f64; MAX_PARAMS], out: &mut [f64]) {
         let p = self.n_params();
-        let mut f = [0.0; 4];
+        let mut f = [0.0; MAX_PARAMS * MAX_PARAMS];
         self.fisher(y, t, &mut f[..p * p]);
         const RIDGE: f64 = 1e-6;
         if p == 1 {
             out[0] = g[0] / (f[0] + RIDGE);
+        } else if p == 3 {
+            for i in 0..3 {
+                f[i * 3 + i] += RIDGE;
+            }
+            match solve3(&f, g) {
+                Some(x) => out[..3].copy_from_slice(&x),
+                None => out[..3].copy_from_slice(&g[..3]),
+            }
         } else {
             let (a, b, c, d) = (f[0] + RIDGE, f[1], f[2], f[3] + RIDGE);
             let det = a * d - b * c;
@@ -672,6 +812,7 @@ impl Distribution {
                 vec![e(t[0]), e(t[1])]
             }
             Self::ZeroInflatedPoisson => vec![sigmoid(t[0]), e(t[1])],
+            Self::ZeroInflatedNegativeBinomial => vec![sigmoid(t[0]), e(t[1]), e(t[2])],
             Self::Logistic | Self::LogLogistic | Self::Gumbel => vec![t[0], e(t[1])],
             Self::InverseGaussian | Self::Lomax => vec![e(t[0]), e(t[1])],
         }
@@ -698,6 +839,7 @@ impl Distribution {
                 a / (a + b)
             }
             Self::ZeroInflatedPoisson => (1.0 - sigmoid(t[0])) * e(t[1]),
+            Self::ZeroInflatedNegativeBinomial => (1.0 - sigmoid(t[0])) * e(t[1]),
             Self::Logistic => t[0],
             Self::LogLogistic => {
                 // E[y] = e^μ · b / sin(b), b = π s, finite for s < 1.
@@ -804,6 +946,14 @@ impl Distribution {
                     pi + (1.0 - pi) * poisson_cdf(y, e(t[1]))
                 }
             }
+            Self::ZeroInflatedNegativeBinomial => {
+                if y < 0.0 {
+                    0.0
+                } else {
+                    let pi = sigmoid(t[0]);
+                    pi + (1.0 - pi) * Self::NegativeBinomial.cdf(y, &t[1..3])
+                }
+            }
         }
     }
 
@@ -842,7 +992,10 @@ impl Distribution {
             }
             Self::Lomax => -e(t[0]) * (y.max(0.0) / e(t[1])).ln_1p(),
             Self::Gumbel => ln(-(-(-(y - t[0]) / e(t[1])).exp()).exp_m1()),
-            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => f64::NAN,
+            Self::Poisson
+            | Self::NegativeBinomial
+            | Self::ZeroInflatedPoisson
+            | Self::ZeroInflatedNegativeBinomial => f64::NAN,
         }
     }
 
@@ -858,7 +1011,8 @@ impl Distribution {
             | Self::Lomax
             | Self::Poisson
             | Self::NegativeBinomial
-            | Self::ZeroInflatedPoisson => (0.0, f64::INFINITY),
+            | Self::ZeroInflatedPoisson
+            | Self::ZeroInflatedNegativeBinomial => (0.0, f64::INFINITY),
             Self::Beta => (0.0, 1.0),
             _ => (f64::NEG_INFINITY, f64::INFINITY),
         }
@@ -903,7 +1057,7 @@ impl Distribution {
 
     /// Gradient of [`Self::nll_interval`] w.r.t. `θ` (central differences).
     pub fn grad_interval(&self, lo: f64, hi: f64, t: &[f64], g: &mut [f64]) {
-        let mut tt = [0.0; 2];
+        let mut tt = [0.0; MAX_PARAMS];
         let p = self.n_params();
         tt[..p].copy_from_slice(&t[..p]);
         for j in 0..p {
@@ -937,7 +1091,10 @@ impl Distribution {
     pub fn is_discrete(&self) -> bool {
         matches!(
             self,
-            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson
+            Self::Poisson
+                | Self::NegativeBinomial
+                | Self::ZeroInflatedPoisson
+                | Self::ZeroInflatedNegativeBinomial
         )
     }
 
@@ -993,7 +1150,10 @@ impl Distribution {
                 // Search on the logit scale; I_x(a, b) is increasing in x.
                 sigmoid(invert(|u| beta_inc(a, b, sigmoid(u)), p, (a / b).ln()))
             }
-            Self::Poisson | Self::NegativeBinomial | Self::ZeroInflatedPoisson => {
+            Self::Poisson
+            | Self::NegativeBinomial
+            | Self::ZeroInflatedPoisson
+            | Self::ZeroInflatedNegativeBinomial => {
                 if p == 1.0 {
                     return f64::INFINITY;
                 }
@@ -1117,6 +1277,10 @@ impl Distribution {
                 let (pi, lam) = (sigmoid(t[0]), e(t[1]));
                 (1.0 - pi) * lam * (1.0 + pi * lam)
             }
+            Self::ZeroInflatedNegativeBinomial => {
+                let (pi, mu, alpha) = (sigmoid(t[0]), e(t[1]), e(t[2]));
+                (1.0 - pi) * mu * (1.0 + mu * (pi + alpha))
+            }
             Self::Logistic => e(2.0 * t[1]) * std::f64::consts::PI.powi(2) / 3.0,
             Self::LogLogistic => {
                 // e^{2μ} (2b / sin 2b - b² / sin² b), finite for s < 1/2.
@@ -1145,7 +1309,7 @@ impl Distribution {
 mod tests {
     use super::*;
 
-    const ALL: [Distribution; 16] = [
+    const ALL: [Distribution; 17] = [
         Distribution::Normal,
         Distribution::LogNormal,
         Distribution::Laplace,
@@ -1162,11 +1326,12 @@ mod tests {
         Distribution::InverseGaussian,
         Distribution::Lomax,
         Distribution::Gumbel,
+        Distribution::ZeroInflatedNegativeBinomial,
     ];
 
     #[test]
     fn quantile_inverts_cdf() {
-        let thetas: [&[f64]; 3] = [&[0.3, -0.4], &[1.2, 0.5], &[-0.7, 0.1]];
+        let thetas: [&[f64]; 3] = [&[0.3, -0.4, 0.2], &[1.2, 0.5, -0.3], &[-0.7, 0.1, 0.4]];
         for d in ALL {
             for t in thetas {
                 let t = &t[..d.n_params()];
@@ -1188,7 +1353,7 @@ mod tests {
 
     #[test]
     fn log_survival_matches_the_cdf_and_stays_finite_in_the_tail() {
-        let thetas: [&[f64]; 3] = [&[0.3, -0.4], &[1.2, 0.5], &[-0.7, 0.1]];
+        let thetas: [&[f64]; 3] = [&[0.3, -0.4, 0.2], &[1.2, 0.5, -0.3], &[-0.7, 0.1, 0.4]];
         for d in ALL.iter().filter(|d| !d.is_discrete()) {
             for t in thetas {
                 let t = &t[..d.n_params()];
@@ -1207,7 +1372,7 @@ mod tests {
                 let ls = d.log_sf(far, t);
                 assert!(ls.is_finite() && ls < -20.0, "{d:?} {t:?}: {ls}");
                 // The censored gradient is that of -log S.
-                let mut g = [0.0; 2];
+                let mut g = [0.0; MAX_PARAMS];
                 let y = d.quantile(0.7, t);
                 d.grad_interval(y, f64::INFINITY, t, &mut g[..t.len()]);
                 for j in 0..t.len() {
@@ -1230,7 +1395,7 @@ mod tests {
     #[test]
     fn cdf_matches_numerical_integration_of_the_density() {
         // ∫ exp(-nll) up to the median-ish quantile equals the cdf there.
-        let t = [0.4_f64, -0.3];
+        let t = [0.4_f64, -0.3, 0.2];
         for d in ALL {
             let t = &t[..d.n_params()];
             if d.is_discrete() {
@@ -1289,6 +1454,11 @@ mod tests {
                 Distribution::ZeroInflatedPoisson,
                 vec![-0.4, 0.6],
                 vec![0.0, 1.0, 4.0],
+            ),
+            (
+                Distribution::ZeroInflatedNegativeBinomial,
+                vec![-0.4, 0.9, -0.5],
+                vec![0.0, 1.0, 7.0],
             ),
             (
                 Distribution::Logistic,
@@ -1471,21 +1641,39 @@ mod tests {
                     -(1.0 - r.next_f64()).ln() - (1.0 - r.next_f64()).ln()
                 }),
             ),
+            (
+                Distribution::ZeroInflatedNegativeBinomial,
+                vec![-0.4, 0.9, 0.5f64.ln()],
+                Box::new(|r: &mut Rng| {
+                    let pi = 1.0 / (1.0 + 0.4f64.exp());
+                    if r.next_f64() < pi {
+                        return 0.0;
+                    }
+                    // NB(μ, α = 1/2) = sum of r = 2 geometric failure counts
+                    // with success probability r / (r + μ).
+                    let q = 2.0 / (2.0 + 0.9f64.exp());
+                    let geo = |r: &mut Rng| ((1.0 - r.next_f64()).ln() / (1.0 - q).ln()).floor();
+                    geo(r) + geo(r)
+                }),
+            ),
         ];
         for (d, t, sampler) in cases {
             let n = 200_000;
-            let mut acc = [0.0; 4];
-            let mut g = [0.0; 2];
+            let p = d.n_params();
+            let mut acc = [0.0; MAX_PARAMS * MAX_PARAMS];
+            let mut g = [0.0; MAX_PARAMS];
             for _ in 0..n {
                 let y = sampler(&mut rng);
-                d.grad(y, &t, &mut g);
-                acc[0] += g[0] * g[0];
-                acc[1] += g[0] * g[1];
-                acc[3] += g[1] * g[1];
+                d.grad(y, &t, &mut g[..p]);
+                for i in 0..p {
+                    for j in 0..p {
+                        acc[i * p + j] += g[i] * g[j];
+                    }
+                }
             }
-            let mut f = [0.0; 4];
-            d.fisher(1.0, &t, &mut f);
-            for i in [0, 1, 3] {
+            let mut f = [0.0; MAX_PARAMS * MAX_PARAMS];
+            d.fisher(1.0, &t, &mut f[..p * p]);
+            for i in 0..p * p {
                 let mc = acc[i] / n as f64;
                 assert!(
                     (mc - f[i]).abs() < 0.05 * (1.0 + f[i].abs()),

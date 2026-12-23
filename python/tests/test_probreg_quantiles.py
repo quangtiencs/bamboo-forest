@@ -146,3 +146,30 @@ def test_crps_matches_numerical_integration(dist):
             right = integrate.quad(lambda t, f=f: f.sf(t) ** 2, y[i], hi, limit=200)[0]
             ref = left + right
         assert crps[i] == pytest.approx(ref, rel=0.02, abs=1e-3), (i, crps[i], ref)
+
+
+def test_zero_inflated_negative_binomial():
+    rng = np.random.default_rng(3)
+    n = 6000
+    x = rng.uniform(size=(n, 1))
+    mu, alpha = 2 + 4 * x[:, 0], 0.7
+    counts = rng.negative_binomial(1 / alpha, 1 / (1 + alpha * mu))
+    y = np.where(rng.uniform(size=n) < 0.5 - 0.3 * x[:, 0], 0, counts).astype(float)
+    tr, te = slice(0, 4000), slice(4000, None)
+    nll = {}
+    for dist in ("zinb", "zero_inflated_poisson", "negative_binomial"):
+        m = bamboo.ProbabilisticRegressor(dist, n_estimators=300).fit(x[tr], y[tr])
+        nll[dist] = -m.score(x[te], y[te])
+    assert nll["zinb"] < nll["negative_binomial"] - 0.01
+    assert nll["zinb"] < nll["zero_inflated_poisson"] - 0.05
+    m = bamboo.ProbabilisticRegressor("zinb", n_estimators=300).fit(x[tr], y[tr])
+    assert m.param_names_ == ["zero_prob", "mu", "alpha"]
+    p = m.predict_params(x[:3])
+    for i, row in enumerate(m.predict_quantiles(x[:3], [0.3, 0.5, 0.9])):
+        pi, mu_i, a = p["zero_prob"][i], p["mu"][i], p["alpha"][i]
+        nb = stats.nbinom(1 / a, 1 / (1 + a * mu_i))
+        np.testing.assert_allclose(m.predict(x[i : i + 1])[0], (1 - pi) * mu_i, rtol=1e-12)
+        for level, k in zip([0.3, 0.5, 0.9], row, strict=True):
+            at_k, below = (pi + (1 - pi) * nb.cdf(j) for j in (k, k - 1))
+            assert at_k >= level - 1e-12
+            assert k == 0 or below < level
