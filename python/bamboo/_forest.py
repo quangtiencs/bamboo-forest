@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -84,8 +85,9 @@ class RandomForestClassifier(_BaseForest):
         growth: str = "depthwise",
         honest: bool = False,
         honest_fraction: float = 0.5,
-        max_bins: int = 255,
+        max_bins: int | Mapping[Any, int] = 255,
         binning: str = "quantile",
+        point_masses: bool = True,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
         text_features: Any = None,
@@ -111,6 +113,7 @@ class RandomForestClassifier(_BaseForest):
         self.honest_fraction = honest_fraction
         self.max_bins = max_bins
         self.binning = binning
+        self.point_masses = point_masses
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
         self.text_features = text_features
@@ -240,8 +243,9 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         growth: str = "depthwise",
         honest: bool = False,
         honest_fraction: float = 0.5,
-        max_bins: int = 255,
+        max_bins: int | Mapping[Any, int] = 255,
         binning: str = "quantile",
+        point_masses: bool = True,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -269,6 +273,7 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         self.honest_fraction = honest_fraction
         self.max_bins = max_bins
         self.binning = binning
+        self.point_masses = point_masses
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features

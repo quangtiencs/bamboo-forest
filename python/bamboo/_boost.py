@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -124,8 +125,9 @@ class BoostRegressor(_BaseBoost):
         subsample: float = 0.8,
         sampling: str = "uniform",
         max_features: str | int | float | None = None,
-        max_bins: int = 254,
+        max_bins: int | Mapping[Any, int] = 254,
         binning: str = "quantile",
+        point_masses: bool = True,
         max_cat_onehot: int = 4,
         cat_smooth: float = 10.0,
         early_stopping_rounds: int | None = None,
@@ -163,6 +165,7 @@ class BoostRegressor(_BaseBoost):
         self.max_features = max_features
         self.max_bins = max_bins
         self.binning = binning
+        self.point_masses = point_masses
         self.max_cat_onehot = max_cat_onehot
         self.cat_smooth = cat_smooth
         self.early_stopping_rounds = early_stopping_rounds
@@ -295,8 +298,9 @@ class BoostClassifier(_BaseBoost):
         subsample: float = 0.8,
         sampling: str = "uniform",
         max_features: str | int | float | None = None,
-        max_bins: int = 254,
+        max_bins: int | Mapping[Any, int] = 254,
         binning: str = "quantile",
+        point_masses: bool = True,
         max_cat_onehot: int = 4,
         cat_smooth: float = 10.0,
         early_stopping_rounds: int | None = None,
@@ -332,6 +336,7 @@ class BoostClassifier(_BaseBoost):
         self.max_features = max_features
         self.max_bins = max_bins
         self.binning = binning
+        self.point_masses = point_masses
         self.max_cat_onehot = max_cat_onehot
         self.cat_smooth = cat_smooth
         self.early_stopping_rounds = early_stopping_rounds

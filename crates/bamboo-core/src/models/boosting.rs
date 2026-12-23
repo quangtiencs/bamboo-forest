@@ -269,10 +269,23 @@ impl Booster {
             .as_ref()
             .or_else(|| eval.as_ref().map(|e| e.data));
 
-        let binning = BinningConfig {
+        let mut binning = BinningConfig {
             seed: cfg.seed,
             ..cfg.binning.clone()
         };
+        if !encoding.is_empty() && !binning.feature_max_bins.is_empty() {
+            ensure_param!(
+                binning.feature_max_bins.len() == input_ds.n_features(),
+                "feature_max_bins has {} values, expected one per feature ({})",
+                binning.feature_max_bins.len(),
+                input_ds.n_features()
+            );
+            let sources = encoding.source_features(input_ds.n_features());
+            binning.feature_max_bins = sources
+                .iter()
+                .map(|&f| cfg.binning.feature_max_bins[f])
+                .collect();
+        }
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
         let bins = binner.transform(ds, cfg.n_jobs)?;
         let ctx = GrowContext {

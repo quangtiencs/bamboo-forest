@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -79,8 +80,9 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         l2_reg: float = 0.0,
         natural_gradient: bool = True,
         subsample: float = 1.0,
-        max_bins: int = 255,
+        max_bins: int | Mapping[Any, int] = 255,
         binning: str = "quantile",
+        point_masses: bool = True,
         early_stopping_rounds: int | None = 50,
         validation_fraction: float | str | None = "auto",
         df: float = 3.0,
@@ -107,6 +109,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooEstima
         self.subsample = subsample
         self.max_bins = max_bins
         self.binning = binning
+        self.point_masses = point_masses
         self.early_stopping_rounds = early_stopping_rounds
         self.validation_fraction = validation_fraction
         self.df = df

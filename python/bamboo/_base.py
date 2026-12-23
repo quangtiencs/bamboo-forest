@@ -247,6 +247,8 @@ class BambooEstimator:
                 v = self._monotone_param(v)
             elif k == "interaction_constraints":
                 v = self._interaction_param(v)
+            elif k == "max_bins" and isinstance(v, Mapping):
+                v, out["feature_max_bins"] = self._max_bins_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)
         if self._seeded:
             out["seed"] = _seed(getattr(self, "random_state", 0))
@@ -290,6 +292,28 @@ class BambooEstimator:
             if g
         ]
         return ";".join(",".join(map(str, g)) for g in core)
+
+    def _max_bins_param(self, value: Mapping[Any, int]) -> tuple[int, str]:
+        """Per-feature ``max_bins`` -> (default, one value per core feature, 0 = default)."""
+        default = inspect.signature(type(self).__init__).parameters["max_bins"].default
+        schema = self._schema
+        sources = schema.sources
+        derived = {f.name for f in schema.features if f.derived}
+        by_source: dict[str, int] = {}
+        for key, bins in value.items():
+            if isinstance(key, (int, np.integer)) and not isinstance(key, bool):
+                if not 0 <= int(key) < len(sources):
+                    raise ValueError(f"max_bins: no feature at index {key}")
+                name = sources[int(key)]
+            elif str(key) in sources or str(key) in derived:
+                name = str(key)
+            else:
+                raise ValueError(f"max_bins: unknown feature {key!r}")
+            if isinstance(bins, bool) or not isinstance(bins, (int, np.integer)) or bins < 2:
+                raise ValueError(f"max_bins for {key!r} must be an integer >= 2, got {bins!r}")
+            by_source[name] = int(bins)
+        per_feature = [by_source.get(f.name if f.derived else f.source, 0) for f in schema.features]
+        return int(default), ",".join(map(str, per_feature))
 
     def _monotone_param(self, value: Any) -> str | None:
         """Monotone constraints per input feature -> one value per core feature."""

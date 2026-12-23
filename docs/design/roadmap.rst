@@ -10,7 +10,9 @@ Implemented
   learner with depth-wise / leaf-wise / oblivious growth, best / random
   splitters, shared / honest leaves, native categorical and missing handling;
   ordered target statistics (``OrderedTargetEncoder`` transformer) and frequency
-  encoding (``FrequencyEncoder`` transformer).
+  encoding (``FrequencyEncoder`` transformer); uniform, k-means and exact
+  binners, per-feature ``max_bins`` and bins of their own for point masses
+  (zero-inflated features).
 * Random forest (classification, multi-output regression, OOB score, MDI
   importances); boosting (9 losses, multiclass, multi-output regression, early
   stopping, 12 metrics,
@@ -48,9 +50,6 @@ Planned
 
 Data
    Arrow input in JavaScript.
-Discretisation
-   Per-feature ``max_bins``; uniform and k-means binners; exact (non-binned)
-   splits for small data.
 Trees / boosting
    CatBoost ordered boosting, several
    permutations / priors and categorical feature combinations;

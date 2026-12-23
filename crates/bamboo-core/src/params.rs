@@ -233,6 +233,23 @@ fn parse_monotone(text: &str) -> Result<Vec<i8>> {
         .collect()
 }
 
+/// A comma-separated list of non-negative integers (one per feature).
+fn parse_usize_list(key: &str, text: &str) -> Result<Vec<usize>> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|t| {
+            t.trim().parse::<usize>().map_err(|_| {
+                BambooError::InvalidParameter(format!(
+                    "{key}: expected a non-negative integer, got '{}'",
+                    t.trim()
+                ))
+            })
+        })
+        .collect()
+}
+
 /// Interaction constraints as `;`-separated groups of `,`-separated feature
 /// indices, e.g. `"0,1;2,3,4"`.
 fn parse_interactions(text: &str) -> Result<Vec<Vec<usize>>> {
@@ -261,6 +278,11 @@ pub fn binning_config(p: &mut Params, defaults: &BinningConfig) -> Result<Binnin
             None => defaults.method,
         },
         max_bins: p.usize("max_bins", defaults.max_bins)?,
+        feature_max_bins: match p.opt_str("feature_max_bins")? {
+            None => defaults.feature_max_bins.clone(),
+            Some(text) => parse_usize_list("feature_max_bins", &text)?,
+        },
+        point_masses: p.bool("point_masses", defaults.point_masses)?,
         max_categorical_bins: p.usize("max_categorical_bins", defaults.max_categorical_bins)?,
         subsample: p.usize("binning_subsample", defaults.subsample)?,
         seed: defaults.seed,

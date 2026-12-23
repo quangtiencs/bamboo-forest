@@ -43,7 +43,7 @@ pub fn edges(values: &mut [f64], max_bins: usize) -> Vec<f64> {
     out
 }
 
-fn midpoint(a: f64, b: f64) -> f64 {
+pub(crate) fn midpoint(a: f64, b: f64) -> f64 {
     let m = a + (b - a) * 0.5;
     // Guard against rounding making the edge equal to b (would merge two values).
     if m >= b { a } else { m }

@@ -8,10 +8,15 @@
 //! * the **last bin is always the missing-value bin**.
 //!
 //! Binners are standalone and reusable: see [`quantile`] (default, scikit-learn
-//! HistGradientBoosting style) and [`greedy_logsum`] (CatBoost `GreedyLogSum` style).
+//! HistGradientBoosting style), [`greedy_logsum`] (CatBoost `GreedyLogSum` style),
+//! [`uniform`] and [`kmeans`]. [`point_mass`] gives heavy repeated values (the
+//! zeros of a zero-inflated feature) bins of their own before any of them runs.
 
 pub mod greedy_logsum;
+pub mod kmeans;
+pub mod point_mass;
 pub mod quantile;
+pub mod uniform;
 
 use crate::data::{ColumnData, Dataset, FeatureKind};
 use crate::error::{Result, ensure_param};
@@ -26,6 +31,13 @@ pub enum BinningMethod {
     Quantile,
     /// Greedy maximisation of the sum of log bin sizes (CatBoost default).
     GreedyLogSum,
+    /// Equal-width bins between the smallest and the largest value.
+    Uniform,
+    /// One-dimensional k-means: edges halfway between consecutive centres.
+    KMeans,
+    /// One bin per distinct value (all rows, up to 65 534 values): exact splits,
+    /// as in a non-histogram tree. Meant for small data.
+    Exact,
 }
 
 impl BinningMethod {
@@ -34,12 +46,31 @@ impl BinningMethod {
         match s {
             "quantile" => Ok(Self::Quantile),
             "greedy_logsum" => Ok(Self::GreedyLogSum),
+            "uniform" => Ok(Self::Uniform),
+            "kmeans" => Ok(Self::KMeans),
+            "exact" => Ok(Self::Exact),
             _ => Err(crate::BambooError::InvalidParameter(format!(
-                "unknown binning method '{s}' (expected 'quantile' or 'greedy_logsum')"
+                "unknown binning method '{s}' (expected 'quantile', 'greedy_logsum', \
+                 'uniform', 'kmeans' or 'exact')"
             ))),
         }
     }
+
+    /// Edges of `values` (non-missing, sorted in place) with at most `max_bins` bins.
+    fn edges(self, values: &mut [f64], max_bins: usize) -> Vec<f64> {
+        match self {
+            Self::Quantile => quantile::edges(values, max_bins),
+            Self::GreedyLogSum => greedy_logsum::edges(values, max_bins),
+            Self::Uniform => uniform::edges(values, max_bins),
+            Self::KMeans => kmeans::edges(values, max_bins),
+            Self::Exact => quantile::edges(values, MAX_BINS),
+        }
+    }
 }
+
+/// Largest number of value bins of a numerical feature (bins are stored as `u16`,
+/// one of them is the missing bin).
+pub const MAX_BINS: usize = 65_534;
 
 /// Binning hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +78,11 @@ pub struct BinningConfig {
     pub method: BinningMethod,
     /// Maximum number of value bins per numerical feature (missing bin excluded).
     pub max_bins: usize,
+    /// Per-feature override of `max_bins` (`0` keeps `max_bins`); empty = none.
+    pub feature_max_bins: Vec<usize>,
+    /// Give values holding at least one bin's share of the rows a bin of their own
+    /// (see [`point_mass`]).
+    pub point_masses: bool,
     /// Maximum number of bins per categorical feature (rare categories are merged).
     pub max_categorical_bins: usize,
     /// Rows used to compute edges (scikit-learn uses 200 000).
@@ -59,6 +95,8 @@ impl Default for BinningConfig {
         Self {
             method: BinningMethod::Quantile,
             max_bins: 255,
+            feature_max_bins: Vec::new(),
+            point_masses: true,
             max_categorical_bins: 255,
             subsample: 200_000,
             seed: 0,
@@ -130,6 +168,34 @@ impl FeatureBins {
     }
 }
 
+/// Sort `values` in place and return its distinct values.
+fn sorted_distinct(values: &mut [f64]) -> Vec<f64> {
+    values.sort_unstable_by(|a, b| a.total_cmp(b));
+    let mut distinct: Vec<f64> = Vec::new();
+    for &v in values.iter() {
+        if distinct.last() != Some(&v) {
+            distinct.push(v);
+        }
+    }
+    distinct
+}
+
+/// Move raw edges to the midpoints between the distinct values around them and drop
+/// duplicates and edges outside the values: no bin is left empty.
+fn snap(distinct: &[f64], raw: &[f64]) -> Vec<f64> {
+    let m = distinct.len();
+    let mut cuts: Vec<usize> = raw
+        .iter()
+        .map(|&e| distinct.partition_point(|&d| d <= e))
+        .filter(|&c| c > 0 && c < m)
+        .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.iter()
+        .map(|&c| quantile::midpoint(distinct[c - 1], distinct[c]))
+        .collect()
+}
+
 /// Learn bins for a categorical column: frequent categories get their own bin.
 fn fit_categorical(
     view: &crate::data::CategoricalView<'_>,
@@ -186,16 +252,30 @@ impl Binner {
     /// Learn the bin layout of every feature of `ds`.
     pub fn fit(ds: &Dataset<'_>, config: &BinningConfig, n_jobs: i32) -> Result<Self> {
         ensure_param!(
-            (2..=65_534).contains(&config.max_bins),
+            (2..=MAX_BINS).contains(&config.max_bins),
             "max_bins must be in [2, 65534], got {}",
             config.max_bins
+        );
+        ensure_param!(
+            config.feature_max_bins.is_empty() || config.feature_max_bins.len() == ds.n_features(),
+            "feature_max_bins has {} values, expected one per feature ({})",
+            config.feature_max_bins.len(),
+            ds.n_features()
+        );
+        ensure_param!(
+            config
+                .feature_max_bins
+                .iter()
+                .all(|&b| b == 0 || (2..=MAX_BINS).contains(&b)),
+            "feature_max_bins values must be 0 (default) or in [2, 65534]"
         );
         ensure_param!(
             (2..=65_534).contains(&config.max_categorical_bins),
             "max_categorical_bins must be in [2, 65534]"
         );
         let n = ds.n_rows();
-        let rows: Vec<usize> = if n > config.subsample {
+        // Exact bins see every row: a value left out by subsampling would share a bin.
+        let rows: Vec<usize> = if n > config.subsample && config.method != BinningMethod::Exact {
             let mut r = Rng::new(config.seed).sample_indices(n, config.subsample);
             r.sort_unstable();
             r
@@ -210,11 +290,14 @@ impl Binner {
                     .map(|&r| v.get(r))
                     .filter(|x| !x.is_nan())
                     .collect();
-                let edges = match config.method {
-                    BinningMethod::Quantile => quantile::edges(&mut values, config.max_bins),
-                    BinningMethod::GreedyLogSum => {
-                        greedy_logsum::edges(&mut values, config.max_bins)
-                    }
+                let max_bins = match config.feature_max_bins.get(j) {
+                    Some(&b) if b > 0 => b,
+                    _ => config.max_bins,
+                };
+                let edges = if config.point_masses && config.method != BinningMethod::Exact {
+                    point_mass::edges(&mut values, max_bins, |v, b| config.method.edges(v, b))
+                } else {
+                    config.method.edges(&mut values, max_bins)
                 };
                 FeatureBins::Numerical { edges }
             }

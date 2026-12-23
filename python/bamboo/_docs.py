@@ -83,13 +83,22 @@ PARAMS: dict[str, tuple[str, str]] = {
     "cat_smooth": ("float", "Smoothing of gradient statistics when ordering categories."),
     # discretisation
     "max_bins": (
-        "int",
-        "Maximum number of bins per numerical feature (missing values get their own bin).",
+        "int or mapping",
+        "Maximum number of bins per numerical feature (missing values get their own "
+        "bin), at most 65534. A mapping ``{feature: bins}`` (names or indices) sets it per "
+        "feature; the other features keep the default.",
     ),
     "binning": (
-        "{'quantile', 'greedy_logsum'}",
-        "Bin edge algorithm: quantiles like scikit-learn's HistGradientBoosting, or "
-        "CatBoost's GreedyLogSum.",
+        "{'quantile', 'greedy_logsum', 'uniform', 'kmeans', 'exact'}",
+        "Bin edge algorithm: quantiles like scikit-learn's HistGradientBoosting, "
+        "CatBoost's GreedyLogSum, equal widths, one-dimensional k-means, or one bin per "
+        "distinct value (exact splits for small data; ignores ``max_bins``).",
+    ),
+    "point_masses": (
+        "bool",
+        "Give a value repeated in at least one bin's share of the rows (the zeros of a "
+        "zero-inflated feature) a bin of its own, and spread the other bins over the "
+        "remaining values only.",
     ),
     "max_categorical_bins": (
         "int",
