@@ -364,6 +364,7 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
             }
         },
         cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
+        cat_combinations: p.usize("cat_combinations", d.cat_combinations)?,
         random_strength: p.f64("random_strength", d.random_strength)?,
         leaf_refit: p.bool("leaf_refit", d.leaf_refit)?,
         boosting_type: match p.opt_str("boosting_type")? {

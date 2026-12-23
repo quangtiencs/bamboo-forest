@@ -40,8 +40,9 @@ use codec::{Reader, Writer};
 /// 3 = boosters store categorical target statistics; 4 = density models store a
 /// background Gaussian; 5 = forests may store per-leaf training targets;
 /// 6 = isolation forests may store SCiForest range checks; 7 = forests may store
-/// their row sampling (out-of-bag proximities).
-pub const FORMAT_VERSION: u32 = 7;
+/// their row sampling (out-of-bag proximities); 8 = boosters store categorical
+/// combinations.
+pub const FORMAT_VERSION: u32 = 8;
 const MAGIC: &[u8; 8] = b"BAMBOOML";
 
 /// Any serialisable model.

@@ -139,6 +139,7 @@ class BoostRegressor(_BaseBoost):
         tweedie_power: float = 1.5,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        cat_combinations: int = 1,
         random_strength: float = 0.0,
         boosting_type: str = "plain",
         n_permutations: int = 4,
@@ -180,6 +181,7 @@ class BoostRegressor(_BaseBoost):
         self.tweedie_power = tweedie_power
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.cat_combinations = cat_combinations
         self.random_strength = random_strength
         self.boosting_type = boosting_type
         self.n_permutations = n_permutations
@@ -315,6 +317,7 @@ class BoostClassifier(_BaseBoost):
         tolerance: float = 0.0,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        cat_combinations: int = 1,
         random_strength: float = 0.0,
         boosting_type: str = "plain",
         n_permutations: int = 4,
@@ -353,6 +356,7 @@ class BoostClassifier(_BaseBoost):
         self.tolerance = tolerance
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.cat_combinations = cat_combinations
         self.random_strength = random_strength
         self.boosting_type = boosting_type
         self.n_permutations = n_permutations

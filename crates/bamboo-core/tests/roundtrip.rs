@@ -197,6 +197,44 @@ fn booster_with_target_statistics_roundtrips() {
 }
 
 #[test]
+fn booster_with_combinations_roundtrips_and_version_7_boosters_load() {
+    let n: usize = 400;
+    let a: Vec<i32> = (0..n).map(|i| (i % 6) as i32).collect();
+    let b: Vec<i32> = (0..n).map(|i| (i / 6 % 7) as i32).collect();
+    let y: Vec<f64> = (0..n).map(|i| ((a[i] * b[i]) % 5) as f64).collect();
+    let mut ds = Dataset::new();
+    ds.push(
+        "a",
+        ColumnData::Categorical(CategoricalView::from_i32(&a, 6)),
+    )
+    .unwrap();
+    ds.push(
+        "b",
+        ColumnData::Categorical(CategoricalView::from_i32(&b, 7)),
+    )
+    .unwrap();
+    let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+    cfg.n_iter = 10;
+    cfg.cat_combinations = 2;
+    let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+    assert_eq!(m.cat_encoding.combinations.len(), 1);
+    let back = Model::from_bytes(&Model::Boost(m.clone()).to_bytes()).unwrap();
+    assert_eq!(back, Model::Boost(m.clone()));
+    roundtrip(back);
+    // Version 7 boosters end before the (empty) combination count.
+    cfg.cat_combinations = 1;
+    let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+    let v8 = Model::Boost(plain.clone()).to_bytes();
+    let n = v8.len();
+    // ... | combination count u64 (0) | metadata length u64 (empty) | checksum u64
+    let mut v7 = [&v8[..n - 24], &v8[n - 16..n - 8]].concat();
+    v7[8..12].copy_from_slice(&7u32.to_le_bytes());
+    let sum = fnv1a(&v7);
+    v7.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v7).unwrap(), Model::Boost(plain));
+}
+
+#[test]
 fn target_encoder_roundtrips() {
     use bamboo_core::models::encoder::{TargetEncoderConfig, TargetEncoderModel};
     let codes: Vec<i32> = (0..200).map(|i| (i * 7) % 30).collect();

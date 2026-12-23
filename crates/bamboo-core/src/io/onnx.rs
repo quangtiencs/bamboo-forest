@@ -131,6 +131,11 @@ fn target_statistics_nodes(
     specs: &[FeatureSpec],
     nodes: &mut Vec<Pb>,
 ) -> Result<()> {
+    if !enc.combinations.is_empty() {
+        return Err(BambooError::Unsupported(
+            "ONNX export of categorical combinations (no ONNX operator looks up pairs of categories)".into(),
+        ));
+    }
     let n = specs.len();
     let mut is_encoded = vec![false; n];
     enc.features

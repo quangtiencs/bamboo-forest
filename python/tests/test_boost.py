@@ -216,3 +216,40 @@ def test_ordered_boosting():
         BoostRegressor(boosting_type="ordered", sampling="mvs", subsample=0.5).fit(X, y)
     with pytest.raises(ValueError, match="boosting_type"):
         BoostRegressor(boosting_type="sorted").fit(X, y)
+
+
+def test_categorical_combinations(tmp_path):
+    pd = pytest.importorskip("pandas")
+    rng = np.random.default_rng(0)
+    n = 3000
+    a, b = rng.integers(0, 20, n), rng.integers(0, 15, n)
+    effect = rng.normal(size=(20, 15))
+    y = 2 * effect[a, b] + 0.3 * rng.normal(size=n)
+    X = pd.DataFrame({"a": pd.Categorical(a), "b": pd.Categorical(b), "x": rng.normal(size=n)})
+    Xt, yt, Xv, yv = X.iloc[:2000], y[:2000], X.iloc[2000:], y[2000:]
+    plain = BoostRegressor(n_estimators=200).fit(Xt, yt)
+    pairs = BoostRegressor(n_estimators=200, cat_combinations=2).fit(Xt, yt)
+    # The pair's target statistics capture the interaction directly.
+    assert pairs.score(Xv, yv) > plain.score(Xv, yv) + 0.1
+    # Importances and SHAP values share the pair between its two features and
+    # still add up to the raw prediction.
+    imp = pairs.feature_importances_
+    assert imp.shape == (3,)
+    assert imp[0] > imp[2]
+    assert imp[1] > imp[2]
+    phi = pairs.shap_values(Xv.iloc[:50])
+    assert phi.shape == (50, 4)
+    np.testing.assert_allclose(phi.sum(axis=1), pairs.predict(Xv.iloc[:50]), atol=1e-8)
+    inter = pairs.shap_interaction_values(Xv.iloc[:20])
+    np.testing.assert_allclose(inter.sum(axis=(1, 2)), pairs.predict(Xv.iloc[:20]), atol=1e-8)
+    np.testing.assert_allclose(inter.sum(axis=2), phi[:20], atol=1e-8)
+    background = pairs.shap_values(Xv.iloc[:10], background=Xt.iloc[:30])
+    np.testing.assert_allclose(background.sum(axis=1), pairs.predict(Xv.iloc[:10]), atol=1e-8)
+    restored = pickle.loads(pickle.dumps(pairs))
+    np.testing.assert_array_equal(restored.predict(Xv), pairs.predict(Xv))
+    coded = np.column_stack([a, b]).astype(np.float64)
+    m = BoostRegressor(n_estimators=5, categorical_features=[0, 1], cat_combinations=2)
+    with pytest.raises(Exception, match="combinations"):
+        m.fit(coded, y).to_onnx()
+    with pytest.raises(ValueError, match="cat_combinations"):
+        BoostRegressor(cat_combinations=3).fit(Xt, yt)

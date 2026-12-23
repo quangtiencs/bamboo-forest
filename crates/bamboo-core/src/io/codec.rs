@@ -9,7 +9,7 @@ use crate::features::{
 };
 use crate::geo::{Coord, Crs, Geometry};
 use crate::models::boosting::Booster;
-use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
+use crate::models::cat_encoding::{EncodedCombination, EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
@@ -631,6 +631,68 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
     w.opt_usize(m.best_iteration);
     w.f64s(&m.eval_history);
     w.f64s(&m.feature_importances);
+    // Since format version 8: categorical combinations (after the trees, which
+    // index their columns, so that older files end here).
+    w.len(m.cat_encoding.combinations.len());
+    for c in &m.cat_encoding.combinations {
+        w.len(c.features.len());
+        for (&f, &card) in c.features.iter().zip(&c.cardinalities) {
+            w.len(f);
+            w.u32(card);
+        }
+        w.len(c.keys.len());
+        for &k in &c.keys {
+            w.u64(k);
+        }
+        w.len(c.encoders.len());
+        for e in &c.encoders {
+            encode_ordered_encoder(w, e);
+        }
+    }
+}
+
+fn decode_combinations(
+    r: &mut Reader<'_>,
+    specs: &[FeatureSpec],
+) -> Result<Vec<EncodedCombination>> {
+    let n = r.len(24)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let n_f = r.len(12)?;
+        let mut features = Vec::with_capacity(n_f);
+        let mut cardinalities = Vec::with_capacity(n_f);
+        for _ in 0..n_f {
+            let f = r.u64()? as usize;
+            let card = r.u32()?;
+            let matches = matches!(
+                specs.get(f).map(|s| s.kind),
+                Some(FeatureKind::Categorical { cardinality }) if cardinality == card
+            );
+            if !matches || features.last().is_some_and(|&p| p >= f) {
+                return Err(bad("combined feature"));
+            }
+            features.push(f);
+            cardinalities.push(card);
+        }
+        let n_keys = r.len(8)?;
+        let keys = (0..n_keys).map(|_| r.u64()).collect::<Result<Vec<u64>>>()?;
+        let n_enc = r.len(32)?;
+        let encoders = (0..n_enc)
+            .map(|_| decode_ordered_encoder(r))
+            .collect::<Result<Vec<_>>>()?;
+        let sorted = keys.windows(2).all(|w| w[0] < w[1]);
+        let sized = encoders.iter().all(|e| e.sums.len() == keys.len() + 1);
+        if features.len() < 2 || !sorted || encoders.is_empty() || !sized {
+            return Err(bad("combination statistics"));
+        }
+        out.push(EncodedCombination {
+            features,
+            cardinalities,
+            keys,
+            encoders,
+        });
+    }
+    Ok(out)
 }
 
 fn encode_ordered_encoder(w: &mut Writer, e: &OrderedTargetEncoder) {
@@ -727,7 +789,10 @@ fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<T
         }
         features.push(EncodedFeature { feature, encoders });
     }
-    Ok(TargetEncoding { features })
+    Ok(TargetEncoding {
+        features,
+        combinations: Vec::new(),
+    })
 }
 
 pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster> {
@@ -742,18 +807,26 @@ pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster
     if base_score.len() != loss.n_outputs() {
         return Err(bad("base score"));
     }
-    // Trees index the encoded dataset's columns.
-    let n_columns = cat_encoding.source_features(specs.len()).len();
-    let trees = decode_trees(r, n_columns)?;
+    let n = r.len(9)?;
+    let trees = (0..n).map(|_| decode_tree(r)).collect::<Result<Vec<_>>>()?;
     check_outputs(&trees, base_score.len())?;
+    let best_iteration = r.opt_usize()?;
+    let eval_history = r.f64s()?;
+    let feature_importances = r.f64s()?;
+    let mut cat_encoding = cat_encoding;
+    if version >= 8 {
+        cat_encoding.combinations = decode_combinations(r, &specs)?;
+    }
+    // Trees index the encoded dataset's columns.
+    check_features(&trees, cat_encoding.n_columns(specs.len()))?;
     Ok(Booster {
         loss,
         specs,
         base_score,
         trees,
-        best_iteration: r.opt_usize()?,
-        eval_history: r.f64s()?,
-        feature_importances: r.f64s()?,
+        best_iteration,
+        eval_history,
+        feature_importances,
         cat_encoding,
     })
 }

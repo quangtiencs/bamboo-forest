@@ -237,6 +237,48 @@ On a synthetic binary task with one categorical feature of 1 000 (10 000)
 categories, test AUC rises from 0.730 to 0.826 (0.670 to 0.759) with target
 statistics; CatBoost reaches 0.831 (0.764).
 
+Categorical combinations
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+An interaction between two categorical features (the effect of a store depends
+on the region) is invisible to the statistics of each feature alone, and a tree
+needs two splits with enough rows in every branch to find it. With
+``cat_combinations=2`` every pair of categorical features (native or encoded)
+also becomes one categorical feature, whose categories are the pairs of codes
+seen in training, encoded by ordered target statistics as above (a missing code
+is one more category; a pair unseen in training gets the prior). This is
+CatBoost's feature combinations made static: CatBoost combines greedily, inside
+each tree, the categorical features already split on (``max_ctr_complexity``,
+default 4); Bamboo adds all :math:`p (p - 1) / 2` pairs once, before training.
+
+Importances and SHAP values of a pair are shared equally by its two features
+(the explanation is computed with one column per pair and folded linearly, so
+every row still sums to the raw prediction). Under interaction constraints a
+pair is formed only when one group holds both features. Models store the pairs
+seen in training and their statistics (format version 8); ONNX export is not
+offered, since no ONNX operator looks up a pair of categories.
+
+Mean of three 70/30 splits, early stopping on 15 % of the training rows:
+
+=====================================  ==================  ===============  ========
+Model                                  Log-loss            AUC              Time
+=====================================  ==================  ===============  ========
+Amazon (9 categorical), Bamboo          0.1612              0.8553           0.2 s
+Amazon, Bamboo ``cat_combinations=2``   0.1468              0.8763           0.3 s
+Amazon, CatBoost without combinations   0.1573              0.8584           3.1 s
+Amazon, CatBoost default                **0.1429**          **0.8818**       5.1 s
+Adult (8 categorical), Bamboo           0.2779              0.9281           0.8 s
+Adult, Bamboo ``cat_combinations=2``    0.2816              0.9263           1.0 s
+Adult, CatBoost without combinations    0.2758              0.9293           4.1 s
+Adult, CatBoost default                 **0.2746**          **0.9300**       7.7 s
+=====================================  ==================  ===============  ========
+
+On a synthetic task whose target depends on the pair of a 30- and a 20-category
+feature (5 000 rows), the RMSE falls from 1.93 to 1.24. Pairs help when
+categorical features interact (Amazon's access rights) and add noisy statistics
+when they mostly do not (Adult, where the numerical features matter most), so
+the default stays ``1``.
+
 Early stopping
 --------------
 

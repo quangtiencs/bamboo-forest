@@ -209,14 +209,17 @@ impl TreeConfig {
     }
 
     /// Interaction groups re-expressed on derived columns, where column `j` comes
-    /// from input feature `sources[j]` (e.g. target-statistics columns). Columns
-    /// of a feature in no group form one group, as the feature did.
-    pub fn interactions_on(&self, sources: &[usize]) -> Vec<Vec<usize>> {
+    /// from input features `sources[j]` (e.g. target-statistics columns, several
+    /// for a combination, which belongs to the groups holding all its features).
+    /// Columns of a feature in no group form one group, as the feature did.
+    pub fn interactions_on(&self, sources: &[Vec<usize>]) -> Vec<Vec<usize>> {
         if self.interactions.is_empty() {
             return Vec::new();
         }
         let columns_of = |pred: &dyn Fn(usize) -> bool| -> Vec<usize> {
-            (0..sources.len()).filter(|&j| pred(sources[j])).collect()
+            (0..sources.len())
+                .filter(|&j| sources[j].iter().all(|&s| pred(s)))
+                .collect()
         };
         let mut out: Vec<Vec<usize>> = self
             .interactions
@@ -225,6 +228,7 @@ impl TreeConfig {
             .collect();
         let mut free: Vec<usize> = sources
             .iter()
+            .flatten()
             .copied()
             .filter(|s| !self.interactions.iter().any(|g| g.contains(s)))
             .collect();
@@ -234,6 +238,16 @@ impl TreeConfig {
             out.push(columns_of(&|s| s == f));
         }
         out
+    }
+
+    /// Whether input features `a` and `b` may interact (some group holds both, or
+    /// there are no interaction constraints).
+    pub fn may_interact(&self, a: usize, b: usize) -> bool {
+        self.interactions.is_empty()
+            || self
+                .interactions
+                .iter()
+                .any(|g| g.contains(&a) && g.contains(&b))
     }
 
     /// Check the constraints against a training set: one per feature, none on a

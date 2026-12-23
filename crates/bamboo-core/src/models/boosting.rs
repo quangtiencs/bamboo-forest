@@ -132,6 +132,9 @@ pub struct BoostConfig {
     pub cat_encoding: CatEncoding,
     /// Prior weight `a` of the target statistics.
     pub cat_prior_weight: f64,
+    /// Largest number of categorical features combined into one target-statistics
+    /// feature: 1 (none) or 2 (every pair).
+    pub cat_combinations: usize,
     /// Noise on oblivious split scores (CatBoost's `random_strength`): standard
     /// deviation `random_strength * (sum g^2 / sum h) * m / (1 + m)` with
     /// `m = n exp(-iteration * learning_rate)`, i.e. the scale of the gain of a
@@ -176,6 +179,7 @@ impl BoostConfig {
             tolerance: 0.0,
             cat_encoding: CatEncoding::Auto,
             cat_prior_weight: 1.0,
+            cat_combinations: 1,
             seed: 0,
             n_jobs: -1,
         }
@@ -256,6 +260,10 @@ impl Booster {
         let k = cfg.loss.n_outputs();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         ensure_param!(cfg.cat_prior_weight > 0.0, "cat_prior_weight must be > 0");
+        ensure_param!(
+            (1..=2).contains(&cfg.cat_combinations),
+            "cat_combinations must be 1 or 2"
+        );
         if let Some(e) = &eval {
             e.data.check_schema(&ds.specs())?;
         }
@@ -273,6 +281,8 @@ impl Booster {
             cfg.loss,
             cfg.cat_encoding,
             cfg.cat_prior_weight,
+            cfg.cat_combinations,
+            &|a, b| cfg.tree.may_interact(a, b),
             cfg.seed ^ 0x9E37_79B9_7F4A_7C15,
         )?;
         let input_ds = ds;
@@ -286,9 +296,19 @@ impl Booster {
         // Constraints follow their features into the encoded column order.
         let mut tree_cfg = cfg.tree.clone();
         if !encoding.is_empty() {
-            let sources = encoding.source_features(input_ds.n_features());
+            let sources = encoding.column_sources(input_ds.n_features());
             if !tree_cfg.monotone.is_empty() {
-                tree_cfg.monotone = sources.iter().map(|&f| cfg.tree.monotone[f]).collect();
+                // Combinations are categorical, hence unconstrained.
+                tree_cfg.monotone = sources
+                    .iter()
+                    .map(|s| {
+                        if s.len() == 1 {
+                            cfg.tree.monotone[s[0]]
+                        } else {
+                            0
+                        }
+                    })
+                    .collect();
             }
             tree_cfg.interactions = cfg.tree.interactions_on(&sources);
         }
@@ -312,10 +332,16 @@ impl Booster {
                 binning.feature_max_bins.len(),
                 input_ds.n_features()
             );
-            let sources = encoding.source_features(input_ds.n_features());
+            let sources = encoding.column_sources(input_ds.n_features());
             binning.feature_max_bins = sources
                 .iter()
-                .map(|&f| cfg.binning.feature_max_bins[f])
+                .map(|s| {
+                    if s.len() == 1 {
+                        cfg.binning.feature_max_bins[s[0]]
+                    } else {
+                        0
+                    }
+                })
                 .collect();
         }
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
@@ -605,9 +631,12 @@ impl Booster {
         // Importances of encoded columns go back to their categorical feature.
         let encoded_importances = super::gain_importances(&trees, ds.n_features());
         let mut feature_importances = vec![0.0; input_ds.n_features()];
-        let sources = encoding.source_features(input_ds.n_features());
-        for (imp, &src) in encoded_importances.iter().zip(&sources) {
-            feature_importances[src] += imp;
+        // A combination's importance is shared equally by its features.
+        let sources = encoding.column_sources(input_ds.n_features());
+        for (imp, src) in encoded_importances.iter().zip(&sources) {
+            for &f in src {
+                feature_importances[f] += imp / src.len() as f64;
+            }
         }
         Ok(Self {
             loss: cfg.loss,
@@ -710,8 +739,65 @@ impl Booster {
         );
         let x = self.cat_encoding.dataset(ds, &cx)?;
         let z = self.cat_encoding.dataset(background, &cz)?;
-        let map = self.cat_encoding.source_features(self.specs.len());
-        Ok(run(&x, &z, Some(&map)))
+        let (map, n_ext) = self.cat_encoding.explain_map(self.specs.len());
+        let out = super::shap_interventional(
+            &self.trees,
+            &x,
+            &z,
+            self.n_outputs(),
+            &self.base_score,
+            1.0,
+            n_ext,
+            Some(&map),
+            n_jobs,
+        );
+        Ok(self.fold_explanations(out, n_ext, false))
+    }
+
+    /// Share the explanation columns of combinations (beyond the input features)
+    /// equally among their features; `interactions` folds both axes of the
+    /// interaction matrices. Linear, so every row still sums to the raw output.
+    fn fold_explanations(&self, out: Vec<f64>, n_ext: usize, interactions: bool) -> Vec<f64> {
+        let n_f = self.specs.len();
+        if n_ext == n_f {
+            return out;
+        }
+        let k = self.n_outputs();
+        // Explanation column -> (output column, share); the bias column stays last.
+        let mut fold = self.cat_encoding.fold_columns(n_f);
+        fold.push(vec![(n_f, 1.0)]);
+        let (me, mf) = (n_ext + 1, n_f + 1);
+        if !interactions {
+            let rows = out.len() / (me * k);
+            let mut res = vec![0.0; rows * mf * k];
+            for r in 0..rows {
+                for (i, to) in fold.iter().enumerate() {
+                    for &(f, w) in to {
+                        for o in 0..k {
+                            res[(r * mf + f) * k + o] += w * out[(r * me + i) * k + o];
+                        }
+                    }
+                }
+            }
+            return res;
+        }
+        let rows = out.len() / (me * me * k);
+        let mut res = vec![0.0; rows * mf * mf * k];
+        for r in 0..rows {
+            for (i, ti) in fold.iter().enumerate() {
+                for (j, tj) in fold.iter().enumerate() {
+                    for &(a, wa) in ti {
+                        for &(b, wb) in tj {
+                            for o in 0..k {
+                                res[((r * mf + a) * mf + b) * k + o] +=
+                                    wa * wb * out[((r * me + i) * me + j) * k + o];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        res
     }
 
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
@@ -719,25 +805,27 @@ impl Booster {
         let cols;
         let encoded;
         let map;
+        let mut n_ext = self.specs.len();
         let (data, feature_map): (&Dataset<'_>, Option<&[usize]>) = if self.cat_encoding.is_empty()
         {
             (ds, None)
         } else {
             cols = self.cat_encoding.transform(ds);
             encoded = self.cat_encoding.dataset(ds, &cols)?;
-            map = self.cat_encoding.source_features(self.specs.len());
+            (map, n_ext) = self.cat_encoding.explain_map(self.specs.len());
             (&encoded, Some(&map))
         };
-        Ok(super::shap_fn(interactions)(
+        let out = super::shap_fn(interactions)(
             &self.trees,
             data,
             self.n_outputs(),
             &self.base_score,
             1.0,
-            self.specs.len(),
+            n_ext,
             feature_map,
             n_jobs,
-        ))
+        );
+        Ok(self.fold_explanations(out, n_ext, interactions))
     }
 
     /// Predictions on the response scale (means / probabilities), `n x k`.

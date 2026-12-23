@@ -214,6 +214,13 @@ PARAMS: dict[str, tuple[str, str]] = {
         "statistics (CatBoost), ``'auto'`` target statistics above 16 categories.",
     ),
     "cat_prior_weight": ("float", "Prior weight smoothing the target statistics."),
+    "cat_combinations": (
+        "{1, 2}",
+        "``2``: every pair of categorical features also becomes one categorical feature "
+        "(the pairs of categories seen in training), encoded by target statistics "
+        "(CatBoost's feature combinations). Adds ``p (p - 1) / 2`` statistics for "
+        "``p`` categorical features; ignored with ``cat_encoding='native'``.",
+    ),
     "random_strength": (
         "float",
         "Noise on the scores of oblivious split candidates (CatBoost's "
