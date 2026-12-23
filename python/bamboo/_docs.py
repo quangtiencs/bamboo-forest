@@ -250,6 +250,12 @@ PARAMS: dict[str, tuple[str, str]] = {
         "'multivariate_normal' or 'multivariate_student_t'.",
     ),
     "df": ("float", "Degrees of freedom of the (multivariate) Student-t distribution."),
+    "leaf_refit": (
+        "bool",
+        "``'absolute_error'`` and ``'quantile'`` losses: set each leaf to the quantile of "
+        "its rows' residuals instead of the Newton step, whose size is bounded by the "
+        "learning rate whatever the scale of ``y`` (ignored with monotone constraints).",
+    ),
     "natural_gradient": (
         "bool",
         "Use natural gradients (NGBoost); ``False`` = ordinary gradients.",

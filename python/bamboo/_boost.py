@@ -135,6 +135,7 @@ class BoostRegressor(_BaseBoost):
         eval_metric: str | None = None,
         tolerance: float = 0.0,
         alpha: float = 0.9,
+        leaf_refit: bool = True,
         tweedie_power: float = 1.5,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
@@ -173,6 +174,7 @@ class BoostRegressor(_BaseBoost):
         self.eval_metric = eval_metric
         self.tolerance = tolerance
         self.alpha = alpha
+        self.leaf_refit = leaf_refit
         self.tweedie_power = tweedie_power
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight

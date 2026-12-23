@@ -17,7 +17,8 @@ Implemented
   importances); boosting (9 losses, multiclass, multi-output regression, early
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
-  sampling, split-score noise);
+  sampling, split-score noise, refitted leaves for absolute-error and quantile
+  losses);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
@@ -55,8 +56,7 @@ Data
 Trees / boosting
    CatBoost ordered boosting, several
    permutations / priors and categorical feature combinations;
-   leaf refitting for L1 / quantile losses (Newton leaves already beat
-   scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
+   a size-dependent
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain without ordered
    boosting, so the default stays 0.08); faster oblivious levels

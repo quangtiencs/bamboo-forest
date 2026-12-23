@@ -175,3 +175,20 @@ def test_multi_output_regression():
         BoostRegressor(loss="poisson", n_estimators=5).fit(xt, np.abs(yt))
     with pytest.raises(ValueError, match="outputs"):
         BoostRegressor(n_estimators=5).fit(xt, yt, eval_set=(xv, yv[:, 0]))
+
+
+@pytest.mark.parametrize(("loss", "alpha"), [("absolute_error", 0.5), ("quantile", 0.9)])
+def test_leaf_refit_follows_large_scale_targets(loss, alpha):
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(6000, 3))
+    y = 1000 * np.sin(X[:, 0]) + 500 * X[:, 1] + 200 * rng.standard_t(2, size=6000)
+    Xt, yt, Xv, yv = X[:4500], y[:4500], X[4500:], y[4500:]
+
+    def pinball(refit):
+        m = BoostRegressor(loss=loss, alpha=alpha, leaf_refit=refit, n_estimators=200)
+        r = yv - m.fit(Xt, yt).predict(Xv)
+        return np.mean(np.maximum(alpha * r, (alpha - 1) * r))
+
+    # Newton steps of absolute-error / quantile losses move by at most the
+    # learning rate per iteration; refitted leaves follow the residuals.
+    assert pinball(True) < 0.6 * pinball(False)

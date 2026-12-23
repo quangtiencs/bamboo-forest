@@ -9,7 +9,7 @@ use crate::binning::{BinnedMatrix, Binner, BinningConfig};
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
 use crate::metrics::{EarlyStopping, Metric};
-use crate::objective::Loss;
+use crate::objective::{Loss, weighted_quantile};
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
@@ -114,6 +114,9 @@ pub struct BoostConfig {
     /// `m = n exp(-iteration * learning_rate)`, i.e. the scale of the gain of a
     /// pure-noise split, fading as the model grows. 0 = off.
     pub random_strength: f64,
+    /// Absolute-error and quantile losses: replace each Newton leaf value by the
+    /// (weighted) quantile of the residuals of its rows (LightGBM, scikit-learn).
+    pub leaf_refit: bool,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -135,6 +138,7 @@ impl BoostConfig {
             subsample: 0.8,
             sampling: Sampling::Uniform,
             random_strength: 0.0,
+            leaf_refit: true,
             binning: BinningConfig {
                 max_bins: 254,
                 ..BinningConfig::default()
@@ -321,6 +325,15 @@ impl Booster {
             .early_stopping_rounds
             .map(|p| EarlyStopping::new(p, cfg.tolerance, metric.higher_is_better()));
 
+        // Leaf refitting: absolute error and quantile losses without monotone
+        // constraints (refitted values would ignore the constraints' bounds).
+        let refit_alpha = match cfg.loss {
+            Loss::AbsoluteError if cfg.leaf_refit && tree_cfg.monotone.is_empty() => Some(0.5),
+            Loss::Quantile { alpha } if cfg.leaf_refit && tree_cfg.monotone.is_empty() => {
+                Some(alpha)
+            }
+            _ => None,
+        };
         let mut grad = vec![0.0; n * k];
         let mut hess = vec![0.0; n * k];
         let mut rng = Rng::new(cfg.seed);
@@ -402,8 +415,36 @@ impl Booster {
             let mut tree_rng = rng.fork(it as u64);
             let (mut tree, partition) =
                 grow_tree_partitioned(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
-            tree.scale(cfg.learning_rate);
             let honest = matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_));
+            if let Some(alpha) = refit_alpha
+                && !honest
+            {
+                // Residual quantile of the rows that grew each leaf (MVS rows keep
+                // their inverse-probability weights).
+                let values = tree.leaf_values_mut();
+                for &(leaf, st, en) in &partition.leaves {
+                    let rows = &partition.rows[st..en];
+                    let res: Vec<f64> = rows
+                        .iter()
+                        .map(|&r| y[r as usize] - raw[r as usize])
+                        .collect();
+                    let w: Option<Vec<f64>> =
+                        (sample_weight.is_some() || keep.is_some()).then(|| {
+                            rows.iter()
+                                .map(|&r| {
+                                    let r = r as usize;
+                                    let inv = match &keep {
+                                        Some(q) if !unsampled.is_empty() => 1.0 / q[r],
+                                        _ => 1.0,
+                                    };
+                                    sample_weight.map_or(1.0, |w| w[r]) * inv
+                                })
+                                .collect()
+                        });
+                    values[leaf as usize] = weighted_quantile(&res, w.as_deref(), alpha);
+                }
+            }
+            tree.scale(cfg.learning_rate);
             if !honest && partition.len() + unsampled.len() == n {
                 for &(leaf, st, en) in &partition.leaves {
                     let v = tree.leaf_value(leaf as usize);

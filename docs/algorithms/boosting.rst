@@ -59,6 +59,35 @@ Losses
 
 Gradients are verified against finite differences in the core's tests.
 
+Leaf refitting (absolute error, quantile)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The absolute-error and quantile losses have a constant gradient and a unit
+hessian, so a Newton leaf value is an average of :math:`\pm 1` and :math:`-α`,
+:math:`1-α`: at most ``learning_rate`` per iteration, whatever the scale of
+:math:`y`. With ``leaf_refit=True`` (default), the tree structure still comes
+from the gradients, but each leaf is then set to the weighted α-quantile (the
+median for absolute error) of the residuals :math:`y - f` of the rows that grew
+it, as LightGBM and scikit-learn's ``HistGradientBoostingRegressor`` do; minimal
+variance sampling keeps its inverse-probability weights. Monotone constraints
+turn refitting off (refitted values would ignore the constraints' bounds).
+
+Validation pinball loss on 20 000 rows, 500 trees, Student-t (2 df) noise:
+
+===========================  =============  ===============  ============
+Loss                         Newton leaves  Refitted leaves  scikit-learn
+===========================  =============  ===============  ============
+absolute error, ``y`` ~ 1e3  373.68         **140.63**       141.90
+quantile 0.9, ``y`` ~ 1e3    171.99         89.88            **89.52**
+quantile 0.1, ``y`` ~ 1e3    163.65         81.63            **80.47**
+absolute error, ``y`` ~ 1    0.1477         **0.1406**       0.1419
+quantile 0.9, ``y`` ~ 1      **0.0886**     0.0899           0.0895
+quantile 0.1, ``y`` ~ 1      **0.0795**     0.0816           0.0805
+===========================  =============  ===============  ============
+
+On unit-scale targets Newton leaves are as good (slightly better for extreme
+quantiles); on large-scale targets they cannot move fast enough, hence the default.
+
 Multi-output regression
 ~~~~~~~~~~~~~~~~~~~~~~~
 
