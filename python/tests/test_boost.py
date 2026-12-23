@@ -252,4 +252,28 @@ def test_categorical_combinations(tmp_path):
     with pytest.raises(Exception, match="combinations"):
         m.fit(coded, y).to_onnx()
     with pytest.raises(ValueError, match="cat_combinations"):
-        BoostRegressor(cat_combinations=3).fit(Xt, yt)
+        BoostRegressor(cat_combinations=0).fit(Xt, yt)
+
+
+def test_catboost_statistics_and_higher_order_combinations():
+    pd = pytest.importorskip("pandas")
+    rng = np.random.default_rng(1)
+    n = 3000
+    cols = {c: rng.integers(0, k, n) for c, k in zip("abc", (12, 9, 7), strict=True)}
+    effect = rng.normal(size=(12, 9, 7))
+    y = (effect[cols["a"], cols["b"], cols["c"]] + 0.3 * rng.normal(size=n) > 0).astype(int)
+    X = pd.DataFrame({c: pd.Categorical(v) for c, v in cols.items()})
+    Xt, yt, Xv, yv = X.iloc[:2000], y[:2000], X.iloc[2000:], y[2000:]
+    kw: dict[str, Any] = {"n_estimators": 150, "cat_encoding": "target"}
+    pairs = BoostClassifier(cat_combinations=2, **kw).fit(Xt, yt)
+    triples = BoostClassifier(cat_combinations=3, **kw).fit(Xt, yt)
+    # The target depends on the triple: its statistics carry the signal.
+    assert triples.score(Xv, yv) > pairs.score(Xv, yv) + 0.03
+    stats = BoostClassifier(cat_priors=(0, 0.5, 1), cat_counter=True, **kw).fit(Xt, yt)
+    assert stats.get_params()["cat_priors"] == (0, 0.5, 1)
+    restored = pickle.loads(pickle.dumps(stats))
+    np.testing.assert_array_equal(restored.predict_proba(Xv), stats.predict_proba(Xv))
+    phi = stats.shap_values(Xv.iloc[:20])
+    np.testing.assert_allclose(phi.sum(axis=1), stats.decision_function(Xv.iloc[:20]), atol=1e-8)
+    with pytest.raises(ValueError, match="cat_combinations"):
+        BoostClassifier(cat_combinations=5).fit(Xt, yt)

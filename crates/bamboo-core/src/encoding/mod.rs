@@ -45,10 +45,21 @@ impl OrderedTargetEncoder {
         y: &[f64],
         seed: u64,
     ) -> Result<Vec<f64>> {
+        self.fit_transform_with_prior(codes, y, seed, None)
+    }
+
+    /// [`Self::fit_transform`] with a given prior (`None`: the target mean).
+    pub fn fit_transform_with_prior(
+        &mut self,
+        codes: &CategoricalView<'_>,
+        y: &[f64],
+        seed: u64,
+        prior: Option<f64>,
+    ) -> Result<Vec<f64>> {
         let n = codes.len();
         ensure_data!(y.len() == n, "target length mismatch");
         let card = codes.cardinality as usize;
-        self.prior = y.iter().sum::<f64>() / n.max(1) as f64;
+        self.prior = prior.unwrap_or_else(|| y.iter().sum::<f64>() / n.max(1) as f64);
         self.sums = vec![0.0; card + 1];
         self.counts = vec![0.0; card + 1];
         let mut perm: Vec<usize> = (0..n).collect();
@@ -62,6 +73,16 @@ impl OrderedTargetEncoder {
             self.counts[c] += 1.0;
         }
         Ok(out)
+    }
+
+    /// Encoding of every category (the last entry: missing / unseen).
+    pub fn table(&self) -> Vec<f64> {
+        let a = self.prior_weight;
+        self.sums
+            .iter()
+            .zip(&self.counts)
+            .map(|(s, c)| (s + a * self.prior) / (c + a))
+            .collect()
     }
 
     /// Encode new data with the full training statistics.

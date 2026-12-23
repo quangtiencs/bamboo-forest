@@ -35,12 +35,55 @@ pub enum CatEncoding {
 /// `Auto` keeps native splits up to this many categories.
 pub const AUTO_NATIVE_MAX: u32 = 16;
 
+/// Statistics describing each encoded feature (CatBoost's CTR types).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatsConfig {
+    /// Weight `a` of the prior.
+    pub prior_weight: f64,
+    /// Priors as fractions of each statistic target's range `[min, max]`, one
+    /// statistic each (CatBoost: 0, 0.5 and 1 of a 0/1 target); empty: one
+    /// statistic whose prior is the target mean. Several priors tell a tree how
+    /// many rows a statistic rests on: with `a = 1`, priors 0 and 1 differ by
+    /// `1 / (count + 1)`.
+    pub priors: Vec<f64>,
+    /// Add the category frequency, `count / largest count` over all training rows
+    /// (CatBoost's `Counter`; not ordered, as it does not use the target).
+    pub counter: bool,
+}
+
+impl Default for StatsConfig {
+    fn default() -> Self {
+        Self {
+            prior_weight: 1.0,
+            priors: Vec::new(),
+            counter: false,
+        }
+    }
+}
+
 /// Encoders of one categorical feature (one per statistic).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EncodedFeature {
     /// Index of the categorical feature in the input dataset.
     pub feature: usize,
+    /// One per statistic target and prior (targets outer, priors inner).
     pub encoders: Vec<OrderedTargetEncoder>,
+    /// Frequency of every category (the last entry: missing / unseen).
+    pub counter: Option<Vec<f64>>,
+}
+
+impl EncodedFeature {
+    /// Number of columns.
+    pub fn n_columns(&self) -> usize {
+        self.encoders.len() + usize::from(self.counter.is_some())
+    }
+
+    /// Lookup table of every column, indexed by category code.
+    pub fn tables(&self) -> Vec<Vec<f64>> {
+        let mut out: Vec<Vec<f64>> = self.encoders.iter().map(|e| e.table()).collect();
+        out.extend(self.counter.clone());
+        out
+    }
 }
 
 /// Target statistics of a combination of categorical features.
@@ -54,9 +97,15 @@ pub struct EncodedCombination {
     /// Combined keys seen in training, sorted: the compact code of a key is its index.
     pub keys: Vec<u64>,
     pub encoders: Vec<OrderedTargetEncoder>,
+    pub counter: Option<Vec<f64>>,
 }
 
 impl EncodedCombination {
+    /// Number of columns.
+    pub fn n_columns(&self) -> usize {
+        self.encoders.len() + usize::from(self.counter.is_some())
+    }
+
     /// Combined key of every row (`None` when the radix overflows `u64`).
     fn row_keys(views: &[CategoricalView<'_>]) -> Option<Vec<u64>> {
         let mut radix = 1u64;
@@ -114,14 +163,15 @@ impl TargetEncoding {
     }
 
     /// Choose the features to encode and compute the ordered training statistics.
+    #[allow(clippy::too_many_arguments)]
     pub fn fit(
         ds: &Dataset<'_>,
         y: &[f64],
         loss: Loss,
         mode: CatEncoding,
-        prior_weight: f64,
+        stats: &StatsConfig,
         combinations: usize,
-        may_interact: &dyn Fn(usize, usize) -> bool,
+        may_interact: &dyn Fn(&[usize]) -> bool,
         seed: u64,
     ) -> Result<(Self, EncodedColumns)> {
         let mut features = Vec::new();
@@ -142,15 +192,11 @@ impl TargetEncoding {
             }
             // One permutation per feature, shared by its statistics.
             let perm_seed = rng.next_u64();
-            let mut encoders = Vec::with_capacity(targets.len());
-            for t in &targets {
-                let mut enc = OrderedTargetEncoder::new(prior_weight)?;
-                columns.push(enc.fit_transform(view, t, perm_seed)?);
-                encoders.push(enc);
-            }
+            let (encoders, counter) = encode_view(view, &targets, stats, perm_seed, &mut columns)?;
             features.push(EncodedFeature {
                 feature: j,
                 encoders,
+                counter,
             });
         }
         let mut pairs = Vec::new();
@@ -158,34 +204,33 @@ impl TargetEncoding {
             let cats: Vec<usize> = (0..ds.n_features())
                 .filter(|&j| matches!(ds.column(j), ColumnData::Categorical(_)))
                 .collect();
-            for (a, &fa) in cats.iter().enumerate() {
-                for &fb in cats[a + 1..].iter().filter(|&&fb| may_interact(fa, fb)) {
-                    let views = [categorical(ds, fa), categorical(ds, fb)];
-                    let Some(row_keys) = EncodedCombination::row_keys(&views) else {
-                        continue;
-                    };
-                    let mut keys = row_keys.clone();
-                    keys.sort_unstable();
-                    keys.dedup();
-                    let codes: Vec<i32> = row_keys
-                        .iter()
-                        .map(|k| keys.binary_search(k).expect("own key") as i32)
-                        .collect();
-                    let view = CategoricalView::from_i32(&codes, keys.len() as u32);
-                    let perm_seed = rng.next_u64();
-                    let mut encoders = Vec::with_capacity(targets.len());
-                    for t in &targets {
-                        let mut enc = OrderedTargetEncoder::new(prior_weight)?;
-                        columns.push(enc.fit_transform(&view, t, perm_seed)?);
-                        encoders.push(enc);
-                    }
-                    pairs.push(EncodedCombination {
-                        features: vec![fa, fb],
-                        cardinalities: views.iter().map(|v| v.cardinality).collect(),
-                        keys,
-                        encoders,
-                    });
+            for subset in subsets(&cats, combinations) {
+                if !may_interact(&subset) {
+                    continue;
                 }
+                let views: Vec<CategoricalView<'_>> =
+                    subset.iter().map(|&f| categorical(ds, f)).collect();
+                let Some(row_keys) = EncodedCombination::row_keys(&views) else {
+                    continue;
+                };
+                let mut keys = row_keys.clone();
+                keys.sort_unstable();
+                keys.dedup();
+                let codes: Vec<i32> = row_keys
+                    .iter()
+                    .map(|k| keys.binary_search(k).expect("own key") as i32)
+                    .collect();
+                let view = CategoricalView::from_i32(&codes, keys.len() as u32);
+                let perm_seed = rng.next_u64();
+                let (encoders, counter) =
+                    encode_view(&view, &targets, stats, perm_seed, &mut columns)?;
+                pairs.push(EncodedCombination {
+                    cardinalities: views.iter().map(|v| v.cardinality).collect(),
+                    features: subset,
+                    keys,
+                    encoders,
+                    counter,
+                });
             }
         }
         Ok((
@@ -205,6 +250,9 @@ impl TargetEncoding {
             for enc in &f.encoders {
                 columns.push(enc.transform(&view));
             }
+            if let Some(t) = &f.counter {
+                columns.push(lookup(t, &view));
+            }
         }
         for c in &self.combinations {
             let views: Vec<CategoricalView<'_>> =
@@ -213,6 +261,9 @@ impl TargetEncoding {
             let view = CategoricalView::from_i32(&codes, c.keys.len() as u32);
             for enc in &c.encoders {
                 columns.push(enc.transform(&view));
+            }
+            if let Some(t) = &c.counter {
+                columns.push(lookup(t, &view));
             }
         }
         EncodedColumns(columns)
@@ -233,15 +284,22 @@ impl TargetEncoding {
             }
         }
         let mut c = 0;
-        for f in &self.features {
-            for s in 0..f.encoders.len() {
-                let name = format!("{}#ts{s}", ds.names()[f.feature]);
+        let mut push = |out: &mut Dataset<'a>, base: String, n_enc: usize, counter: bool| {
+            let names = (0..n_enc)
+                .map(|s| format!("{base}#ts{s}"))
+                .chain(counter.then(|| format!("{base}#count")));
+            for name in names {
                 out.push(
                     name,
                     ColumnData::Numerical(NumericView::from_f64(&encoded.0[c])),
                 )?;
                 c += 1;
             }
+            Ok::<(), crate::error::BambooError>(())
+        };
+        for f in &self.features {
+            let base = ds.names()[f.feature].clone();
+            push(&mut out, base, f.encoders.len(), f.counter.is_some())?;
         }
         for comb in &self.combinations {
             let names: Vec<&str> = comb
@@ -249,14 +307,12 @@ impl TargetEncoding {
                 .iter()
                 .map(|&f| ds.names()[f].as_str())
                 .collect();
-            for s in 0..comb.encoders.len() {
-                let name = format!("{}#ts{s}", names.join("*"));
-                out.push(
-                    name,
-                    ColumnData::Numerical(NumericView::from_f64(&encoded.0[c])),
-                )?;
-                c += 1;
-            }
+            push(
+                &mut out,
+                names.join("*"),
+                comb.encoders.len(),
+                comb.counter.is_some(),
+            )?;
         }
         Ok(out)
     }
@@ -278,10 +334,10 @@ impl TargetEncoding {
             .map(|j| vec![j])
             .collect();
         for f in &self.features {
-            out.extend(std::iter::repeat_n(vec![f.feature], f.encoders.len()));
+            out.extend(std::iter::repeat_n(vec![f.feature], f.n_columns()));
         }
         for c in &self.combinations {
-            out.extend(std::iter::repeat_n(c.features.clone(), c.encoders.len()));
+            out.extend(std::iter::repeat_n(c.features.clone(), c.n_columns()));
         }
         out
     }
@@ -325,6 +381,77 @@ impl TargetEncoding {
     }
 }
 
+/// Encoders (targets outer, priors inner) and frequency table of one categorical
+/// view, their ordered training columns appended to `columns`.
+fn encode_view(
+    view: &CategoricalView<'_>,
+    targets: &[Vec<f64>],
+    stats: &StatsConfig,
+    perm_seed: u64,
+    columns: &mut Vec<Vec<f64>>,
+) -> Result<(Vec<OrderedTargetEncoder>, Option<Vec<f64>>)> {
+    let mut encoders = Vec::new();
+    for t in targets {
+        let priors: Vec<Option<f64>> = if stats.priors.is_empty() {
+            vec![None]
+        } else {
+            let lo = t.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let (lo, hi) = if lo.is_finite() { (lo, hi) } else { (0.0, 0.0) };
+            stats
+                .priors
+                .iter()
+                .map(|p| Some(lo + p * (hi - lo)))
+                .collect()
+        };
+        for prior in priors {
+            let mut enc = OrderedTargetEncoder::new(stats.prior_weight)?;
+            columns.push(enc.fit_transform_with_prior(view, t, perm_seed, prior)?);
+            encoders.push(enc);
+        }
+    }
+    let counter = stats.counter.then(|| {
+        let card = view.cardinality as usize;
+        let mut counts = vec![0.0; card + 1];
+        for i in 0..view.len() {
+            counts[view.get(i).map_or(card, |c| (c as usize).min(card))] += 1.0;
+        }
+        let top = counts.iter().copied().fold(1.0, f64::max);
+        let table: Vec<f64> = counts.iter().map(|c| c / top).collect();
+        columns.push(lookup(&table, view));
+        table
+    });
+    Ok((encoders, counter))
+}
+
+/// `table[code]` of every row (missing / out-of-range codes: the last entry).
+fn lookup(table: &[f64], view: &CategoricalView<'_>) -> Vec<f64> {
+    let last = table.len() - 1;
+    (0..view.len())
+        .map(|i| table[view.get(i).map_or(last, |c| (c as usize).min(last))])
+        .collect()
+}
+
+/// Subsets of `items` with 2 to `max_size` elements, by size then lexicographically.
+fn subsets(items: &[usize], max_size: usize) -> Vec<Vec<usize>> {
+    fn extend(items: &[usize], size: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+        if cur.len() == size {
+            out.push(cur.clone());
+            return;
+        }
+        for (i, &x) in items.iter().enumerate() {
+            cur.push(x);
+            extend(&items[i + 1..], size, cur, out);
+            cur.pop();
+        }
+    }
+    let mut out = Vec::new();
+    for size in 2..=max_size.min(items.len()) {
+        extend(items, size, &mut Vec::new(), &mut out);
+    }
+    out
+}
+
 /// Categorical view of column `f` (empty when it is numerical, which the schema
 /// check rules out).
 fn categorical<'a>(ds: &Dataset<'a>, f: usize) -> CategoricalView<'a> {
@@ -364,9 +491,9 @@ mod tests {
             &y,
             Loss::BinaryLogLoss,
             CatEncoding::Auto,
-            1.0,
+            &StatsConfig::default(),
             1,
-            &|_, _| true,
+            &|_| true,
             0,
         )
         .unwrap();
@@ -399,9 +526,17 @@ mod tests {
         )
         .unwrap();
         let loss = Loss::MultiLogLoss { n_classes: 3 };
-        let (enc, cols) =
-            TargetEncoding::fit(&ds, &y, loss, CatEncoding::Target, 1.0, 1, &|_, _| true, 0)
-                .unwrap();
+        let (enc, cols) = TargetEncoding::fit(
+            &ds,
+            &y,
+            loss,
+            CatEncoding::Target,
+            &StatsConfig::default(),
+            1,
+            &|_| true,
+            0,
+        )
+        .unwrap();
         assert_eq!(enc.features[0].encoders.len(), 3);
         let t = enc.dataset(&ds, &cols).unwrap();
         assert_eq!(t.n_features(), 3);
@@ -426,8 +561,17 @@ mod tests {
         )
         .unwrap();
         let loss = Loss::BinaryLogLoss;
-        let (enc, cols) =
-            TargetEncoding::fit(&ds, &y, loss, CatEncoding::Auto, 1.0, 2, &|_, _| true, 0).unwrap();
+        let (enc, cols) = TargetEncoding::fit(
+            &ds,
+            &y,
+            loss,
+            CatEncoding::Auto,
+            &StatsConfig::default(),
+            2,
+            &|_| true,
+            0,
+        )
+        .unwrap();
         assert!(enc.features.is_empty());
         assert_eq!(enc.combinations.len(), 1);
         assert_eq!(enc.combinations[0].keys.len(), 20);
@@ -459,9 +603,58 @@ mod tests {
         assert!((seen - (1.0 - hi)).abs() < 1e-12);
         assert!((enc.transform(&new).0[0][1] - 0.5).abs() < 1e-12);
         // Interaction constraints that keep a and b apart forbid the pair.
-        let (none, _) =
-            TargetEncoding::fit(&ds, &y, loss, CatEncoding::Auto, 1.0, 2, &|_, _| false, 0)
-                .unwrap();
+        let (none, _) = TargetEncoding::fit(
+            &ds,
+            &y,
+            loss,
+            CatEncoding::Auto,
+            &StatsConfig::default(),
+            2,
+            &|_| false,
+            0,
+        )
+        .unwrap();
         assert!(none.is_empty());
+    }
+
+    #[test]
+    fn catboost_statistics_and_subsets() {
+        assert_eq!(
+            subsets(&[0, 2, 5], 3),
+            vec![vec![0, 2], vec![0, 5], vec![2, 5], vec![0, 2, 5]]
+        );
+        // Three rows of category 0 (y = 1, 1, 0), one of category 1 (y = 0).
+        let codes = [0, 0, 0, 1];
+        let y = [1.0, 1.0, 0.0, 0.0];
+        let mut ds = Dataset::new();
+        ds.push(
+            "c",
+            ColumnData::Categorical(CategoricalView::from_i32(&codes, 2)),
+        )
+        .unwrap();
+        let stats = StatsConfig {
+            prior_weight: 1.0,
+            priors: vec![0.0, 0.5, 1.0],
+            counter: true,
+        };
+        let loss = Loss::BinaryLogLoss;
+        let (enc, cols) =
+            TargetEncoding::fit(&ds, &y, loss, CatEncoding::Target, &stats, 1, &|_| true, 0)
+                .unwrap();
+        let t = enc.dataset(&ds, &cols).unwrap();
+        assert_eq!(t.names(), ["c#ts0", "c#ts1", "c#ts2", "c#count"]);
+        let f = &enc.features[0];
+        assert_eq!(f.n_columns(), 4);
+        // (sum + prior) / (count + 1) for category 0, then its frequency 3 / 3.
+        let full = enc.transform(&ds);
+        let want = [2.0 / 4.0, 2.5 / 4.0, 3.0 / 4.0, 1.0];
+        for (col, w) in full.0.iter().zip(want) {
+            assert!((col[0] - w).abs() < 1e-12);
+        }
+        // Category 1 is a third as frequent; unseen categories get the missing slot.
+        assert!((full.0[3][3] - 1.0 / 3.0).abs() < 1e-12);
+        assert_eq!(f.tables()[3], vec![1.0, 1.0 / 3.0, 0.0]);
+        // The frequency column is not ordered: training rows see the full counts.
+        assert_eq!(cols.0[3], full.0[3]);
     }
 }

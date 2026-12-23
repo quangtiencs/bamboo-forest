@@ -18,8 +18,8 @@ Implemented
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling, split-score noise, refitted leaves for absolute-error and quantile
-  losses, CatBoost's ordered boosting, pairs of categorical features encoded by
-  target statistics);
+  losses, CatBoost's ordered boosting, combinations of 2 to 4 categorical
+  features encoded by target statistics, CatBoost's several priors and counters);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
@@ -55,9 +55,10 @@ Planned
 Data
    Arrow input in JavaScript.
 Trees / boosting
-   Greedy (in-tree) categorical combinations of higher order, as CatBoost's
-   ``max_ctr_complexity`` (CatBoost's default still leads pairs on Amazon: AUC
-   0.882 against 0.876);
+   Greedy (in-tree) categorical combinations, as CatBoost's
+   ``max_ctr_complexity``, including the numerical and one-hot splits of the
+   tree (CatBoost's default still leads static combinations on Amazon: AUC 0.882
+   against 0.879, see :doc:`../algorithms/boosting`);
    a size-dependent
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain, so the default
@@ -82,13 +83,6 @@ GOSS sampling
    estimate of the split gain has a high variance at small sampling rates).
    Minimal variance sampling (``sampling="mvs"``) already covers gradient-based
    subsampling with a lower variance.
-Several target-statistics priors and counter statistics
-   CatBoost computes each categorical statistic with several priors and adds the
-   category frequency ("Counter"). Measured on Amazon and Adult (mean of three
-   splits): prior weights 0.3, 1 and 5 move the AUC by at most 0.002, so several
-   priors would add near-duplicate columns; frequency columns raise Amazon's AUC
-   from 0.855 to 0.860 without pairs and barely move it with
-   ``cat_combinations=2`` (0.876 → 0.878) or on Adult.
 Multi-token categorical-set splits
    YDF's "contains any of the tokens in *S*" splits need a set-valued column
    kind, a split condition, a greedy search that rescans rows for every candidate

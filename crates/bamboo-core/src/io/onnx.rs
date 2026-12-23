@@ -213,13 +213,9 @@ fn target_statistics_nodes(
             &[&v("valid")],
             vec![],
         ));
-        for (s, e) in f.encoders.iter().enumerate() {
+        for (s, table) in f.tables().into_iter().enumerate() {
             let w = |what: &str| format!("ts{j}_{s}_{what}");
-            let last = e.sums.len() - 1;
-            let a = e.prior_weight;
-            let table: Vec<f64> = (0..=last)
-                .map(|c| (e.sums[c] + a * e.prior) / (e.counts[c] + a))
-                .collect();
+            let last = table.len() - 1;
             nodes.push(constant(&w("cap"), int64s(&[last as i64])));
             nodes.push(node(
                 "Min",

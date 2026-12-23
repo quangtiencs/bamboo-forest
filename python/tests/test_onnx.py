@@ -121,7 +121,8 @@ def test_onnx_isolation_decision_function() -> None:
 
 
 @pytest.mark.parametrize("classifier", [False, True])
-def test_onnx_boosters_with_target_statistics(classifier: bool) -> None:
+@pytest.mark.parametrize("stats", [{}, {"cat_priors": (0, 0.5, 1), "cat_counter": True}])
+def test_onnx_boosters_with_target_statistics(classifier: bool, stats: dict[str, Any]) -> None:
     rng = np.random.default_rng(3)
     n = 2000
     codes = rng.integers(0, 100, n).astype(np.float64)  # > 16 categories: statistics
@@ -131,9 +132,11 @@ def test_onnx_boosters_with_target_statistics(classifier: bool) -> None:
     X_test = X[:50].copy()
     X_test[:4, 1] = [150.0, -3.0, 99.0, np.nan]  # unseen, negative, last, missing
     if classifier:
-        clf = bamboo.BoostClassifier(n_estimators=30, categorical_features=[1, 2]).fit(X, y > 0)
+        clf = bamboo.BoostClassifier(n_estimators=30, categorical_features=[1, 2], **stats)
+        clf.fit(X, y > 0)
         model, expected = clf, clf.predict_proba(X_test)[:, 1:]
     else:
-        reg = bamboo.BoostRegressor(n_estimators=30, categorical_features=[1, 2]).fit(X, y)
+        reg = bamboo.BoostRegressor(n_estimators=30, categorical_features=[1, 2], **stats)
+        reg.fit(X, y)
         model, expected = reg, reg.predict(X_test)[:, None]
     np.testing.assert_allclose(_run(model, X_test), expected, rtol=1e-12, atol=1e-12)

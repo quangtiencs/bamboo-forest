@@ -649,6 +649,29 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
             encode_ordered_encoder(w, e);
         }
     }
+    // Since format version 9: category frequency tables, features then combinations.
+    let counters = m.cat_encoding.features.iter().map(|f| &f.counter);
+    for c in counters.chain(m.cat_encoding.combinations.iter().map(|c| &c.counter)) {
+        w.u8(u8::from(c.is_some()));
+        if let Some(t) = c {
+            w.f64s(t);
+        }
+    }
+}
+
+/// An optional frequency table of `n` entries (version 9 counters).
+fn decode_counter(r: &mut Reader<'_>, n: usize) -> Result<Option<Vec<f64>>> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => {
+            let t = r.f64s()?;
+            if t.len() != n || t.iter().any(|v| !(0.0..=1.0).contains(v)) {
+                return Err(bad("category frequencies"));
+            }
+            Ok(Some(t))
+        }
+        _ => Err(bad("category frequencies")),
+    }
 }
 
 fn decode_combinations(
@@ -690,6 +713,7 @@ fn decode_combinations(
             cardinalities,
             keys,
             encoders,
+            counter: None,
         });
     }
     Ok(out)
@@ -787,7 +811,11 @@ fn decode_target_encoding(r: &mut Reader<'_>, specs: &[FeatureSpec]) -> Result<T
         if encoders.is_empty() {
             return Err(bad("target statistics"));
         }
-        features.push(EncodedFeature { feature, encoders });
+        features.push(EncodedFeature {
+            feature,
+            encoders,
+            counter: None,
+        });
     }
     Ok(TargetEncoding {
         features,
@@ -816,6 +844,14 @@ pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster
     let mut cat_encoding = cat_encoding;
     if version >= 8 {
         cat_encoding.combinations = decode_combinations(r, &specs)?;
+    }
+    if version >= 9 {
+        for f in &mut cat_encoding.features {
+            f.counter = decode_counter(r, f.encoders[0].sums.len())?;
+        }
+        for c in &mut cat_encoding.combinations {
+            c.counter = decode_counter(r, c.keys.len() + 1)?;
+        }
     }
     // Trees index the encoded dataset's columns.
     check_features(&trees, cat_encoding.n_columns(specs.len()))?;

@@ -250,6 +250,23 @@ fn parse_usize_list(key: &str, text: &str) -> Result<Vec<usize>> {
         .collect()
 }
 
+/// A comma-separated list of numbers (empty: none).
+fn parse_f64_list(key: &str, text: &str) -> Result<Vec<f64>> {
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|t| {
+            t.trim().parse::<f64>().map_err(|_| {
+                BambooError::InvalidParameter(format!(
+                    "{key}: expected a number, got '{}'",
+                    t.trim()
+                ))
+            })
+        })
+        .collect()
+}
+
 /// Interaction constraints as `;`-separated groups of `,`-separated feature
 /// indices, e.g. `"0,1;2,3,4"`.
 fn parse_interactions(text: &str) -> Result<Vec<Vec<usize>>> {
@@ -365,6 +382,11 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
         },
         cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
         cat_combinations: p.usize("cat_combinations", d.cat_combinations)?,
+        cat_priors: match p.opt_str("cat_priors")? {
+            None => d.cat_priors.clone(),
+            Some(text) => parse_f64_list("cat_priors", &text)?,
+        },
+        cat_counter: p.bool("cat_counter", d.cat_counter)?,
         random_strength: p.f64("random_strength", d.random_strength)?,
         leaf_refit: p.bool("leaf_refit", d.leaf_refit)?,
         boosting_type: match p.opt_str("boosting_type")? {

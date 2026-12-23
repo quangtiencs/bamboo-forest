@@ -214,12 +214,27 @@ PARAMS: dict[str, tuple[str, str]] = {
         "statistics (CatBoost), ``'auto'`` target statistics above 16 categories.",
     ),
     "cat_prior_weight": ("float", "Prior weight smoothing the target statistics."),
+    "cat_priors": (
+        "sequence of float or None",
+        "Priors of the target statistics as fractions of the target's range: one "
+        "statistic per prior, ``(sum + cat_prior_weight * prior) / (count + "
+        "cat_prior_weight)``. CatBoost uses ``(0, 0.5, 1)``: statistics with different "
+        "priors differ by an amount that tells a tree how many rows they rest on. "
+        "``None``: one statistic whose prior is the target mean.",
+    ),
+    "cat_counter": (
+        "bool",
+        "Add the frequency of each category (and of each combination), "
+        "``count / largest count`` over the training rows (CatBoost's ``Counter``).",
+    ),
     "cat_combinations": (
-        "{1, 2}",
-        "``2``: every pair of categorical features also becomes one categorical feature "
-        "(the pairs of categories seen in training), encoded by target statistics "
-        "(CatBoost's feature combinations). Adds ``p (p - 1) / 2`` statistics for "
-        "``p`` categorical features; ignored with ``cat_encoding='native'``.",
+        "{1, 2, 3, 4}",
+        "Largest number of categorical features combined into one: every subset of 2 "
+        "to ``cat_combinations`` categorical features also becomes one categorical "
+        "feature (the combinations seen in training), encoded by target statistics "
+        "(CatBoost's feature combinations, all formed before training). ``2`` adds "
+        "``p (p - 1) / 2`` statistics for ``p`` categorical features; ignored with "
+        "``cat_encoding='native'``.",
     ),
     "random_strength": (
         "float",

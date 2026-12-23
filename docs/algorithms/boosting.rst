@@ -243,20 +243,22 @@ Categorical combinations
 An interaction between two categorical features (the effect of a store depends
 on the region) is invisible to the statistics of each feature alone, and a tree
 needs two splits with enough rows in every branch to find it. With
-``cat_combinations=2`` every pair of categorical features (native or encoded)
-also becomes one categorical feature, whose categories are the pairs of codes
-seen in training, encoded by ordered target statistics as above (a missing code
-is one more category; a pair unseen in training gets the prior). This is
-CatBoost's feature combinations made static: CatBoost combines greedily, inside
-each tree, the categorical features already split on (``max_ctr_complexity``,
-default 4); Bamboo adds all :math:`p (p - 1) / 2` pairs once, before training.
+``cat_combinations=m`` (2 to 4) every subset of 2 to ``m`` categorical features
+(native or encoded) also becomes one categorical feature, whose categories are
+the combinations of codes seen in training, encoded by ordered target statistics
+as above (a missing code is one more category; a combination unseen in training
+gets the prior). This is CatBoost's feature combinations made static: CatBoost
+combines greedily, inside each tree, the categorical features already split on
+(``max_ctr_complexity``, default 4); Bamboo adds all subsets once, before
+training.
 
-Importances and SHAP values of a pair are shared equally by its two features
-(the explanation is computed with one column per pair and folded linearly, so
-every row still sums to the raw prediction). Under interaction constraints a
-pair is formed only when one group holds both features. Models store the pairs
-seen in training and their statistics (format version 8); ONNX export is not
-offered, since no ONNX operator looks up a pair of categories.
+Importances and SHAP values of a combination are shared equally by its features
+(the explanation is computed with one column per combination and folded
+linearly, so every row still sums to the raw prediction). Under interaction
+constraints a combination is formed only when one group holds all its features.
+Models store the combinations seen in training and their statistics (format
+version 8); ONNX export is not offered, since no ONNX operator looks up a tuple
+of categories.
 
 Mean of three 70/30 splits, early stopping on 15 % of the training rows:
 
@@ -265,19 +267,68 @@ Model                                  Log-loss            AUC              Time
 =====================================  ==================  ===============  ========
 Amazon (9 categorical), Bamboo          0.1612              0.8553           0.2 s
 Amazon, Bamboo ``cat_combinations=2``   0.1468              0.8763           0.3 s
+Amazon, Bamboo ``cat_combinations=3``   0.1465              0.8787           0.6 s
+Amazon, Bamboo ``cat_combinations=4``   0.1466              0.8793           1.1 s
 Amazon, CatBoost without combinations   0.1573              0.8584           3.1 s
 Amazon, CatBoost default                **0.1429**          **0.8818**       5.1 s
 Adult (8 categorical), Bamboo           0.2779              0.9281           0.8 s
 Adult, Bamboo ``cat_combinations=2``    0.2816              0.9263           1.0 s
+Adult, Bamboo ``cat_combinations=3``    0.2836              0.9251           2.0 s
 Adult, CatBoost without combinations    0.2758              0.9293           4.1 s
 Adult, CatBoost default                 **0.2746**          **0.9300**       7.7 s
 =====================================  ==================  ===============  ========
 
 On a synthetic task whose target depends on the pair of a 30- and a 20-category
-feature (5 000 rows), the RMSE falls from 1.93 to 1.24. Pairs help when
+feature (5 000 rows), the RMSE falls from 1.93 to 1.24. Combinations help when
 categorical features interact (Amazon's access rights) and add noisy statistics
 when they mostly do not (Adult, where the numerical features matter most), so
 the default stays ``1``.
+
+CatBoost's statistics: priors and counters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+CatBoost's sources (``catboost/private/libs/algo/online_ctr.cpp`` and
+``options/catboost_options.cpp``) describe every categorical feature and every
+combination, by default, with:
+
+* ``Borders`` statistics :math:`(\text{count in class} + \text{prior}) /
+  (\text{count} + 1)` for the priors 0, 0.5 and 1, one column each, ordered along
+  a permutation as above (regression targets are first binarized at a border);
+* a ``Counter``: the number of training rows of the category divided by the
+  largest such number, computed on all rows (it does not use the target, so it
+  is not ordered and is the same at training and prediction time).
+
+Each statistic is then quantized into 15 uniform bins. ``cat_priors`` and
+``cat_counter=True`` reproduce the first two: priors are fractions of each
+statistic target's range (exactly CatBoost's for 0/1 targets), with weight
+``cat_prior_weight``; the frequency tables are stored with the model (format
+version 9) and exported to ONNX as lookup tables.
+
+Several priors matter for CatBoost because its single prior is a fixed 0.5:
+with priors 0 and 1 its Amazon AUC (pairs only, ``max_ctr_complexity=2``) is
+0.883, with the prior 0.5 alone 0.868 (Amazon's positive rate is 0.94, so rare
+categories are pulled far from it). Two priors differ by :math:`1 / (n + 1)`,
+which also tells a tree how many rows a statistic rests on. Bamboo's single
+statistic already uses the target mean as prior, and the extra columns add
+little: Amazon AUC 0.8763 → 0.8794 with pairs and priors (0, 0.5, 1), 0.8553 →
+0.8606 without pairs and with frequencies, and no change on Adult (±0.0005). They
+are therefore off by default.
+
+The rest of the gap to CatBoost on Amazon (0.876 against 0.881 with pairs) does
+not come from the CatBoost options we could isolate. Measured on CatBoost with
+pairs: no permutations (``has_time``) 0.881, plain boosting 0.881, L2 instead of
+Cosine split scores 0.881, no bootstrap 0.881, ``random_strength=0`` 0.879,
+statistics in 255 bins 0.879, ``model_size_reg=0`` 0.885; only a learning rate
+of 0.08 with almost no ``l2_leaf_reg`` brought it down, to 0.868 (Bamboo already
+uses ``l2_reg=3``). The corresponding changes to Bamboo did not close the gap:
+several permutations of the statistics (one per tree, 4 or 16), first-order split
+scores as in CatBoost's score calculators (gradient sums over row counts, no
+regularization), 16 to 64 uniform bins for the statistics and a learning rate of
+0.03 changed the AUC by −0.005 to +0.0015, so none of them was kept. What Bamboo
+does not reproduce is CatBoost's greedy in-tree combinations, whose candidates
+also include the numerical and one-hot splits already in the tree
+(``AddTreeCtrs`` in ``greedy_tensor_search.cpp``); that is the most likely
+remaining cause, not a measured one.
 
 Early stopping
 --------------

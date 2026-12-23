@@ -4,7 +4,7 @@
 //! regularisation 3, ~254 bins, row subsampling. Multiclass uses one multi-output
 //! tree per iteration (like CatBoost's `MultiClass`).
 
-use super::cat_encoding::{CatEncoding, TargetEncoding};
+use super::cat_encoding::{CatEncoding, StatsConfig, TargetEncoding};
 use super::ordered::OrderedState;
 use crate::binning::{BinnedMatrix, Binner, BinningConfig};
 use crate::data::{ColumnData, Dataset, FeatureSpec};
@@ -132,8 +132,12 @@ pub struct BoostConfig {
     pub cat_encoding: CatEncoding,
     /// Prior weight `a` of the target statistics.
     pub cat_prior_weight: f64,
+    /// Priors of the target statistics (see `StatsConfig::priors`).
+    pub cat_priors: Vec<f64>,
+    /// Category frequency columns (see `StatsConfig::counter`).
+    pub cat_counter: bool,
     /// Largest number of categorical features combined into one target-statistics
-    /// feature: 1 (none) or 2 (every pair).
+    /// feature: 1 (none) to 4 (every subset of 2 to 4 features).
     pub cat_combinations: usize,
     /// Noise on oblivious split scores (CatBoost's `random_strength`): standard
     /// deviation `random_strength * (sum g^2 / sum h) * m / (1 + m)` with
@@ -179,6 +183,8 @@ impl BoostConfig {
             tolerance: 0.0,
             cat_encoding: CatEncoding::Auto,
             cat_prior_weight: 1.0,
+            cat_priors: Vec::new(),
+            cat_counter: false,
             cat_combinations: 1,
             seed: 0,
             n_jobs: -1,
@@ -261,8 +267,12 @@ impl Booster {
         let threads = parallel::resolve_threads(cfg.n_jobs);
         ensure_param!(cfg.cat_prior_weight > 0.0, "cat_prior_weight must be > 0");
         ensure_param!(
-            (1..=2).contains(&cfg.cat_combinations),
-            "cat_combinations must be 1 or 2"
+            cfg.cat_priors.iter().all(|p| p.is_finite()),
+            "cat_priors must be finite"
+        );
+        ensure_param!(
+            (1..=4).contains(&cfg.cat_combinations),
+            "cat_combinations must be between 1 and 4"
         );
         if let Some(e) = &eval {
             e.data.check_schema(&ds.specs())?;
@@ -280,9 +290,13 @@ impl Booster {
             y,
             cfg.loss,
             cfg.cat_encoding,
-            cfg.cat_prior_weight,
+            &StatsConfig {
+                prior_weight: cfg.cat_prior_weight,
+                priors: cfg.cat_priors.clone(),
+                counter: cfg.cat_counter,
+            },
             cfg.cat_combinations,
-            &|a, b| cfg.tree.may_interact(a, b),
+            &|f| cfg.tree.may_interact(f),
             cfg.seed ^ 0x9E37_79B9_7F4A_7C15,
         )?;
         let input_ds = ds;

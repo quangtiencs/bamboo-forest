@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 import numpy as np
@@ -139,6 +139,8 @@ class BoostRegressor(_BaseBoost):
         tweedie_power: float = 1.5,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        cat_priors: Sequence[float] | None = None,
+        cat_counter: bool = False,
         cat_combinations: int = 1,
         random_strength: float = 0.0,
         boosting_type: str = "plain",
@@ -181,6 +183,8 @@ class BoostRegressor(_BaseBoost):
         self.tweedie_power = tweedie_power
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.cat_priors = cat_priors
+        self.cat_counter = cat_counter
         self.cat_combinations = cat_combinations
         self.random_strength = random_strength
         self.boosting_type = boosting_type
@@ -317,6 +321,8 @@ class BoostClassifier(_BaseBoost):
         tolerance: float = 0.0,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        cat_priors: Sequence[float] | None = None,
+        cat_counter: bool = False,
         cat_combinations: int = 1,
         random_strength: float = 0.0,
         boosting_type: str = "plain",
@@ -356,6 +362,8 @@ class BoostClassifier(_BaseBoost):
         self.tolerance = tolerance
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.cat_priors = cat_priors
+        self.cat_counter = cat_counter
         self.cat_combinations = cat_combinations
         self.random_strength = random_strength
         self.boosting_type = boosting_type

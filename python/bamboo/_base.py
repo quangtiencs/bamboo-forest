@@ -247,6 +247,8 @@ class BambooEstimator:
                 v = self._monotone_param(v)
             elif k == "interaction_constraints":
                 v = self._interaction_param(v)
+            elif k == "cat_priors":
+                v = None if v is None else ",".join(repr(float(p)) for p in v)
             elif k == "max_bins" and isinstance(v, Mapping):
                 v, out["feature_max_bins"] = self._max_bins_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)

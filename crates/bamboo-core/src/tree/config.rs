@@ -240,14 +240,14 @@ impl TreeConfig {
         out
     }
 
-    /// Whether input features `a` and `b` may interact (some group holds both, or
-    /// there are no interaction constraints).
-    pub fn may_interact(&self, a: usize, b: usize) -> bool {
+    /// Whether input features `features` may interact (some group holds them all,
+    /// or there are no interaction constraints).
+    pub fn may_interact(&self, features: &[usize]) -> bool {
         self.interactions.is_empty()
             || self
                 .interactions
                 .iter()
-                .any(|g| g.contains(&a) && g.contains(&b))
+                .any(|g| features.iter().all(|f| g.contains(f)))
     }
 
     /// Check the constraints against a training set: one per feature, none on a

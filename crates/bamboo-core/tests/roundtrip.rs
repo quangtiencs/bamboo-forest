@@ -235,6 +235,40 @@ fn booster_with_combinations_roundtrips_and_version_7_boosters_load() {
 }
 
 #[test]
+fn booster_with_counters_roundtrips_and_version_8_boosters_load() {
+    let n: usize = 300;
+    let codes: Vec<i32> = (0..n).map(|i| ((i * 7) % 40) as i32).collect();
+    let y: Vec<f64> = (0..n).map(|i| f64::from((i * 7) % 40 < 15)).collect();
+    let mut ds = Dataset::new();
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&codes, 40)),
+    )
+    .unwrap();
+    let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+    cfg.n_iter = 5;
+    cfg.cat_priors = vec![0.0, 1.0];
+    cfg.cat_counter = true;
+    let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+    assert_eq!(m.cat_encoding.features[0].n_columns(), 3);
+    let back = Model::from_bytes(&Model::Boost(m.clone()).to_bytes()).unwrap();
+    assert_eq!(back, Model::Boost(m));
+    roundtrip(back);
+    // Version 8 boosters end before the frequency flags (one per encoded feature).
+    cfg.cat_counter = false;
+    let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+    let v9 = Model::Boost(plain.clone()).to_bytes();
+    let n = v9.len();
+    // ... | flag u8 (0) | metadata length u64 (empty) | checksum u64
+    assert_eq!(v9[n - 17], 0);
+    let mut v8 = [&v9[..n - 17], &v9[n - 16..n - 8]].concat();
+    v8[8..12].copy_from_slice(&8u32.to_le_bytes());
+    let sum = fnv1a(&v8);
+    v8.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v8).unwrap(), Model::Boost(plain));
+}
+
+#[test]
 fn target_encoder_roundtrips() {
     use bamboo_core::models::encoder::{TargetEncoderConfig, TargetEncoderModel};
     let codes: Vec<i32> = (0..200).map(|i| (i * 7) % 30).collect();
