@@ -31,8 +31,9 @@ use codec::{Reader, Writer};
 ///
 /// History: 1 = initial layout; 2 = isolation forests store hyperplane trees;
 /// 3 = boosters store categorical target statistics; 4 = density models store a
-/// background Gaussian; 5 = forests may store per-leaf training targets.
-pub const FORMAT_VERSION: u32 = 5;
+/// background Gaussian; 5 = forests may store per-leaf training targets;
+/// 6 = isolation forests may store SCiForest range checks.
+pub const FORMAT_VERSION: u32 = 6;
 const MAGIC: &[u8; 8] = b"BAMBOOML";
 
 /// Any serialisable model.

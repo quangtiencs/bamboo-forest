@@ -15,7 +15,10 @@ from bamboo._docs import document
     "Isolation forest anomaly detector, scikit-learn compatible.\n\n"
     "``method='standard'`` is the original algorithm (Liu, Ting & Zhou 2008);\n"
     "``method='extended'`` cuts with random hyperplanes (Hariri, Kind & Brunner 2021),\n"
-    "which also detects points that are only abnormal across features.",
+    "which also detects points that are only abnormal across features;\n"
+    "``method='sciforest'`` (Liu, Ting & Zhou 2010) picks the best of several\n"
+    "hyperplanes by standard-deviation gain and adds a range check, which separates\n"
+    "clustered anomalies.",
     overrides={
         "max_samples": (
             "'auto', int or float",
@@ -45,6 +48,7 @@ class IsolationForest(BambooEstimator):
         *,
         method: str = "standard",
         extension_level: int | None = None,
+        n_hyperplanes: int | None = None,
         max_samples: str | int | float = "auto",
         contamination: str | float = "auto",
         bootstrap: bool = False,
@@ -56,6 +60,7 @@ class IsolationForest(BambooEstimator):
         self.n_estimators = n_estimators
         self.method = method
         self.extension_level = extension_level
+        self.n_hyperplanes = n_hyperplanes
         self.max_samples = max_samples
         self.contamination = contamination
         self.bootstrap = bootstrap

@@ -580,7 +580,7 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
         }
         Model::Isolation(f) => {
             if !f.hyperplane_trees.is_empty() {
-                return unsupported("extended isolation forests");
+                return unsupported("extended isolation forests and SCiForest");
             }
             for t in &f.trees {
                 ens.add_tree(t, 0, 1.0, 0.0)?;

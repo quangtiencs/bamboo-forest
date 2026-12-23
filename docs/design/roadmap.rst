@@ -17,7 +17,7 @@ Implemented
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling);
   NGBoost-style probabilistic regression with 18 distributions (CDF, quantiles,
-  prediction intervals, CRPS); isolation forest (standard and extended, sample
+  prediction intervals, CRPS); isolation forest (standard, extended and SCiForest, sample
   weights); random trees
   embedding; density estimation trees and forests.
 * Exact SHAP values and SHAP interaction values (TreeSHAP) for forests, boosters
@@ -56,7 +56,7 @@ Probabilistic regression
    Hurdle models, mixtures,
    separate trees per parameter.
 Isolation forest
-   SCiForest, generalized isolation forest.
+   Generalized isolation forest.
 Embeddings
    One-hot leaf embeddings as a transformer on top of ``apply`` (available on
    forests, boosters and probabilistic regression), forest proximities.

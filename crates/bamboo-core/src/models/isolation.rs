@@ -8,6 +8,14 @@
 //! * [`IsolationMethod::Extended`]: random hyperplanes `(x - p)·n <= 0` whose normal
 //!   has `extension_level + 1` non-zero coordinates (Hariri, Kind & Brunner, TKDE
 //!   2021). This removes the axis-aligned artefacts of the score map.
+//! * [`IsolationMethod::SciForest`]: SCiForest (Liu, Ting & Zhou, ECML PKDD 2010).
+//!   Each node tries `n_hyperplanes` random hyperplanes over `extension_level + 1`
+//!   features (coefficients uniform in `[-1, 1]` over the node's feature standard
+//!   deviations) and keeps the split with the largest standard-deviation gain
+//!   `(σ - (σ_left + σ_right) / 2) / σ` of the projections. Scoring adds the
+//!   range check: a point projecting outside the node's training range ends its
+//!   path there. Clustered anomalies, which mask each other in random splits,
+//!   are separated early.
 
 use crate::data::{Dataset, FeatureKind, FeatureSpec};
 use crate::error::{Result, ensure_data, ensure_param};
@@ -35,6 +43,12 @@ pub enum IsolationMethod {
     /// Random hyperplanes over `extension_level + 1` random features
     /// (`None` = all features, the fully extended forest).
     Extended { extension_level: Option<usize> },
+    /// SCiForest: the best of `n_hyperplanes` hyperplanes over
+    /// `extension_level + 1` features (`None` = 2 features, the paper's default).
+    SciForest {
+        extension_level: Option<usize>,
+        n_hyperplanes: usize,
+    },
 }
 
 /// Isolation forest hyper-parameters.
@@ -86,25 +100,157 @@ pub struct HyperplaneNode {
 #[derive(Debug, Clone, PartialEq)]
 pub struct HyperplaneTree {
     pub nodes: Vec<HyperplaneNode>,
+    /// SCiForest range check: `[lo, hi]` of the training values of the sum at
+    /// each node (`2 * nodes.len()` values; empty = no check). A point outside
+    /// the range ends its path at that node.
+    pub ranges: Vec<f64>,
+}
+
+/// `sum_j n_j (x_j - p_j)` over non-missing features.
+fn hyperplane_dot(node: &HyperplaneNode, ds: &Dataset<'_>, row: usize) -> f64 {
+    let mut dot = 0.0;
+    for ((&f, &n), &p) in node.features.iter().zip(&node.normal).zip(&node.point) {
+        let x = ds.column(f as usize).value(row);
+        if !x.is_nan() {
+            dot += n * (x - p);
+        }
+    }
+    dot
 }
 
 impl HyperplaneTree {
     fn path_length(&self, ds: &Dataset<'_>, row: usize) -> f64 {
         let mut i = 0usize;
+        let mut depth = 0.0;
         loop {
             let node = &self.nodes[i];
             if node.features.is_empty() {
                 return node.value;
             }
-            let mut dot = 0.0;
-            for ((&f, &n), &p) in node.features.iter().zip(&node.normal).zip(&node.point) {
-                let x = ds.column(f as usize).value(row);
-                if !x.is_nan() {
-                    dot += n * (x - p);
-                }
+            let dot = hyperplane_dot(node, ds, row);
+            if !self.ranges.is_empty() && (dot < self.ranges[2 * i] || dot > self.ranges[2 * i + 1])
+            {
+                return depth;
             }
             i = if dot <= 0.0 { node.left } else { node.right } as usize;
+            depth += 1.0;
         }
+    }
+
+    /// SCiForest growth (see [`IsolationMethod::SciForest`]).
+    fn grow_sci(
+        ds: &Dataset<'_>,
+        rows: Vec<u32>,
+        max_depth: usize,
+        n_active: usize,
+        n_hyperplanes: usize,
+        rng: &mut Rng,
+    ) -> Self {
+        let p = ds.n_features();
+        let leaf = |depth: usize, n: usize| HyperplaneNode {
+            features: Vec::new(),
+            normal: Vec::new(),
+            point: Vec::new(),
+            left: 0,
+            right: 0,
+            value: depth as f64 + average_path_length(n as f64),
+        };
+        let mut nodes = vec![leaf(0, rows.len())];
+        let mut ranges = vec![f64::NEG_INFINITY, f64::INFINITY];
+        let mut stack = vec![(0usize, rows, 0usize)];
+        let mut proj = Vec::new();
+        while let Some((id, rows, depth)) = stack.pop() {
+            if depth >= max_depth || rows.len() <= 1 {
+                nodes[id] = leaf(depth, rows.len());
+                continue;
+            }
+            // (gain, node, lo, hi) of the best hyperplane.
+            let mut best: Option<(f64, HyperplaneNode, f64, f64)> = None;
+            for _ in 0..n_hyperplanes {
+                let mut features: Vec<u32> = rng
+                    .sample_indices(p, n_active)
+                    .into_iter()
+                    .map(|f| f as u32)
+                    .collect();
+                features.sort_unstable();
+                let normal: Vec<f64> = features
+                    .iter()
+                    .map(|&f| {
+                        let c = rng.uniform(-1.0, 1.0);
+                        let sd = column_sd(ds, f as usize, &rows);
+                        if sd > 0.0 { c / sd } else { 0.0 }
+                    })
+                    .collect();
+                if normal.iter().all(|&v| v == 0.0) {
+                    continue;
+                }
+                proj.clear();
+                for &r in &rows {
+                    let mut v = 0.0;
+                    for (&f, &n) in features.iter().zip(&normal) {
+                        let x = ds.column(f as usize).value(r as usize);
+                        if !x.is_nan() {
+                            v += n * x;
+                        }
+                    }
+                    proj.push(v);
+                }
+                proj.sort_unstable_by(f64::total_cmp);
+                let Some((gain, split)) = best_sd_split(&proj) else {
+                    continue;
+                };
+                if best.as_ref().is_none_or(|b| gain > b.0) {
+                    // Encode `proj <= split` as `sum_j n_j (x_j - p_j) <= 0`.
+                    let norm2: f64 = normal.iter().map(|v| v * v).sum();
+                    let point = normal.iter().map(|&v| split * v / norm2).collect();
+                    let (lo, hi) = (proj[0] - split, proj[proj.len() - 1] - split);
+                    let node = HyperplaneNode {
+                        features,
+                        normal,
+                        point,
+                        left: 0,
+                        right: 0,
+                        value: 0.0,
+                    };
+                    best = Some((gain, node, lo, hi));
+                }
+            }
+            let Some((_, node, lo, hi)) = best else {
+                nodes[id] = leaf(depth, rows.len());
+                continue;
+            };
+            let (mut l, mut r) = (Vec::new(), Vec::new());
+            for &row in &rows {
+                if hyperplane_dot(&node, ds, row as usize) <= 0.0 {
+                    l.push(row)
+                } else {
+                    r.push(row)
+                }
+            }
+            if l.is_empty() || r.is_empty() {
+                nodes[id] = leaf(depth, rows.len());
+                continue;
+            }
+            let left = nodes.len();
+            nodes.push(leaf(depth + 1, l.len()));
+            nodes.push(leaf(depth + 1, r.len()));
+            ranges[2 * id] = lo;
+            ranges[2 * id + 1] = hi;
+            ranges.extend([
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+            ]);
+            nodes[id] = HyperplaneNode {
+                left: left as u32,
+                right: left as u32 + 1,
+                ..node
+            };
+            stack.push((left + 1, r, depth + 1));
+            stack.push((left, l, depth + 1));
+        }
+        Self { nodes, ranges }
     }
 
     fn grow(
@@ -182,8 +328,58 @@ impl HyperplaneTree {
             stack.push((left + 1, r, depth + 1));
             stack.push((left, l, depth + 1));
         }
-        Self { nodes }
+        Self {
+            nodes,
+            ranges: Vec::new(),
+        }
     }
+}
+
+/// Standard deviation of feature `f` over `rows` (missing values skipped).
+fn column_sd(ds: &Dataset<'_>, f: usize, rows: &[u32]) -> f64 {
+    let col = ds.column(f);
+    let (mut n, mut mean, mut m2) = (0.0, 0.0, 0.0);
+    for &r in rows {
+        let x = col.value(r as usize);
+        if !x.is_nan() {
+            n += 1.0;
+            let d = x - mean;
+            mean += d / n;
+            m2 += d * (x - mean);
+        }
+    }
+    if n > 1.0 { (m2 / n).sqrt() } else { 0.0 }
+}
+
+/// Best split of sorted values by standard-deviation gain
+/// `(σ - (σ_left + σ_right) / 2) / σ`: `(gain, threshold)`, with the threshold
+/// halfway between neighbours; `None` when all values are equal.
+fn best_sd_split(sorted: &[f64]) -> Option<(f64, f64)> {
+    let n = sorted.len();
+    let (total, total2): (f64, f64) = sorted
+        .iter()
+        .fold((0.0, 0.0), |(a, b), &v| (a + v, b + v * v));
+    let sd = |s: f64, s2: f64, k: f64| ((s2 / k - (s / k).powi(2)).max(0.0)).sqrt();
+    let sd_all = sd(total, total2, n as f64);
+    if sd_all <= 0.0 {
+        return None;
+    }
+    let (mut s, mut s2) = (0.0, 0.0);
+    let mut best: Option<(f64, f64)> = None;
+    for k in 0..n - 1 {
+        s += sorted[k];
+        s2 += sorted[k] * sorted[k];
+        if sorted[k + 1] <= sorted[k] {
+            continue;
+        }
+        let (nl, nr) = ((k + 1) as f64, (n - k - 1) as f64);
+        let avg = 0.5 * (sd(s, s2, nl) + sd(total - s, total2 - s2, nr));
+        let gain = (sd_all - avg) / sd_all;
+        if best.is_none_or(|b| gain > b.0) {
+            best = Some((gain, 0.5 * (sorted[k] + sorted[k + 1])));
+        }
+    }
+    best
 }
 
 /// A fitted isolation forest.
@@ -255,23 +451,35 @@ impl IsolationForest {
             min_samples_split: 2,
             min_samples_leaf: 1,
         };
-        let n_active = match cfg.method {
-            IsolationMethod::Standard => 0,
+        let (extension_level, default_level, n_hyperplanes) = match cfg.method {
+            IsolationMethod::Standard => (None, 0, 0),
             IsolationMethod::Extended { extension_level } => {
-                ensure_data!(
-                    ds.columns()
-                        .iter()
-                        .all(|c| c.kind() == FeatureKind::Numerical),
-                    "the extended isolation forest needs numerical features only"
-                );
-                let p = ds.n_features();
-                let level = extension_level.unwrap_or(p - 1);
-                ensure_param!(
-                    level < p,
-                    "extension_level must be < the number of features ({p})"
-                );
-                level + 1
+                (extension_level, ds.n_features().saturating_sub(1), 0)
             }
+            IsolationMethod::SciForest {
+                extension_level,
+                n_hyperplanes,
+            } => {
+                ensure_param!(n_hyperplanes >= 1, "n_hyperplanes must be >= 1");
+                (extension_level, 1.min(ds.n_features() - 1), n_hyperplanes)
+            }
+        };
+        let n_active = if cfg.method == IsolationMethod::Standard {
+            0
+        } else {
+            ensure_data!(
+                ds.columns()
+                    .iter()
+                    .all(|c| c.kind() == FeatureKind::Numerical),
+                "oblique isolation forests (extended, sciforest) need numerical features only"
+            );
+            let p = ds.n_features();
+            let level = extension_level.unwrap_or(default_level);
+            ensure_param!(
+                level < p,
+                "extension_level must be < the number of features ({p})"
+            );
+            level + 1
         };
         let mut master = Rng::new(cfg.seed);
         let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
@@ -323,7 +531,18 @@ impl IsolationForest {
             let trees = parallel::map_indexed(cfg.n_trees, threads, |t| {
                 let mut rng = Rng::new(seeds[t]);
                 let rows = sample(&mut rng);
-                HyperplaneTree::grow(ds, rows, limits.max_depth, n_active, &mut rng)
+                if n_hyperplanes > 0 {
+                    HyperplaneTree::grow_sci(
+                        ds,
+                        rows,
+                        limits.max_depth,
+                        n_active,
+                        n_hyperplanes,
+                        &mut rng,
+                    )
+                } else {
+                    HyperplaneTree::grow(ds, rows, limits.max_depth, n_active, &mut rng)
+                }
             });
             (Vec::new(), trees)
         };
@@ -451,6 +670,70 @@ mod tests {
                     .unwrap()[0]
         );
         assert!(IsolationForest::fit_weighted(&ds, Some(&[1.0; 3]), &cfg).is_err());
+    }
+
+    /// Rank AUC of `scores` (lower = more abnormal) for the anomaly labels.
+    fn auc(scores: &[f64], anomalous: &[bool]) -> f64 {
+        let mut idx: Vec<usize> = (0..scores.len()).collect();
+        idx.sort_by(|&a, &b| scores[a].total_cmp(&scores[b]));
+        let (mut seen, mut pairs) = (0.0, 0.0);
+        let pos = anomalous.iter().filter(|&&a| a).count() as f64;
+        for &i in &idx {
+            if anomalous[i] {
+                seen += 1.0;
+            } else {
+                pairs += seen;
+            }
+        }
+        pairs / (pos * (anomalous.len() as f64 - pos))
+    }
+
+    #[test]
+    fn sciforest_separates_clustered_anomalies() {
+        // 2-D Gaussian inliers and a tight cluster of 5 % anomalies just outside:
+        // the cluster masks itself in random splits, not in SD-gain splits.
+        let mut rng = Rng::new(9);
+        let (n, k) = (1850, 150);
+        let mut x = Vec::new();
+        let mut anomalous = Vec::new();
+        for i in 0..n + k {
+            if i < n {
+                x.extend([rng.normal(), rng.normal()]);
+            } else {
+                x.extend([2.5 + 0.05 * rng.normal(), 2.5 + 0.05 * rng.normal()]);
+            }
+            anomalous.push(i >= n);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n + k, 2).unwrap();
+        let score = |method| {
+            let cfg = IsolationConfig {
+                method,
+                ..Default::default()
+            };
+            let f = IsolationForest::fit(&ds, &cfg).unwrap();
+            auc(&f.score_samples(&ds, 1).unwrap(), &anomalous)
+        };
+        let standard = score(IsolationMethod::Standard);
+        let sci = score(IsolationMethod::SciForest {
+            extension_level: None,
+            n_hyperplanes: 10,
+        });
+        assert!(
+            sci > 0.98 && sci > standard + 0.05,
+            "sci {sci} standard {standard}"
+        );
+        // Thread-independent.
+        let cfg = IsolationConfig {
+            method: IsolationMethod::SciForest {
+                extension_level: None,
+                n_hyperplanes: 10,
+            },
+            n_jobs: 1,
+            ..Default::default()
+        };
+        let one = IsolationForest::fit(&ds, &cfg).unwrap();
+        let many = IsolationForest::fit(&ds, &IsolationConfig { n_jobs: 4, ..cfg }).unwrap();
+        assert_eq!(one, many);
     }
 
     #[test]

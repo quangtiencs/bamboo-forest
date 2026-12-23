@@ -116,16 +116,54 @@ fn extended_isolation_roundtrip_and_version_1_files() {
     };
     roundtrip(Model::Isolation(IsolationForest::fit(&ds, &cfg).unwrap()));
 
-    // A version-1 file (no hyperplane section) still loads.
+    // A version-1 file (no hyperplane and range sections) still loads.
     let standard = IsolationForest::fit(&ds, &IsolationConfig::default()).unwrap();
-    let v2 = Model::Isolation(standard.clone()).to_bytes();
-    let n = v2.len();
-    // ... | hyperplane count u64 | metadata length u64 (empty) | checksum u64
-    let mut v1 = [&v2[..n - 24], &v2[n - 16..n - 8]].concat();
+    let v6 = Model::Isolation(standard.clone()).to_bytes();
+    let n = v6.len();
+    // ... | hyperplane count u64 | range count u64 | metadata length u64 | checksum u64
+    let mut v1 = [&v6[..n - 32], &v6[n - 16..n - 8]].concat();
     v1[8..12].copy_from_slice(&1u32.to_le_bytes());
     let sum = fnv1a(&v1);
     v1.extend_from_slice(&sum.to_le_bytes());
     assert_eq!(Model::from_bytes(&v1).unwrap(), Model::Isolation(standard));
+}
+
+#[test]
+fn sciforest_roundtrips_and_version_5_extended_forests_load() {
+    let x: Vec<f64> = (0..300).map(|i| ((i * 37) % 101) as f64 / 7.0).collect();
+    let ds = Dataset::from_row_major_f64(&x, 100, 3).unwrap();
+    let sci = IsolationForest::fit(
+        &ds,
+        &IsolationConfig {
+            method: IsolationMethod::SciForest {
+                extension_level: None,
+                n_hyperplanes: 5,
+            },
+            n_trees: 5,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(sci.hyperplane_trees.iter().all(|t| !t.ranges.is_empty()));
+    roundtrip(Model::Isolation(sci));
+
+    // A version-5 extended forest (no range section) still loads.
+    let cfg = IsolationConfig {
+        method: IsolationMethod::Extended {
+            extension_level: None,
+        },
+        n_trees: 5,
+        ..Default::default()
+    };
+    let ext = IsolationForest::fit(&ds, &cfg).unwrap();
+    let v6 = Model::Isolation(ext.clone()).to_bytes();
+    let n = v6.len();
+    // ... | range count u64 (0) | metadata length u64 (empty) | checksum u64
+    let mut v5 = [&v6[..n - 24], &v6[n - 16..n - 8]].concat();
+    v5[8..12].copy_from_slice(&5u32.to_le_bytes());
+    let sum = fnv1a(&v5);
+    v5.extend_from_slice(&sum.to_le_bytes());
+    assert_eq!(Model::from_bytes(&v5).unwrap(), Model::Isolation(ext));
 }
 
 #[test]

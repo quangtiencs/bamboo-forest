@@ -1,7 +1,11 @@
+import pickle
+from typing import Any
+
 import numpy as np
 import pytest
 from sklearn.ensemble import IsolationForest as SkIF
 from sklearn.ensemble import RandomTreesEmbedding as SkRTE
+from sklearn.metrics import roc_auc_score
 
 import bamboo
 from bamboo import (
@@ -185,3 +189,26 @@ def test_isolation_forest_sample_weight_acts_like_repeated_rows() -> None:
     np.testing.assert_allclose(a, b, atol=0.02)
     with pytest.raises(ValueError, match="sample_weight"):
         IsolationForest().fit(X, sample_weight=-np.ones(600))
+
+
+def test_sciforest_detects_clustered_anomalies():
+    rng = np.random.default_rng(0)
+    inliers = rng.normal(size=(1850, 2))
+    cluster = 2.5 + 0.05 * rng.normal(size=(150, 2))
+    X = np.vstack([inliers, cluster])
+    is_anomaly = np.arange(len(X)) >= 1850
+
+    def auc(method: str, **kw: Any) -> float:
+        s = IsolationForest(method=method, **kw).fit(X).score_samples(X)
+        return float(roc_auc_score(is_anomaly, -s))
+
+    sci = auc("sciforest")
+    assert sci > 0.97
+    assert sci > auc("standard") + 0.05
+    assert auc("sciforest", n_hyperplanes=1, extension_level=0) < sci
+    m = IsolationForest(method="sciforest", contamination=0.075).fit(X)
+    assert np.mean(m.predict(X)[is_anomaly] == -1) > 0.7
+    again = pickle.loads(pickle.dumps(m))
+    np.testing.assert_array_equal(again.score_samples(X), m.score_samples(X))
+    with pytest.raises(ValueError, match="n_hyperplanes"):
+        IsolationForest(n_hyperplanes=5).fit(X)

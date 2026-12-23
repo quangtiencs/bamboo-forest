@@ -350,18 +350,28 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
 pub fn isolation_config(p: &mut Params) -> Result<IsolationConfig> {
     let d = IsolationConfig::default();
     let extension_level = p.opt_usize("extension_level")?;
-    let method = match p.str("method", "standard")?.as_str() {
+    let n_hyperplanes = p.opt_usize("n_hyperplanes")?;
+    let method_name = p.str("method", "standard")?;
+    ensure_param!(
+        n_hyperplanes.is_none() || method_name == "sciforest",
+        "n_hyperplanes requires method='sciforest'"
+    );
+    let method = match method_name.as_str() {
         "standard" => {
             ensure_param!(
                 extension_level.is_none(),
-                "extension_level requires method='extended'"
+                "extension_level requires method='extended' or 'sciforest'"
             );
             IsolationMethod::Standard
         }
         "extended" => IsolationMethod::Extended { extension_level },
+        "sciforest" => IsolationMethod::SciForest {
+            extension_level,
+            n_hyperplanes: n_hyperplanes.unwrap_or(10),
+        },
         other => {
             return Err(BambooError::InvalidParameter(format!(
-                "method must be 'standard' or 'extended', got '{other}'"
+                "method must be 'standard', 'extended' or 'sciforest', got '{other}'"
             )));
         }
     };

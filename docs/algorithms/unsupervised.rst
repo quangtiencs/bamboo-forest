@@ -47,6 +47,28 @@ Path lengths and scores are computed as above. Missing values lie on the hyperpl
    >>> rank("extended") < rank("standard")
    True
 
+SCiForest
+~~~~~~~~~
+
+Random cuts isolate scattered anomalies but not *clustered* ones: a tight group
+of anomalies masks itself, because a random cut rarely falls between the group
+and the inliers. ``method="sciforest"`` (Liu, Ting & Zhou, *On Detecting Clustered
+Anomalies Using SCiForest*, ECML PKDD 2010) chooses cuts:
+
+* each node draws ``n_hyperplanes`` (default 10) hyperplanes over
+  ``extension_level + 1`` random features (default 2), with coefficients uniform
+  in :math:`[-1, 1]` divided by the features' standard deviations in the node;
+* for each, the training projections are sorted and the cut maximising the
+  standard-deviation gain :math:`(\sigma - (\sigma_L + \sigma_R)/2) / \sigma` is
+  found in one pass; the best hyperplane wins;
+* each node stores the range of its training projections. When scoring, a point
+  projecting outside that range ends its path at that node.
+
+Scores keep the scikit-learn normalisation. On 2-D Gaussian inliers with a tight
+cluster of 7.5 % anomalies just outside them, the AUC is 0.987 for SCiForest and
+0.854 for the standard forest. Trees store the ranges since format version 6;
+ONNX export is not offered for the oblique methods.
+
 Random trees embedding
 ----------------------
 

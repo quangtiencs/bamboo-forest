@@ -716,6 +716,18 @@ pub(super) fn encode_isolation(w: &mut Writer, m: &IsolationForest) {
             w.f64(n.value);
         }
     }
+    // Since format version 6: SCiForest range checks (no trees = none).
+    let with_ranges = m.hyperplane_trees.iter().any(|t| !t.ranges.is_empty());
+    w.len(if with_ranges {
+        m.hyperplane_trees.len()
+    } else {
+        0
+    });
+    if with_ranges {
+        for t in &m.hyperplane_trees {
+            w.f64s(&t.ranges);
+        }
+    }
 }
 
 pub(super) fn decode_isolation(r: &mut Reader<'_>, version: u32) -> Result<IsolationForest> {
@@ -761,7 +773,26 @@ pub(super) fn decode_isolation(r: &mut Reader<'_>, version: u32) -> Result<Isola
             if nodes.is_empty() {
                 return Err(BambooError::Format("empty hyperplane tree".into()));
             }
-            hyperplane_trees.push(HyperplaneTree { nodes });
+            hyperplane_trees.push(HyperplaneTree {
+                nodes,
+                ranges: Vec::new(),
+            });
+        }
+    }
+    if version >= 6 {
+        let n_ranged = r.len(8)?;
+        if n_ranged != 0 && n_ranged != hyperplane_trees.len() {
+            return Err(BambooError::Format(
+                "invalid isolation range section".into(),
+            ));
+        }
+        for t in hyperplane_trees.iter_mut().take(n_ranged) {
+            t.ranges = r.f64s()?;
+            if !t.ranges.is_empty() && t.ranges.len() != 2 * t.nodes.len() {
+                return Err(BambooError::Format(
+                    "invalid isolation range section".into(),
+                ));
+            }
         }
     }
     Ok(IsolationForest {
