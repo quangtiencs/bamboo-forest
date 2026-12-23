@@ -15,6 +15,15 @@
 //!   diagonal Gaussian `q` (training mean, twice the training standard deviation),
 //!   so that points outside the training bounding box keep a positive density
 //!   instead of a log-likelihood of minus infinity.
+//! * `leaf_model = Linear`: each leaf is a *distribution element* (Meyer, *Density
+//!   estimation with distribution element trees*, Statistics and Computing 2018):
+//!   the product over dimensions of linear densities on the leaf's box,
+//!   `(n_l / N V_l) Π_d (1 + s_d u_d)` with `u_d ∈ [-1, 1]` the position in the box
+//!   and slopes `|s_d| ≤ 1`, so it still integrates to `n_l / N`. The slope is the
+//!   moment estimate `ŝ = 3 mean(u_d)` shrunk by `max(0, 1 - 6 / (n ŝ²))`: under a
+//!   flat leaf `Var(ŝ) = 3/n`, and keeping a slope only beyond twice that noise
+//!   (a positive-part James–Stein rule with a doubled threshold) keeps small or
+//!   flat leaves constant; the plain rule lost log-likelihood on unpruned trees. Leaves store `[log density, s_1..s_d]`.
 
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{BambooError, Result, ensure_data, ensure_param};
@@ -44,6 +53,8 @@ pub struct DensityConfig {
     pub splitter: Splitter,
     /// Weight of the background Gaussian in the mixture (0 = none).
     pub tail_weight: f64,
+    /// Constant or linear densities in the leaves.
+    pub leaf_model: LeafModel,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -61,10 +72,58 @@ impl Default for DensityConfig {
             cv_folds: 0,
             splitter: Splitter::Best,
             tail_weight: 1e-3,
+            leaf_model: LeafModel::Constant,
             seed: 0,
             n_jobs: -1,
         }
     }
+}
+
+/// Density inside a leaf.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeafModel {
+    /// Uniform on the leaf's box (Ram & Gray's DET).
+    Constant,
+    /// Product of one linear density per dimension (Meyer's distribution elements).
+    Linear,
+}
+
+impl LeafModel {
+    /// Parse `"constant"` or `"linear"`.
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "constant" => Ok(Self::Constant),
+            "linear" => Ok(Self::Linear),
+            _ => Err(BambooError::InvalidParameter(format!(
+                "leaf_model must be 'constant' or 'linear', got '{s}'"
+            ))),
+        }
+    }
+}
+
+/// Shrunk linear slopes of `rows` in the box `[lo, hi]` (see the module docs).
+fn leaf_slopes(cols: &[Vec<f64>], rows: &[u32], lo: &[f64], hi: &[f64]) -> Vec<f64> {
+    let n = rows.len() as f64;
+    (0..cols.len())
+        .map(|d| {
+            if rows.is_empty() {
+                return 0.0;
+            }
+            let w = hi[d] - lo[d];
+            let mean_u = rows
+                .iter()
+                .map(|&r| 2.0 * (cols[d][r as usize] - lo[d]) / w - 1.0)
+                .sum::<f64>()
+                / n;
+            let s = 3.0 * mean_u;
+            let shrink = if s == 0.0 {
+                0.0
+            } else {
+                (1.0 - 2.0 * 3.0 / (n * s * s)).max(0.0)
+            };
+            (s * shrink).clamp(-1.0, 1.0)
+        })
+        .collect()
 }
 
 /// Pruning strengths tried by cross-validation (relative to the root risk).
@@ -147,6 +206,8 @@ struct Builder<'a> {
 struct NodeInfo {
     log_volume: f64,
     n: usize,
+    /// Linear-leaf slopes (empty for constant leaves).
+    slopes: Vec<f64>,
 }
 
 impl Builder<'_> {
@@ -174,7 +235,15 @@ impl Builder<'_> {
             weight: n as f64,
             gain: 0.0,
         });
-        infos.push(NodeInfo { log_volume, n });
+        let slopes = match self.cfg.leaf_model {
+            LeafModel::Constant => Vec::new(),
+            LeafModel::Linear => leaf_slopes(self.cols, rows, lo, hi),
+        };
+        infos.push(NodeInfo {
+            log_volume,
+            n,
+            slopes,
+        });
         let can_split = n > self.cfg.max_leaf_size
             && n >= 2 * self.cfg.min_leaf_size
             && self.cfg.max_depth.is_none_or(|d| depth < d);
@@ -315,12 +384,13 @@ fn prune(tree: &mut Tree, infos: &[NodeInfo], id: usize, n_total: f64, alpha: f6
     }
 }
 
-/// Compact the tree (drop pruned subtrees) and assign log-density leaf values.
+/// Compact the tree (drop pruned subtrees) and assign leaf values: the
+/// log-density, then the linear slopes when there are some.
 fn finalize(tree: &Tree, infos: &[NodeInfo], n_total: f64) -> Tree {
     let mut out = Tree {
         nodes: Vec::new(),
         leaf_values: Vec::new(),
-        n_outputs: 1,
+        n_outputs: 1 + infos[0].slopes.len(),
     };
     fn rec(src: &Tree, infos: &[NodeInfo], n_total: f64, id: usize, out: &mut Tree) -> usize {
         let new_id = out.nodes.len();
@@ -332,16 +402,57 @@ fn finalize(tree: &Tree, infos: &[NodeInfo], n_total: f64) -> Tree {
             node.left = l as u32;
             node.right = r as u32;
         } else {
-            node.leaf = out.leaf_values.len() as u32;
+            node.leaf = (out.leaf_values.len() / out.n_outputs) as u32;
             let info = &infos[id];
             out.leaf_values
                 .push((info.n as f64 / n_total).ln() - info.log_volume);
+            out.leaf_values.extend_from_slice(&info.slopes);
         }
         out.nodes[new_id] = node;
         new_id
     }
     rec(tree, infos, n_total, 0, &mut out);
     out
+}
+
+/// Log-density of `row` in the leaf it reaches (inside the root box `bounds`).
+fn leaf_log_density(tree: &TreeModel, bounds: &[f64], ds: &Dataset<'_>, row: usize) -> f64 {
+    let TreeModel::Standard(t) = tree else {
+        return tree.leaf_value(tree.leaf_index(ds, row))[0];
+    };
+    let k = t.n_outputs;
+    if k == 1 {
+        return t.leaf_values[t.leaf_index(ds, row)];
+    }
+    // Linear leaves: track the leaf's box along the path.
+    let d = ds.n_features();
+    let mut lo: Vec<f64> = (0..d).map(|f| bounds[2 * f]).collect();
+    let mut hi: Vec<f64> = (0..d).map(|f| bounds[2 * f + 1]).collect();
+    let mut i = 0usize;
+    loop {
+        let node = &t.nodes[i];
+        let Some(split) = &node.split else {
+            let leaf = node.leaf as usize;
+            let v = &t.leaf_values[leaf * k..(leaf + 1) * k];
+            let mut log: f64 = v[0];
+            for f in 0..d {
+                let u = 2.0 * (ds.column(f).value(row) - lo[f]) / (hi[f] - lo[f]) - 1.0;
+                log += (1.0 + v[1 + f] * u.clamp(-1.0, 1.0)).ln();
+            }
+            return log;
+        };
+        let f = split.feature as usize;
+        let SplitCondition::Numerical { threshold, .. } = split.condition else {
+            unreachable!("density trees split numerical features");
+        };
+        if ds.column(f).value(row) <= threshold {
+            hi[f] = threshold;
+            i = node.left as usize;
+        } else {
+            lo[f] = threshold;
+            i = node.right as usize;
+        }
+    }
 }
 
 impl DensityModel {
@@ -489,7 +600,7 @@ impl DensityModel {
                         x >= b[2 * f] && x <= b[2 * f + 1]
                     });
                     if inside {
-                        acc += tree.leaf_value(tree.leaf_index(ds, row))[0].exp();
+                        acc += leaf_log_density(tree, b, ds, row).exp();
                     }
                 }
                 let trees = acc / t_count;
@@ -579,6 +690,56 @@ mod tests {
             ..Default::default()
         };
         assert!(DensityModel::fit(&dtr, &bad).is_err());
+    }
+
+    #[test]
+    fn linear_leaves_integrate_to_one_and_follow_a_slope() {
+        // f(x, y) = 2x on the unit square: linear leaves capture the slope.
+        let mut rng = Rng::new(6);
+        let sample = |rng: &mut Rng, n: usize| -> Vec<f64> {
+            (0..n)
+                .flat_map(|_| [rng.next_f64().sqrt(), rng.next_f64()])
+                .collect()
+        };
+        let (tr, te) = (sample(&mut rng, 4000), sample(&mut rng, 4000));
+        let dtr = Dataset::from_row_major_f64(&tr, 4000, 2).unwrap();
+        let dte = Dataset::from_row_major_f64(&te, 4000, 2).unwrap();
+        let fit = |leaf_model| {
+            let cfg = DensityConfig {
+                leaf_model,
+                min_leaf_size: 100,
+                max_leaf_size: 400,
+                ..Default::default()
+            };
+            DensityModel::fit(&dtr, &cfg).unwrap()
+        };
+        let (constant, linear) = (fit(LeafModel::Constant), fit(LeafModel::Linear));
+        let ll = |m: &DensityModel| m.log_density(&dte, 1).unwrap().iter().sum::<f64>() / 4000.0;
+        // True mean log-density: E[log 2X] = log 2 - 1/2 ≈ 0.193.
+        assert!(
+            ll(&linear) > ll(&constant) + 0.002,
+            "{} {}",
+            ll(&linear),
+            ll(&constant)
+        );
+        assert!(ll(&linear) < 0.2);
+        // Riemann sum over the root box (the background Gaussian holds the
+        // remaining ~1e-3 of the mass).
+        let b = &linear.bounds[0];
+        let g = 400;
+        let (hx, hy) = ((b[1] - b[0]) / g as f64, (b[3] - b[2]) / g as f64);
+        let pts: Vec<f64> = (0..g * g)
+            .flat_map(|k| {
+                let (i, j) = (k / g, k % g);
+                [b[0] + (i as f64 + 0.5) * hx, b[2] + (j as f64 + 0.5) * hy]
+            })
+            .collect();
+        let grid = Dataset::from_row_major_f64(&pts, g * g, 2).unwrap();
+        let total: f64 = linear.density(&grid, 1).unwrap().iter().sum::<f64>() * hx * hy;
+        assert!((total - 1.0).abs() < 2e-3, "{total}");
+        // Round trip through the native format.
+        let m = crate::io::Model::Density(linear.clone());
+        assert_eq!(crate::io::Model::from_bytes(&m.to_bytes()).unwrap(), m);
     }
 
     #[test]

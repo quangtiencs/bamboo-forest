@@ -268,6 +268,12 @@ PARAMS: dict[str, tuple[str, str]] = {
     ),
     # density
     "min_leaf_size": ("int", "Minimum number of points in a leaf."),
+    "leaf_model": (
+        "{'constant', 'linear'}",
+        "Density inside a leaf: uniform on its box (DET), or a product of one linear "
+        "density per dimension with shrunk slopes (distribution element trees, Meyer "
+        "2018), which follows gradients inside large leaves.",
+    ),
     "max_leaf_size": ("int", "Nodes with at most this many points are not split."),
     "sample_fraction": ("float", "Fraction of rows drawn without replacement for each tree."),
     "prune_alpha": (

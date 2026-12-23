@@ -156,6 +156,46 @@ Trees win where the density has sharp edges (bounded supports) and lose some
 log-likelihood to kernels on smooth, peaked densities in higher dimension, at a
 fraction of the cost.
 
+Linear leaves (distribution elements)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A constant leaf cannot follow a gradient inside its box, so a smooth density needs
+many small leaves. ``leaf_model="linear"`` makes every leaf a *distribution
+element* (Meyer, *Density estimation with distribution element trees*, Statistics
+and Computing 2018): the product of one linear density per dimension on the
+leaf's box,
+
+.. math:: \hat p(x) = \frac{n_l}{N V_l} \prod_d (1 + s_d u_d),
+   \qquad u_d = 2\frac{x_d - a_d}{b_d - a_d} - 1 \in [-1, 1],\ |s_d| \le 1,
+
+which still integrates to :math:`n_l / N` over the leaf (tested). The slope is the
+moment estimate :math:`\hat s = 3\,\overline{u_d}` (:math:`E[u] = s/3`), shrunk
+by :math:`\max(0, 1 - 6/(n_l \hat s^2))`. Under a flat leaf
+:math:`\mathrm{Var}(\hat s) = 3/n_l`, so a slope survives only beyond twice its
+noise variance: a positive-part James–Stein rule with a doubled threshold, since
+the plain rule (:math:`3/(n_l \hat s^2)`) lost log-likelihood on unpruned trees,
+whose leaves hold 5–10 points. Splits are still chosen by the constant-leaf ISE.
+Leaves store the log-density and the slopes, and prediction tracks the leaf's box
+along the path.
+
+Held-out mean log-likelihood on the benchmarks above, constant / linear leaves:
+
+==========================  ==================  ==================  ==================
+Data                        DensityTree         Tree, ``cv_folds``  DensityForest
+==========================  ==================  ==================  ==================
+Gaussian, 2-D               -3.008 / -3.004     -2.969 / **-2.914** -2.868 / -2.862
+Gaussian mixture, 2-D       -3.532 / -3.534     -3.518 / **-3.448** -3.395 / -3.386
+Banana, 2-D                 -1.907 / -1.887     -1.907 / -1.887     -1.774 / **-1.750**
+Correlated Gaussian, 5-D    -5.556 / -5.355     -5.556 / -5.355     -5.140 / **-4.984**
+Uniform cube, 3-D           -0.226 / -0.239     -0.006 / -0.006     -0.032 / -0.035
+Exponential, 2-D            -2.169 / -2.174     -2.169 / **-2.092** -2.034 / -2.030
+Beta(2, 5), 2-D             0.798 / 0.789       0.870 / **0.944**   0.940 / 0.942
+==========================  ==================  ==================  ==================
+
+(Different draws from the first table.) Linear leaves help where leaves are large
+(pruned trees, forests) and the density has gradients, and cost little elsewhere;
+on the flat cube they can only add noise. The default stays ``"constant"``.
+
 Candidate improvements, from the literature:
 
 * Random forest density estimation with consistency guarantees — Wen & Hang,
@@ -164,7 +204,5 @@ Candidate improvements, from the literature:
   discrepancy based adaptive sequential partition*, NeurIPS 2016.
 * Bayesian partitions — Wong & Ma, *Optional Pólya tree and Bayesian inference*,
   Annals of Statistics 2010.
-* Smooth leaf models instead of constants — Meyer, *Density estimation with
-  distribution element trees*, Statistics and Computing 2018.
 * Boosting for densities — Awaya & Ma, *Unsupervised tree boosting for learning
   probability distributions*, JMLR 2024.

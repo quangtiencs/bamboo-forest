@@ -29,7 +29,8 @@ Implemented
   interaction constraints for every growth policy; quantile regression forests;
   right-, left- and interval-censored targets (survival) in probabilistic
   regression; density forests
-  with a random splitter and a background tail; cross-validated pruning of
+  with a random splitter and a background tail; linear leaves (distribution
+  elements); cross-validated pruning of
   density trees.
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests, boosters (including target statistics) and
@@ -63,8 +64,7 @@ Trees / boosting
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density
-   Smooth leaves, the improvements listed in
-   :doc:`../algorithms/unsupervised`.
+   The improvements listed in :doc:`../algorithms/unsupervised`.
 Distribution
    ONNX export of extended isolation forests; the first PyPI / npm release
    (``.github/workflows/release.yml`` builds and smoke-tests abi3 wheels for

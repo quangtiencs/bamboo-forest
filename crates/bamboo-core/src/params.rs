@@ -13,7 +13,7 @@ use crate::error::{BambooError, Result, ensure_param};
 use crate::metrics::Metric;
 use crate::models::boosting::{BoostConfig, Sampling};
 use crate::models::cat_encoding::CatEncoding;
-use crate::models::density::DensityConfig;
+use crate::models::density::{DensityConfig, LeafModel};
 use crate::models::embedding::EmbeddingConfig;
 use crate::models::encoder::{FrequencyEncoderConfig, TargetEncoderConfig};
 use crate::models::forest::{ForestConfig, ForestTask};
@@ -441,6 +441,10 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
             None => d.splitter,
         },
         tail_weight: p.f64("tail_weight", d.tail_weight)?,
+        leaf_model: match p.opt_str("leaf_model")? {
+            Some(s) => LeafModel::parse(&s)?,
+            None => d.leaf_model,
+        },
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

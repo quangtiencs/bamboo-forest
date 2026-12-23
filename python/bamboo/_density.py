@@ -107,6 +107,7 @@ class DensityTree(_BaseDensity):
         cv_folds: int = 0,
         splitter: str = "best",
         tail_weight: float = 1e-3,
+        leaf_model: str = "constant",
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -117,6 +118,7 @@ class DensityTree(_BaseDensity):
         self.cv_folds = cv_folds
         self.splitter = splitter
         self.tail_weight = tail_weight
+        self.leaf_model = leaf_model
         self.n_jobs = n_jobs
         self.random_state = random_state
 
@@ -149,6 +151,7 @@ class DensityForest(_BaseDensity):
         cv_folds: int = 0,
         splitter: str = "best",
         tail_weight: float = 1e-3,
+        leaf_model: str = "constant",
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -162,5 +165,6 @@ class DensityForest(_BaseDensity):
         self.cv_folds = cv_folds
         self.splitter = splitter
         self.tail_weight = tail_weight
+        self.leaf_model = leaf_model
         self.n_jobs = n_jobs
         self.random_state = random_state

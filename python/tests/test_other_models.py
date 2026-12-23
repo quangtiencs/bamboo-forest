@@ -53,6 +53,22 @@ def test_random_trees_embedding(rng):
     assert ref.transform(X).shape[1] <= 80
 
 
+def test_linear_density_leaves(rng, tmp_path):
+    # Correlated 5-D Gaussian: large leaves have gradients a constant misses.
+    a = rng.normal(size=(5, 5))
+    X, Xt = rng.normal(size=(5000, 5)) @ a / 2, rng.normal(size=(5000, 5)) @ a / 2
+    const = DensityForest(n_estimators=50).fit(X)
+    linear = DensityForest(n_estimators=50, leaf_model="linear").fit(X)
+    assert linear.score(Xt) > const.score(Xt) + 0.05
+    path = tmp_path / "density.bamboo"
+    linear.save(path)
+    loaded = bamboo.load(path)
+    assert isinstance(loaded, DensityForest)
+    np.testing.assert_array_equal(loaded.density(Xt[:50]), linear.density(Xt[:50]))
+    with pytest.raises(ValueError, match="leaf_model"):
+        DensityTree(leaf_model="cubic").fit(X)
+
+
 def test_density_tree_and_forest(rng):
     X = rng.normal(size=(3000, 2))
     tree = DensityTree().fit(X)

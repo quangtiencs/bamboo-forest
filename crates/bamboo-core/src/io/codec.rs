@@ -889,7 +889,13 @@ pub(super) fn encode_density(w: &mut Writer, m: &DensityModel) {
 pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<DensityModel> {
     let specs = decode_specs(r)?;
     let trees = decode_trees(r, specs.len())?;
-    check_outputs(&trees, 1)?;
+    // Constant leaves (one value) or linear ones (log-density + one slope per dimension).
+    if !trees
+        .iter()
+        .all(|t| t.n_outputs() == 1 || t.n_outputs() == 1 + specs.len())
+    {
+        return Err(bad("tree output count"));
+    }
     let n = r.len(8)?;
     let bounds = (0..n).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
     if bounds.len() != trees.len() || bounds.iter().any(|b| b.len() != 2 * specs.len()) {
