@@ -7,7 +7,10 @@
 
 use bamboo_core::BambooError;
 use bamboo_core::api;
-use bamboo_core::data::{CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView};
+use bamboo_core::data::{
+    CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView, TextBuffer,
+};
+use bamboo_core::features::FeaturePipeline;
 use bamboo_core::io::Model;
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
@@ -33,6 +36,8 @@ enum Held<'py> {
     I32(PyReadonlyArray1<'py, i32>),
     I64(PyReadonlyArray1<'py, i64>),
     U8(PyReadonlyArray1<'py, u8>),
+    /// A text column, copied into an Arrow-layout buffer.
+    Text(TextBuffer),
 }
 
 struct ColumnSpec<'py> {
@@ -50,6 +55,32 @@ fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec
         let kind: String = t.get_item(1)?.extract()?;
         let arr = t.get_item(2)?;
         let cardinality: u32 = t.get_item(3)?.extract()?;
+        if kind == "text" {
+            let list = arr.cast::<PyList>().map_err(|_| {
+                PyValueError::new_err(format!("text column '{name}': expected a list"))
+            })?;
+            let values = list
+                .iter()
+                .map(|v| {
+                    if v.is_none() {
+                        Ok(None)
+                    } else {
+                        v.extract::<String>().map(Some).map_err(|_| {
+                            PyValueError::new_err(format!(
+                                "text column '{name}': values must be str or None"
+                            ))
+                        })
+                    }
+                })
+                .collect::<PyResult<Vec<Option<String>>>>()?;
+            out.push(ColumnSpec {
+                name,
+                categorical: false,
+                cardinality: 0,
+                array: Held::Text(TextBuffer::from_values(values.iter().map(|v| v.as_deref()))),
+            });
+            continue;
+        }
         let array = if let Ok(a) = arr.extract::<PyReadonlyArray1<f64>>() {
             Held::F64(a)
         } else if let Ok(a) = arr.extract::<PyReadonlyArray1<f32>>() {
@@ -121,6 +152,10 @@ fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
             Held::I32(a) => strided(a).map(|(b, s, l)| (NumericBuffer::I32(b), s, l))?,
             Held::I64(a) => strided(a).map(|(b, s, l)| (NumericBuffer::I64(b), s, l))?,
             Held::U8(a) => strided(a).map(|(b, s, l)| (NumericBuffer::U8(b), s, l))?,
+            Held::Text(t) => {
+                ds.push_text(c.name.clone(), t.view()).map_err(to_py_err)?;
+                continue;
+            }
         };
         let column = if c.categorical {
             ColumnData::Categorical(
@@ -150,7 +185,7 @@ struct CoreModel {
 impl CoreModel {
     /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
     #[staticmethod]
-    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline_json=None))]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None))]
     #[allow(clippy::too_many_arguments)]
     fn fit(
         py: Python<'_>,
@@ -164,8 +199,9 @@ impl CoreModel {
         eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
         y_upper: Option<PyReadonlyArray1<'_, f64>>,
         eval_y_upper: Option<PyReadonlyArray1<'_, f64>>,
-        pipeline_json: Option<String>,
+        pipeline: Option<PyRef<'_, CorePipeline>>,
     ) -> PyResult<Self> {
+        let pipeline = pipeline.map(|p| p.inner.clone());
         let cols = extract_columns(columns)?;
         let ds = build_dataset(&cols)?;
         let ecols = eval_columns.map(extract_columns).transpose()?;
@@ -193,7 +229,7 @@ impl CoreModel {
                 c.as_deref(),
                 eval,
                 &params,
-                pipeline_json.as_deref(),
+                pipeline.as_ref(),
             )
         });
         Ok(Self {
@@ -296,6 +332,42 @@ impl CoreModel {
     }
 }
 
+/// A fitted feature pipeline (derived features: text tokens, geographic).
+#[pyclass(module = "bamboo._core", name = "FeaturePipeline", frozen)]
+struct CorePipeline {
+    inner: FeaturePipeline,
+}
+
+#[pymethods]
+impl CorePipeline {
+    /// Parse a JSON specification and fit it on `columns` (learns text
+    /// vocabularies). Releases the GIL.
+    #[staticmethod]
+    fn fit(py: Python<'_>, spec_json: &str, columns: &Bound<'_, PyList>) -> PyResult<Self> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let spec = spec_json.to_string();
+        let inner = py
+            .detach(|| api::fit_pipeline(&spec, &ds))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
+    /// Derived features as `(name, kind, cardinality)`, in order.
+    fn output_specs(&self) -> Vec<(String, &'static str, u32)> {
+        self.inner
+            .output_specs()
+            .into_iter()
+            .map(|(name, kind)| match kind {
+                bamboo_core::data::FeatureKind::Numerical => (name, "numerical", 0),
+                bamboo_core::data::FeatureKind::Categorical { cardinality } => {
+                    (name, "categorical", cardinality)
+                }
+            })
+            .collect()
+    }
+}
+
 /// Coordinates `(x, y)` of point geometries given as WKB bytes or WKT / hex WKB /
 /// GeoJSON text; `None` and empty points give NaN. Returns an `(n, 2)` array.
 #[pyfunction]
@@ -350,6 +422,7 @@ fn core_version() -> &'static str {
 #[pymodule]
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CoreModel>()?;
+    m.add_class::<CorePipeline>()?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;

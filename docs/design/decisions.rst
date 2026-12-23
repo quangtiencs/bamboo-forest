@@ -148,3 +148,16 @@ ADR-19 — Derived features are a core pipeline stored with the model
    JavaScript on the same column order. The core also gains a complete JSON
    parser for these structured inputs (``json``); hyper-parameters keep their
    flat parser. Text processing is meant to move into the same pipeline.
+
+ADR-20 — Text is tokenised by the core pipeline, fitted before the model
+   Text columns used to be tokenised in Python, so JavaScript could not use text
+   models. They are now a separate kind of input column (``data::TextView``,
+   Arrow ``utf8`` layout, ready for zero-copy Arrow input) that is never a feature
+   itself: the pipeline's ``text`` section learns a vocabulary per column and
+   derives the 0/1 token features. A pipeline is therefore *fitted*
+   (``api::fit_pipeline``) before the model, which also lets a binding learn the
+   derived feature names first (Python needs them to map constraints and to
+   check the model's features). Text features moved from the column's position
+   to the end, after the input columns, like every derived feature. Python keeps
+   its old tokeniser only to read models saved before this change. The wasm ABI
+   takes text columns as JSON (an array of string / null arrays).

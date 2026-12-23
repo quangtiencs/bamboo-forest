@@ -27,8 +27,8 @@ console.log(JSON.stringify(Array.from(model.predict(x, "predict").values)));
 """
 
 
-def _cases() -> list[tuple[str, object, np.ndarray, np.ndarray]]:
-    """(name, fitted estimator, X, expected core ``predict`` view)."""
+def _cases() -> list[tuple[str, object, object, np.ndarray]]:
+    """(name, fitted estimator, JS input, expected core ``predict`` view)."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(200, 4))
     y = X[:, 0] - 2 * X[:, 1] + rng.normal(scale=0.1, size=200)
@@ -54,9 +54,20 @@ def _cases() -> list[tuple[str, object, np.ndarray, np.ndarray]]:
             ]
         },
     ).fit(G, label)
+    # Text features: the vocabulary travels inside the model file, JavaScript
+    # passes the raw texts.
+    words = ["Cheap pills", "team meeting", "cheap watches!", "meeting notes", None, "Hà Nội"]
+    msg = np.array([words[i % 6] for i in range(120)], dtype=object)
+    num = rng.normal(size=120)
+    target = np.array([("cheap" in (m or "").lower()) + 0.1 * v for m, v in zip(msg, num, strict=True)])
+    text = bamboo.RandomForestRegressor(
+        n_estimators=10, text_features=["msg"], text_processing={"min_count": 1}
+    ).fit({"num": num, "msg": msg}, target)
+    payload = {"x": num[:, None].tolist(), "texts": [msg.tolist()]}
     return [
-        ("boost regressor", reg, X, reg.predict(X)),
-        ("geographic boost classifier", geo, G, geo.predict_proba(G)[:, 1]),
+        ("boost regressor", reg, X.tolist(), reg.predict(X)),
+        ("geographic boost classifier", geo, G.tolist(), geo.predict_proba(G)[:, 1]),
+        ("text random forest", text, payload, text.predict({"num": num, "msg": msg})),
     ]
 
 
@@ -67,7 +78,7 @@ def main() -> int:
             x_path = Path(tmp) / "x.json"
             script = ROOT / "js" / ".interop.mjs"
             est.save(model_path)  # type: ignore[attr-defined]
-            x_path.write_text(json.dumps(X.tolist()))
+            x_path.write_text(json.dumps(X))
             script.write_text(NODE_SCRIPT)
             try:
                 out = subprocess.run(

@@ -18,8 +18,6 @@ from typing import Any
 
 import numpy as np
 
-from bamboo._data import Kind
-
 #: Keys of ``geo_processing`` and of one layer.
 _PROCESSING_KEYS = {"crs", "layers"}
 _LAYER_KEYS = {"name", "calcer", "mode", "geometries", "ids"}
@@ -46,21 +44,6 @@ class Layer:
     mode: str | None
     geometries: list[Any]
     ids: list[str] | None
-
-    def categories(self) -> list[str]:
-        """Region labels in order of first appearance (geometry positions without ids)."""
-        if self.ids is None:
-            return [str(i) for i in range(len(self.geometries))]
-        return list(dict.fromkeys(self.ids))
-
-    def derived(self, point: str) -> list[tuple[str, Kind]]:
-        """``(name, kind)`` of the features this layer derives for ``point``."""
-        base = f"{point}:{self.name}"
-        if self.calcer == "region" and self.mode == "all":
-            return [(f"{base}={c}", "numerical") for c in self.categories()]
-        if self.calcer == "region":
-            return [(base, "categorical")]
-        return [(base, "numerical")]
 
 
 def _column_name(spec: Any, names: list[str]) -> str:
@@ -219,25 +202,23 @@ def parse_layers(geo_processing: Any) -> tuple[str, list[Layer]]:
     return crs, layers
 
 
-def pipeline_spec(
+def geo_section(
     crs: str, points: list[tuple[str, int, int]], layers: list[Layer]
 ) -> dict[str, Any]:
-    """Core specification; ``points`` are ``(name, lat column, lng column)`` positions."""
+    """Build the core's ``geo`` section; ``points`` are ``(name, lat, lng)`` columns."""
     return {
-        "geo": {
-            "crs": crs,
-            "points": [{"name": n, "lat": lat, "lng": lng} for n, lat, lng in points],
-            "layers": [
-                {
-                    "name": layer.name,
-                    "calcer": layer.calcer,
-                    "mode": layer.mode,
-                    "geometries": layer.geometries,
-                    "ids": layer.ids,
-                }
-                for layer in layers
-            ],
-        }
+        "crs": crs,
+        "points": [{"name": n, "lat": lat, "lng": lng} for n, lat, lng in points],
+        "layers": [
+            {
+                "name": layer.name,
+                "calcer": layer.calcer,
+                "mode": layer.mode,
+                "geometries": layer.geometries,
+                "ids": layer.ids,
+            }
+            for layer in layers
+        ],
     }
 
 

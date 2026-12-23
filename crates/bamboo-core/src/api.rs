@@ -34,10 +34,10 @@ pub struct Eval<'a, 'b> {
 /// `y_upper[i] != y[i]` the outcome lies in `(y[i], y_upper[i]]`, so `+inf` is
 /// right censoring and `y[i] = -inf` left censoring.
 ///
-/// `pipeline_json` specifies derived features (see
-/// [`FeaturePipeline::from_json`]): the model is then trained on `data`
-/// followed by the derived columns, and stores the pipeline to compute them
-/// again at prediction time.
+/// `pipeline` derives features (see [`FeaturePipeline::from_json`] and
+/// [`fit_pipeline`]; fitted on `data` here if it is not yet): the model is then
+/// trained on `data` followed by the derived columns, and stores the pipeline to
+/// compute them again at prediction time. Text columns of `data` need a pipeline.
 #[allow(clippy::too_many_arguments)]
 pub fn fit(
     kind: &str,
@@ -47,14 +47,18 @@ pub fn fit(
     y_upper: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
     params_json: &str,
-    pipeline_json: Option<&str>,
+    pipeline: Option<&FeaturePipeline>,
 ) -> Result<Model> {
-    let pipeline = match pipeline_json {
-        Some(text) => FeaturePipeline::from_json(text)?,
-        None => FeaturePipeline::default(),
-    };
-    if pipeline.is_empty() {
+    let Some(pipeline) = pipeline.filter(|p| !p.is_empty()) else {
+        ensure_data!(
+            data.texts().is_empty(),
+            "text columns need a feature pipeline with a 'text' section"
+        );
         return fit_model(kind, data, y, sample_weight, y_upper, eval, params_json);
+    };
+    let mut pipeline = pipeline.clone();
+    if !pipeline.is_fitted() {
+        pipeline.fit(data)?;
     }
     let n_jobs = n_jobs_of(params_json)?;
     let derived = pipeline.transform(data, n_jobs)?;
@@ -69,6 +73,14 @@ pub fn fit(
         None => fit_model(kind, &ds, y, sample_weight, y_upper, None, params_json)?,
     };
     Ok(Model::Pipeline(Box::new(Pipelined::new(pipeline, model)?)))
+}
+
+/// Parse a pipeline specification (JSON, see [`FeaturePipeline::from_json`]) and
+/// fit it on `data`.
+pub fn fit_pipeline(spec_json: &str, data: &Dataset<'_>) -> Result<FeaturePipeline> {
+    let mut p = FeaturePipeline::from_json(spec_json)?;
+    p.fit(data)?;
+    Ok(p)
 }
 
 /// The `n_jobs` parameter (all cores when absent).

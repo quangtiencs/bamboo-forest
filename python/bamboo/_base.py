@@ -26,7 +26,7 @@ from bamboo._data import (
     take_rows,
     to_core_columns,
 )
-from bamboo._geo import GeoPoint, parse_layers, parse_points, pipeline_spec, stored_processing
+from bamboo._geo import GeoPoint, geo_section, parse_layers, parse_points, stored_processing
 
 _REGISTRY: dict[str, type[BambooEstimator]] = {}
 
@@ -135,7 +135,14 @@ class BambooEstimator:
     _rename: ClassVar[dict[str, str]] = {}
     #: Python-only parameters (handled here, not forwarded to the core).
     _python_only: ClassVar[frozenset[str]] = frozenset(
-        {"categorical_features", "text_features", "geo_features", "geo_processing", "random_state"}
+        {
+            "categorical_features",
+            "text_features",
+            "text_processing",
+            "geo_features",
+            "geo_processing",
+            "random_state",
+        }
     )
 
     #: scikit-learn estimator type ("classifier", "regressor", "outlier_detector",
@@ -341,19 +348,42 @@ class BambooEstimator:
             geo_columns=[p.column for p in points if p.column is not None],
             exclude=exclude,
         )
-        self._pipeline_json = self._geo_pipeline(points)
         sources = self._schema.sources
         self.n_features_in_ = len(sources)
         if input_kind(x) != "numpy":
             self.feature_names_in_ = np.array(sources, dtype=object)
-        return to_core_columns(x, self._schema), y
+        columns = to_core_columns(x, self._schema)
+        spec = {
+            k: v
+            for k, v in (("text", self._text_section()), ("geo", self._geo_section(points)))
+            if v
+        }
+        self._pipeline = None
+        if spec:
+            self._pipeline = _core.FeaturePipeline.fit(json.dumps(spec), columns)
+            for name, kind, card in self._pipeline.output_specs():
+                self._schema.features.append(
+                    FeatureInfo(name, kind, name.split(":")[0], cardinality=card, derived=True)
+                )
+        return columns, y
 
-    def _geo_pipeline(self, points: list[GeoPoint]) -> str | None:
-        """Append the derived geographic features to the schema.
+    def _text_section(self) -> dict[str, Any] | None:
+        """Build the ``text`` section of the core pipeline specification."""
+        processing = getattr(self, "text_processing", None)
+        if not self._schema.texts:
+            if processing is not None:
+                raise ValueError("text_processing needs text_features (the text columns)")
+            return None
+        if processing is not None and not isinstance(processing, Mapping):
+            raise TypeError("text_processing must be a mapping")
+        options = dict(processing or {})
+        if "columns" in options:
+            raise ValueError("text_processing: the columns are given by text_features")
+        columns = [{"name": n, "column": i} for i, n in enumerate(self._schema.texts)]
+        return {"columns": columns, **options}
 
-        Returns the core pipeline specification (JSON), or ``None`` without
-        geographic features.
-        """
+    def _geo_section(self, points: list[GeoPoint]) -> dict[str, Any] | None:
+        """Build the ``geo`` section of the core pipeline specification."""
         processing = getattr(self, "geo_processing", None)
         if not points:
             if processing is not None:
@@ -380,12 +410,7 @@ class BambooEstimator:
                 located.append((p.name, position(p.column, "y"), position(p.column, "x")))
             elif p.lat is not None and p.lng is not None:
                 located.append((p.name, position(p.lat, None), position(p.lng, None)))
-        for name, _, _ in located:
-            for layer in layers:
-                for fname, kind in layer.derived(name):
-                    card = len(layer.categories()) if kind == "categorical" else 0
-                    features.append(FeatureInfo(fname, kind, name, cardinality=card, derived=True))
-        return json.dumps(pipeline_spec(crs, located, layers))
+        return geo_section(crs, located, layers)
 
     def _columns(self, x: Any) -> list[CoreColumn]:
         self._check_fitted()
@@ -424,7 +449,7 @@ class BambooEstimator:
             eval_sample_weight=None if eval_data is None else eval_data[2],
             y_upper=y_upper,
             eval_y_upper=eval_y_upper,
-            pipeline_json=getattr(self, "_pipeline_json", None),
+            pipeline=getattr(self, "_pipeline", None),
         )
         self._summary = json.loads(self._model.summary_json())
         if self._summary["feature_names"] != self._schema.feature_names:

@@ -24,6 +24,8 @@ export interface BambooExports {
     cLen: number,
     paramsPtr: number,
     paramsLen: number,
+    textsPtr: number,
+    textsLen: number,
     pipelinePtr: number,
     pipelineLen: number,
   ): number;
@@ -38,6 +40,8 @@ export interface BambooExports {
     cardsPtr: number,
     yPtr: number,
     yLen: number,
+    textsPtr: number,
+    textsLen: number,
     outCols: number,
   ): number;
   bb_predict_pair(
@@ -51,6 +55,10 @@ export interface BambooExports {
     cardsPtr: number,
     zPtr: number,
     zRows: number,
+    xTextsPtr: number,
+    xTextsLen: number,
+    zTextsPtr: number,
+    zTextsLen: number,
     outCols: number,
   ): number;
   bb_summary(handle: number, outLen: number): number;

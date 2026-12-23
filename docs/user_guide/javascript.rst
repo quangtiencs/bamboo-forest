@@ -36,6 +36,17 @@ outcome per row:
 ``"target_encoder"`` kind gives ordered target statistics through the
 ``"transform"`` and ``"ordered"`` views.
 
+Text columns go next to the numeric matrix as ``{ x, texts }`` (one array of
+strings or ``null`` per column) and are turned into features by a ``text``
+pipeline section, as ``text_features`` does in Python:
+
+.. code-block:: ts
+
+   const clf = new RandomForestClassifier(bb, { n_trees: 100 }, undefined, {
+     text: { columns: [{ name: "title", column: 0 }], max_tokens: 500 },
+   }).fit({ x: rows, texts: [titles] }, labels);
+   clf.predict({ x: newRows, texts: [newTitles] });
+
 Geographic features (see :ref:`geographic-features`) use the same specification
 as the core, with column indices for the points:
 

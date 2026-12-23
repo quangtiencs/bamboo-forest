@@ -12,7 +12,8 @@
 //! ```
 //!
 //! Model kind 9 wraps another model with the feature pipeline it was trained
-//! behind (ADR-19): its payload is the pipeline (see `codec::encode_pipeline`)
+//! behind (ADR-19, ADR-20): its payload is the pipeline (sections, see
+//! `codec::encode_pipeline`)
 //! followed by the inner model's kind and payload. This is an additive change: no
 //! version bump.
 //!

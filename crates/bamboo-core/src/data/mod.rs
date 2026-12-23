@@ -185,6 +185,152 @@ impl<'a> CategoricalView<'a> {
     }
 }
 
+/// Value offsets of a text column (Arrow `utf8` / `large_utf8` layout).
+#[derive(Debug, Clone, Copy)]
+pub enum Offsets<'a> {
+    I32(&'a [i32]),
+    I64(&'a [i64]),
+}
+
+impl Offsets<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::I32(o) => o.len(),
+            Self::I64(o) => o.len(),
+        }
+    }
+
+    #[inline]
+    fn get(&self, i: usize) -> i64 {
+        match self {
+            Self::I32(o) => o[i] as i64,
+            Self::I64(o) => o[i],
+        }
+    }
+}
+
+/// A borrowed column of UTF-8 strings in the Arrow layout: value `i` is
+/// `data[offsets[i]..offsets[i + 1]]`, missing where its validity bit is 0.
+///
+/// Text columns are not features: feature pipelines derive features from them.
+#[derive(Debug, Clone, Copy)]
+pub struct TextView<'a> {
+    data: &'a [u8],
+    offsets: Offsets<'a>,
+    /// LSB-first validity bitmap (`None`: no missing value).
+    validity: Option<&'a [u8]>,
+    len: usize,
+}
+
+impl<'a> TextView<'a> {
+    /// Create a checked view (offsets non-decreasing and in bounds, values UTF-8).
+    pub fn new(
+        data: &'a [u8],
+        offsets: Offsets<'a>,
+        validity: Option<&'a [u8]>,
+        len: usize,
+    ) -> Result<Self> {
+        ensure_data!(
+            offsets.len() == len + 1,
+            "text offsets must have len + 1 entries"
+        );
+        if let Some(v) = validity {
+            ensure_data!(v.len() * 8 >= len, "text validity bitmap too short");
+        }
+        let view = Self {
+            data,
+            offsets,
+            validity,
+            len,
+        };
+        let mut prev = offsets.get(0);
+        ensure_data!(prev >= 0, "negative text offset");
+        for i in 1..=len {
+            let o = offsets.get(i);
+            ensure_data!(
+                o >= prev && o as usize <= data.len(),
+                "text offsets out of order or out of bounds"
+            );
+            prev = o;
+        }
+        for i in 0..len {
+            let (a, b) = (offsets.get(i) as usize, offsets.get(i + 1) as usize);
+            ensure_data!(
+                std::str::from_utf8(&data[a..b]).is_ok(),
+                "text value {i} is not valid UTF-8"
+            );
+        }
+        Ok(view)
+    }
+
+    /// Number of rows.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// True when the column has no rows.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Text of row `i` (`None` when missing).
+    #[inline]
+    pub fn get(&self, i: usize) -> Option<&'a str> {
+        if let Some(v) = self.validity
+            && v[i / 8] >> (i % 8) & 1 == 0
+        {
+            return None;
+        }
+        let (a, b) = (
+            self.offsets.get(i) as usize,
+            self.offsets.get(i + 1) as usize,
+        );
+        // Checked as UTF-8 by `new`.
+        std::str::from_utf8(&self.data[a..b]).ok()
+    }
+}
+
+/// Owned text column, for bindings that cannot lend Arrow buffers.
+#[derive(Debug, Clone, Default)]
+pub struct TextBuffer {
+    data: Vec<u8>,
+    offsets: Vec<i64>,
+    validity: Vec<u8>,
+    len: usize,
+}
+
+impl TextBuffer {
+    /// Build from optional strings (`None` = missing).
+    pub fn from_values<'s>(values: impl IntoIterator<Item = Option<&'s str>>) -> Self {
+        let mut b = Self {
+            offsets: vec![0],
+            ..Self::default()
+        };
+        for v in values {
+            if b.len % 8 == 0 {
+                b.validity.push(0);
+            }
+            if let Some(s) = v {
+                b.data.extend_from_slice(s.as_bytes());
+                b.validity[b.len / 8] |= 1 << (b.len % 8);
+            }
+            b.offsets.push(b.data.len() as i64);
+            b.len += 1;
+        }
+        b
+    }
+
+    /// Borrow as a view.
+    pub fn view(&self) -> TextView<'_> {
+        TextView {
+            data: &self.data,
+            offsets: Offsets::I64(&self.offsets),
+            validity: Some(&self.validity),
+            len: self.len,
+        }
+    }
+}
+
 /// Semantic type of a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeatureKind {
@@ -247,6 +393,8 @@ pub struct FeatureSpec {
 pub struct Dataset<'a> {
     names: Vec<String>,
     columns: Vec<ColumnData<'a>>,
+    /// Text columns (not features; read by feature pipelines).
+    texts: Vec<(String, TextView<'a>)>,
     n_rows: usize,
 }
 
@@ -258,7 +406,7 @@ impl<'a> Dataset<'a> {
 
     /// Append a column; all columns must have the same length.
     pub fn push(&mut self, name: impl Into<String>, column: ColumnData<'a>) -> Result<()> {
-        if self.columns.is_empty() {
+        if self.columns.is_empty() && self.texts.is_empty() {
             self.n_rows = column.len();
         } else {
             ensure_data!(
@@ -271,6 +419,27 @@ impl<'a> Dataset<'a> {
         self.names.push(name.into());
         self.columns.push(column);
         Ok(())
+    }
+
+    /// Append a text column; it must have as many rows as the other columns.
+    pub fn push_text(&mut self, name: impl Into<String>, text: TextView<'a>) -> Result<()> {
+        if self.columns.is_empty() && self.texts.is_empty() {
+            self.n_rows = text.len();
+        } else {
+            ensure_data!(
+                text.len() == self.n_rows,
+                "text column length {} != {} rows",
+                text.len(),
+                self.n_rows
+            );
+        }
+        self.texts.push((name.into(), text));
+        Ok(())
+    }
+
+    /// Text columns, in order.
+    pub fn texts(&self) -> &[(String, TextView<'a>)] {
+        &self.texts
     }
 
     /// View a dense row-major (C order) `f64` matrix as numerical columns.
@@ -380,6 +549,25 @@ mod tests {
     fn out_of_bounds_is_rejected() {
         let m = [1.0f64; 5];
         assert!(NumericView::new(NumericBuffer::F64(&m), 1, 2, 3).is_err());
+    }
+
+    #[test]
+    fn text_views() {
+        let b = TextBuffer::from_values([Some("héllo"), None, Some("")]);
+        let v = b.view();
+        assert_eq!(
+            (v.get(0), v.get(1), v.get(2)),
+            (Some("héllo"), None, Some(""))
+        );
+        let data = b"abcd";
+        assert!(TextView::new(data, Offsets::I32(&[0, 2, 4]), None, 2).is_ok());
+        assert!(TextView::new(data, Offsets::I32(&[0, 3, 2]), None, 2).is_err());
+        assert!(TextView::new(data, Offsets::I32(&[0, 5]), None, 1).is_err());
+        assert!(TextView::new(&[0xff], Offsets::I32(&[0, 1]), None, 1).is_err());
+        let mut ds = Dataset::new();
+        ds.push_text("t", v).unwrap();
+        assert_eq!(ds.n_rows(), 3);
+        assert_eq!(ds.n_features(), 0);
     }
 
     #[test]

@@ -5,9 +5,10 @@ column name to array (a 2-D array value is a *vector* feature, expanded into one
 numerical feature per dimension). pandas and polars are never imported: objects are
 recognised by duck typing.
 
-Text columns (opt-in through ``text_features``) are tokenised (lower case, word
-characters) and expanded into one 0/1 feature per frequent token ("the text contains
-token t"), the single-token form of YDF's categorical-set splits.
+Text columns (opt-in through ``text_features``) are passed to the core as text: its
+feature pipeline tokenises them and derives one 0/1 feature per frequent token ("the
+text contains token t"). Models saved before that tokenised in Python (schema
+features with a ``token``); :func:`to_core_columns` still serves them.
 
 Point-geometry columns listed in ``geo_features`` become two numerical features,
 ``column:lat`` and ``column:lng``; the features the core derives from points (see
@@ -30,7 +31,9 @@ from typing import Any, Literal
 import numpy as np
 
 Kind = Literal["numerical", "categorical"]
-CoreColumn = tuple[str, str, np.ndarray, int]
+#: ``(name, kind, values, cardinality)``: kind ``numerical`` / ``categorical`` (a 1-D
+#: array) or ``text`` (a list of ``str`` / ``None``).
+CoreColumn = tuple[str, str, Any, int]
 
 _ZERO_COPY_DTYPES = (np.float32, np.float64, np.int32, np.int64, np.uint8)
 
@@ -58,15 +61,29 @@ class Schema:
 
     input_kind: str
     features: list[FeatureInfo] = field(default_factory=list)
+    #: Text columns, passed to the core as text (not features themselves).
+    texts: list[str] = field(default_factory=list)
+    #: Input columns in order (``None`` in schemas saved before text columns).
+    inputs: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-serialisable representation."""
-        return {"input_kind": self.input_kind, "features": [asdict(f) for f in self.features]}
+        return {
+            "input_kind": self.input_kind,
+            "features": [asdict(f) for f in self.features],
+            "texts": self.texts,
+            "inputs": self.inputs,
+        }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Schema:
         """Inverse of :meth:`to_dict`."""
-        return cls(d["input_kind"], [FeatureInfo(**f) for f in d["features"]])
+        return cls(
+            d["input_kind"],
+            [FeatureInfo(**f) for f in d["features"]],
+            d.get("texts", []),
+            d.get("inputs"),
+        )
 
     @property
     def feature_names(self) -> list[str]:
@@ -76,6 +93,8 @@ class Schema:
     @property
     def sources(self) -> list[str]:
         """Input columns, in order (derived features excluded)."""
+        if self.inputs is not None:
+            return list(self.inputs)
         return list(dict.fromkeys(f.source for f in self.features if not f.derived))
 
 
@@ -348,9 +367,8 @@ def _encode(col: Any, info: FeatureInfo) -> np.ndarray:
     )
 
 
+# Tokenisation of models saved before text moved into the core pipeline.
 _TOKEN = re.compile(r"\w+")
-MAX_TEXT_TOKENS = 1000
-MIN_TOKEN_COUNT = 2
 
 
 def tokenize(text: Any) -> set[str]:
@@ -358,17 +376,6 @@ def tokenize(text: Any) -> set[str]:
     if _is_missing(text):
         return set()
     return set(_TOKEN.findall(str(text).lower()))
-
-
-def _text_vocabulary(col: Any) -> list[str]:
-    """Most frequent tokens by document frequency (ties broken alphabetically)."""
-    counts: dict[str, int] = {}
-    for text in _to_numpy(col).tolist():
-        for tok in tokenize(text):
-            counts[tok] = counts.get(tok, 0) + 1
-    kept = [t for t, c in counts.items() if c >= MIN_TOKEN_COUNT]
-    kept.sort(key=lambda t: (-counts[t], t))
-    return kept[:MAX_TEXT_TOKENS]
 
 
 def _token_matrix(col: Any, vocabulary: list[str]) -> np.ndarray:
@@ -436,8 +443,7 @@ def infer_schema(
             schema.features.append(FeatureInfo(f"{name}:lng", "numerical", name, coord="x"))
             continue
         if name in text:
-            for tok in _text_vocabulary(col):
-                schema.features.append(FeatureInfo(f"{name}:{tok}", "numerical", name, token=tok))
+            schema.texts.append(name)
             continue
         fkind, dt = _detect_kind(col, True if name in forced else None)
         if fkind == "vector":
@@ -460,8 +466,9 @@ def infer_schema(
                 )
         else:
             schema.features.append(FeatureInfo(name, "numerical", name))
-    if not schema.features:
+    if not schema.features and not schema.texts:
         raise ValueError("no features to train on")
+    schema.inputs = [n for n, _ in raw]
     return schema
 
 
@@ -516,6 +523,10 @@ def to_core_columns(x: Any, schema: Schema, owner: str = "the model") -> list[Co
             out.append((f.name, "categorical", _encode(col, f), f.cardinality))
         else:
             out.append((f.name, "numerical", _numerical_array(col), 0))
+    for name in schema.texts:
+        values = _to_numpy(get_column(x, name, positions[name])).tolist()
+        texts = [None if _is_missing(v) else v if isinstance(v, str) else str(v) for v in values]
+        out.append((name, "text", texts, 0))
     return out
 
 

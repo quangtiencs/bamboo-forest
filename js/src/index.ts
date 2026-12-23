@@ -47,6 +47,32 @@ export type Params = Record<string, ParamValue>;
 export type FeatureMatrix =
   ReadonlyArray<ReadonlyArray<number>> | { data: Float64Array; nRows: number; nCols: number };
 
+/** Text columns, each with one string (or `null` for missing) per row. */
+export type TextColumns = ReadonlyArray<ReadonlyArray<string | null>>;
+
+/**
+ * Numeric columns `x` plus text columns, which feature pipelines turn into
+ * features (see {@link TextFeatures}).
+ */
+export interface Inputs {
+  x: FeatureMatrix;
+  texts?: TextColumns;
+}
+
+/** Anything accepted as model input. */
+export type Input = FeatureMatrix | Inputs;
+
+function isInputs(x: Input): x is Inputs {
+  return !Array.isArray(x) && "x" in x;
+}
+
+/** Numeric part and text columns (as the JSON the core reads) of an input. */
+function unpack(input: Input): [FeatureMatrix, string | undefined] {
+  if (!isInputs(input)) return [input, undefined];
+  const texts = input.texts;
+  return [input.x, texts && texts.length > 0 ? JSON.stringify(texts) : undefined];
+}
+
 /** Column index -> number of categories, for integer-coded categorical columns. */
 export type Categorical = Readonly<Record<number, number>>;
 
@@ -89,8 +115,22 @@ export interface GeoFeatures {
   layers: ReadonlyArray<GeoLayer>;
 }
 
+/**
+ * Text columns turned into 0/1 token features `name:token` (a token is a run of
+ * letters, digits or `_`, lower-cased), appended after the input columns.
+ */
+export interface TextFeatures {
+  /** `column` is the position among the input's text columns. */
+  columns: ReadonlyArray<{ name: string; column: number }>;
+  /** Vocabulary size per column (default 1000). */
+  max_tokens?: number;
+  /** Minimum number of training rows containing a token (default 2). */
+  min_count?: number;
+}
+
 /** Features derived inside the core (same specification as the Python package). */
 export interface FeaturePipeline {
+  text?: TextFeatures;
   geo?: GeoFeatures;
 }
 
@@ -201,7 +241,8 @@ export class Model {
    * (levels in [0, 1]). `leaf_columns` gives the global one-hot column of the leaf
    * reached in every tree (`summary().n_leaves` columns in all).
    */
-  predict(x: FeatureMatrix, view = "predict", y?: ArrayLike<number>): Prediction {
+  predict(input: Input, view = "predict", y?: ArrayLike<number>): Prediction {
+    const [x, texts] = unpack(input);
     const d = toDense(x);
     const [kinds, cards] = columnMeta(d.nCols, this.categorical);
     const arena = new Arena(this.wasm);
@@ -209,6 +250,7 @@ export class Model {
       const [xp] = arena.f64(d.data);
       const [vp, vl] = arena.str(view);
       const [yp, yl] = y ? arena.f64(y) : [0, 0];
+      const [tp, tl] = texts ? arena.str(texts) : [0, 0];
       const out = arena.slot();
       const ptr = this.wasm.bb_predict(
         this.live(),
@@ -221,6 +263,8 @@ export class Model {
         arena.u32(cards),
         yp,
         yl,
+        tp,
+        tl,
         out,
       );
       if (ptr === 0) raiseLastError(this.wasm);
@@ -240,11 +284,9 @@ export class Model {
    * or `shap_interventional` (SHAP values of `x` with `z` as the background, laid
    * out like `shap`).
    */
-  predictPair(
-    x: FeatureMatrix,
-    z: FeatureMatrix,
-    view: "proximity" | "shap_interventional",
-  ): Prediction {
+  predictPair(xInput: Input, zInput: Input, view: "proximity" | "shap_interventional"): Prediction {
+    const [x, xTexts] = unpack(xInput);
+    const [z, zTexts] = unpack(zInput);
     const d = toDense(x);
     const dz = toDense(z);
     if (dz.nCols !== d.nCols) {
@@ -256,6 +298,8 @@ export class Model {
       const [xp] = arena.f64(d.data);
       const [zp] = arena.f64(dz.data);
       const [vp, vl] = arena.str(view);
+      const [xtp, xtl] = xTexts ? arena.str(xTexts) : [0, 0];
+      const [ztp, ztl] = zTexts ? arena.str(zTexts) : [0, 0];
       const out = arena.slot();
       const ptr = this.wasm.bb_predict_pair(
         this.live(),
@@ -268,6 +312,10 @@ export class Model {
         arena.u32(cards),
         zp,
         dz.nRows,
+        xtp,
+        xtl,
+        ztp,
+        ztl,
         out,
       );
       if (ptr === 0) raiseLastError(this.wasm);
@@ -357,7 +405,8 @@ export class Bamboo {
   }
 
   /** Fit a model of `kind` on `x`. */
-  fit(kind: ModelKind, x: FeatureMatrix, options: FitOptions = {}): Model {
+  fit(kind: ModelKind, input: Input, options: FitOptions = {}): Model {
+    const [x, texts] = unpack(input);
     const d = toDense(x);
     const [kinds, cards] = columnMeta(d.nCols, options.categorical);
     const arena = new Arena(this.wasm);
@@ -368,6 +417,7 @@ export class Bamboo {
       const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
       const [cp, cl] = upperBounds(options, arena);
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
+      const [tp, tl] = texts ? arena.str(texts) : [0, 0];
       const [fp, fl] = options.pipeline ? arena.str(JSON.stringify(options.pipeline)) : [0, 0];
       const handle = this.wasm.bb_fit(
         kp,
@@ -385,6 +435,8 @@ export class Bamboo {
         cl,
         pp,
         pl,
+        tp,
+        tl,
         fp,
         fl,
       );
@@ -488,7 +540,7 @@ abstract class Classifier<T extends string | number> extends Estimator {
   classes: T[] = [];
   protected abstract readonly kind: "forest" | "boost";
 
-  fit(x: FeatureMatrix, labels: ReadonlyArray<T>, sampleWeight?: ArrayLike<number>): this {
+  fit(x: Input, labels: ReadonlyArray<T>, sampleWeight?: ArrayLike<number>): this {
     const [classes, y] = encodeLabels(labels);
     if (classes.length < 2) throw new BambooError("classification needs at least two classes");
     this.classes = classes;
@@ -504,13 +556,13 @@ abstract class Classifier<T extends string | number> extends Estimator {
   }
 
   /** Class probabilities, columns ordered as `classes`. */
-  predictProba(x: FeatureMatrix): number[][] {
+  predictProba(x: Input): number[][] {
     const p = this.fitted().predict(x, "predict");
     if (p.nCols === 1) return Array.from(p.values, (v) => [1 - v, v]);
     return rows(p);
   }
 
-  predict(x: FeatureMatrix): T[] {
+  predict(x: Input): T[] {
     return this.predictProba(x).map((r) => {
       let best = 0;
       r.forEach((v, j) => {
@@ -524,7 +576,7 @@ abstract class Classifier<T extends string | number> extends Estimator {
 abstract class Regressor extends Estimator {
   protected abstract readonly kind: "forest" | "boost";
 
-  fit(x: FeatureMatrix, y: ArrayLike<number>, sampleWeight?: ArrayLike<number>): this {
+  fit(x: Input, y: ArrayLike<number>, sampleWeight?: ArrayLike<number>): this {
     const params: Params = this.kind === "forest" ? { task: "regression", n_outputs: 1 } : {};
     const o: FitOptions = { y, params };
     if (sampleWeight) o.sampleWeight = sampleWeight;
@@ -533,7 +585,7 @@ abstract class Regressor extends Estimator {
     return this;
   }
 
-  predict(x: FeatureMatrix): Float64Array {
+  predict(x: Input): Float64Array {
     return this.fitted().predict(x, "predict").values;
   }
 }
@@ -560,19 +612,19 @@ export class BoostRegressor extends Regressor {
 
 /** Isolation forest anomaly detector (scikit-learn compatible scores). */
 export class IsolationForest extends Estimator {
-  fit(x: FeatureMatrix): this {
+  fit(x: Input): this {
     this.model?.free();
     this.model = this.bb.fit("isolation", x, this.opts({}));
     return this;
   }
 
   /** Lower is more abnormal, in [-1, 0). */
-  scoreSamples(x: FeatureMatrix): Float64Array {
+  scoreSamples(x: Input): Float64Array {
     return this.fitted().predict(x, "score_samples").values;
   }
 
   /** -1 for outliers, 1 for inliers. */
-  predict(x: FeatureMatrix): Int8Array {
+  predict(x: Input): Int8Array {
     const d = this.fitted().predict(x, "decision_function").values;
     return Int8Array.from(d, (v) => (v < 0 ? -1 : 1));
   }

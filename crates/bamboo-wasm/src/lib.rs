@@ -17,8 +17,11 @@ use std::alloc::{Layout, alloc, dealloc};
 use std::cell::RefCell;
 
 use bamboo_core::api;
-use bamboo_core::data::{CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView};
+use bamboo_core::data::{
+    CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView, TextBuffer,
+};
 use bamboo_core::io::Model;
+use bamboo_core::json::Json;
 use bamboo_core::{BambooError, Result};
 
 thread_local! {
@@ -91,6 +94,41 @@ struct Matrix<'a> {
     cards: &'a [u32],
 }
 
+/// Text columns from JSON: an array of columns, each an array of strings or nulls.
+fn text_columns(json: Option<&str>) -> Result<Vec<TextBuffer>> {
+    let Some(json) = json else {
+        return Ok(Vec::new());
+    };
+    let bad = || BambooError::InvalidData("texts must be an array of string / null arrays".into());
+    let v = Json::parse(json)?;
+    v.as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(|col| {
+            let values = col
+                .as_array()
+                .ok_or_else(bad)?
+                .iter()
+                .map(|x| match x {
+                    Json::Null => Ok(None),
+                    Json::Str(s) => Ok(Some(s.as_str())),
+                    _ => Err(bad()),
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok(TextBuffer::from_values(values))
+        })
+        .collect()
+}
+
+/// [`dataset`] followed by the text columns `t0`, `t1`, ...
+fn dataset_with_texts<'a>(m: &Matrix<'a>, texts: &'a [TextBuffer]) -> Result<Dataset<'a>> {
+    let mut ds = dataset(m)?;
+    for (j, t) in texts.iter().enumerate() {
+        ds.push_text(format!("t{j}"), t.view())?;
+    }
+    Ok(ds)
+}
+
 fn dataset<'a>(m: &Matrix<'a>) -> Result<Dataset<'a>> {
     if m.data.len() != m.n_rows * m.n_cols || m.kinds.len() != m.n_cols || m.cards.len() != m.n_cols
     {
@@ -144,7 +182,9 @@ fn store(model: Model, metadata: String) -> u32 {
 /// Every pointer must reference a readable buffer of the stated length
 /// (`x`: `n_rows * n_cols` f64, `kinds`/`cards`: `n_cols`, `y`/`w`/`c`:
 /// `y_len`/`w_len`/`c_len`; `c` holds censoring upper bounds as in `api::fit`;
-/// `pipeline`: `pipeline_len` bytes of UTF-8 JSON, or none when `pipeline_len == 0`).
+/// `texts`: `texts_len` bytes of UTF-8 JSON, an array of text columns (arrays of
+/// strings or nulls), or none when `texts_len == 0`; `pipeline`: `pipeline_len`
+/// bytes of UTF-8 JSON, a feature-pipeline specification, or none).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_fit(
     kind_ptr: *const u8,
@@ -162,6 +202,8 @@ pub unsafe extern "C" fn bb_fit(
     c_len: usize,
     params_ptr: *const u8,
     params_len: usize,
+    texts_ptr: *const u8,
+    texts_len: usize,
     pipeline_ptr: *const u8,
     pipeline_len: usize,
 ) -> u32 {
@@ -178,14 +220,22 @@ pub unsafe extern "C" fn bb_fit(
                 cards: slice(cards_ptr, n_cols),
             }
         };
-        let ds = dataset(&m)?;
+        let texts = text_columns(
+            (texts_len > 0)
+                .then(|| unsafe { string(texts_ptr, texts_len) })
+                .transpose()?,
+        )?;
+        let ds = dataset_with_texts(&m, &texts)?;
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let w = (w_len > 0).then(|| unsafe { slice(w_ptr, w_len) });
         let c = (c_len > 0).then(|| unsafe { slice(c_ptr, c_len) });
         let pipeline = (pipeline_len > 0)
             .then(|| unsafe { string(pipeline_ptr, pipeline_len) })
             .transpose()?;
-        let model = api::fit(kind, &ds, y, w, c, None, params, pipeline)?;
+        let pipeline = pipeline
+            .map(|spec| api::fit_pipeline(spec, &ds))
+            .transpose()?;
+        let model = api::fit(kind, &ds, y, w, c, None, params, pipeline.as_ref())?;
         Ok(store(model, String::new()))
     };
     run().unwrap_or_else(|e| {
@@ -197,7 +247,7 @@ pub unsafe extern "C" fn bb_fit(
 /// Compute a prediction view. Returns an f64 buffer of `n_rows * out_cols` values
 /// (free it with `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error. `y`
 /// (`y_len = n_rows`, or 0 for none) feeds the probreg `nll` / `cdf` (outcomes)
-/// and `quantile` (levels) views.
+/// and `quantile` (levels) views. `texts` are the text columns, as in [`bb_fit`].
 ///
 /// # Safety
 /// Same buffer contract as [`bb_fit`]; `out_cols` must be writable.
@@ -213,6 +263,8 @@ pub unsafe extern "C" fn bb_predict(
     cards_ptr: *const u32,
     y_ptr: *const f64,
     y_len: usize,
+    texts_ptr: *const u8,
+    texts_len: usize,
     out_cols: *mut usize,
 ) -> *mut f64 {
     // SAFETY: forwarded caller contract.
@@ -227,7 +279,12 @@ pub unsafe extern "C" fn bb_predict(
                 cards: slice(cards_ptr, n_cols),
             }
         };
-        let ds = dataset(&m)?;
+        let texts = text_columns(
+            (texts_len > 0)
+                .then(|| unsafe { string(texts_ptr, texts_len) })
+                .transpose()?,
+        )?;
+        let ds = dataset_with_texts(&m, &texts)?;
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let (values, k) = with_model(handle, |(model, _)| api::predict(model, &ds, view, y, 1))?;
         let p = bb_alloc(values.len() * 8) as *mut f64;
@@ -246,7 +303,8 @@ pub unsafe extern "C" fn bb_predict(
 /// Compute a view of two matrices with the same columns (`proximity`,
 /// `shap_interventional`): `x` (`n_rows x n_cols`) and `z` (`z_rows x n_cols`).
 /// Returns an f64 buffer of `n_rows * out_cols` values (free it with
-/// `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error.
+/// `bb_free(ptr, 8 * n_rows * out_cols)`), or null on error. `x_texts` and
+/// `z_texts` are the text columns of each, as in [`bb_fit`].
 ///
 /// # Safety
 /// Same buffer contract as [`bb_fit`] for both matrices; `out_cols` must be
@@ -263,6 +321,10 @@ pub unsafe extern "C" fn bb_predict_pair(
     cards_ptr: *const u32,
     z_ptr: *const f64,
     z_rows: usize,
+    x_texts_ptr: *const u8,
+    x_texts_len: usize,
+    z_texts_ptr: *const u8,
+    z_texts_len: usize,
     out_cols: *mut usize,
 ) -> *mut f64 {
     // SAFETY: forwarded caller contract.
@@ -283,7 +345,20 @@ pub unsafe extern "C" fn bb_predict_pair(
             kinds,
             cards,
         };
-        let (a, b) = (dataset(&mx)?, dataset(&mz)?);
+        let x_texts = text_columns(
+            (x_texts_len > 0)
+                .then(|| unsafe { string(x_texts_ptr, x_texts_len) })
+                .transpose()?,
+        )?;
+        let z_texts = text_columns(
+            (z_texts_len > 0)
+                .then(|| unsafe { string(z_texts_ptr, z_texts_len) })
+                .transpose()?,
+        )?;
+        let (a, b) = (
+            dataset_with_texts(&mx, &x_texts)?,
+            dataset_with_texts(&mz, &z_texts)?,
+        );
         let (values, k) = with_model(handle, |(model, _)| {
             api::predict_pair(model, &a, &b, view, 1)
         })?;
@@ -472,6 +547,8 @@ mod tests {
                 params.len(),
                 std::ptr::null(),
                 0,
+                std::ptr::null(),
+                0,
             )
         };
         assert!(h > 0);
@@ -487,6 +564,8 @@ mod tests {
                 2,
                 kinds.as_ptr(),
                 cards.as_ptr(),
+                std::ptr::null(),
+                0,
                 std::ptr::null(),
                 0,
                 &mut k,
@@ -520,6 +599,8 @@ mod tests {
                 0,
                 bad.as_ptr(),
                 bad.len(),
+                std::ptr::null(),
+                0,
                 std::ptr::null(),
                 0,
             )

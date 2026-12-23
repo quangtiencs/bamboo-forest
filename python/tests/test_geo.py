@@ -264,3 +264,27 @@ def test_invalid_specifications(rng):
     for params, match in cases:
         with pytest.raises((ValueError, TypeError), match=match):
             RandomForestClassifier(n_estimators=2, **params).fit(X, y)
+
+
+def test_text_and_geographic_features_together(rng):
+    lat, lng, y = _points(rng, 400)
+    notes = np.where(y == 1, "north side", "south side").astype(object)
+    clf = RandomForestClassifier(
+        n_estimators=5,
+        text_features=["note"],
+        geo_features=[("lat", "lng")],
+        geo_processing=_layers(),
+    ).fit({"lat": lat, "note": notes, "lng": lng}, y)
+    assert clf._schema.feature_names == [
+        "lat",
+        "lng",
+        "note:side",
+        "note:north",
+        "note:south",
+        "lat_lng:district",
+        "lat_lng:river",
+    ]
+    back = RandomForestClassifier.from_bytes(clf.to_bytes())
+    assert isinstance(back, RandomForestClassifier)
+    X = {"note": notes, "lng": lng, "lat": lat}  # columns matched by name
+    np.testing.assert_array_equal(back.predict_proba(X), clf.predict_proba(X))

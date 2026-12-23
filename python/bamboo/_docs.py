@@ -130,9 +130,17 @@ PARAMS: dict[str, tuple[str, str]] = {
     ),
     "text_features": (
         "list of str/int, boolean mask or None",
-        "Columns holding free text. Each is tokenised (lower case, ``\\w+`` words) and "
-        "the up to 1000 most frequent tokens appearing in at least two rows become 0/1 "
-        "features named ``column:token``. Missing texts contain no token.",
+        "Columns holding free text, tokenised by the core (a token is a run of "
+        "letters, digits or ``_``, lower-cased). The most frequent tokens become 0/1 "
+        "features named ``column:token``, after the input columns; the vocabulary is "
+        "saved with the model, unseen tokens are ignored and missing texts contain no "
+        "token. See ``text_processing``.",
+    ),
+    "text_processing": (
+        "dict",
+        "Tokenisation options for ``text_features``: ``max_tokens`` (vocabulary size "
+        "per column, default 1000) and ``min_count`` (minimum number of training rows "
+        "containing a token, default 2).",
     ),
     "geo_features": (
         "list or dict",

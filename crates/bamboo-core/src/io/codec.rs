@@ -4,7 +4,9 @@ use crate::data::{FeatureKind, FeatureSpec};
 use crate::distribution::{Distribution, Positive};
 use crate::encoding::OrderedTargetEncoder;
 use crate::error::{BambooError, Result};
-use crate::features::{Calcer, FeaturePipeline, GeoFeatures, GeoLayer, GeoPoint};
+use crate::features::{
+    Calcer, FeaturePipeline, GeoFeatures, GeoLayer, GeoPoint, TextColumn, TextConfig, TextFeatures,
+};
 use crate::geo::{Coord, Crs, Geometry};
 use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedFeature, TargetEncoding};
@@ -938,12 +940,30 @@ fn decode_geometry(r: &mut Reader<'_>) -> Result<Geometry> {
     })
 }
 
-/// Pipeline layout: `has_geo`; geo = `crs` (0 wgs84, 1 planar), points (`name`,
-/// `lat`, `lng`), layers (`name`, `calcer` (0 region-first, 1 region-all,
-/// 2 distance), `categories`, geometries (`category`, parts)).
+/// Pipeline layout: a list of sections, each a tag then its payload.
+///
+/// * tag 1, text: `max_tokens`, `min_count`, columns (`name`, `column`,
+///   vocabulary);
+/// * tag 2, geo: `crs` (0 wgs84, 1 planar), points (`name`, `lat`, `lng`), layers
+///   (`name`, `calcer` (0 region-first, 1 region-all, 2 distance), `categories`,
+///   geometries (`category`, parts)).
 pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
-    w.bool(p.geo.is_some());
+    w.len(usize::from(p.text.is_some()) + usize::from(p.geo.is_some()));
+    if let Some(t) = &p.text {
+        w.u8(1);
+        w.len(t.config.max_tokens);
+        w.len(t.config.min_count);
+        w.len(t.columns.len());
+        for c in &t.columns {
+            w.str(&c.name);
+            w.u32(c.column);
+            let vocab = c.vocabulary.as_deref().unwrap_or_default();
+            w.len(vocab.len());
+            vocab.iter().for_each(|t| w.str(t));
+        }
+    }
     if let Some(g) = &p.geo {
+        w.u8(2);
         w.u8(match g.crs {
             Crs::Wgs84 => 0,
             Crs::Planar => 1,
@@ -973,10 +993,29 @@ pub(super) fn encode_pipeline(w: &mut Writer, p: &FeaturePipeline) {
     }
 }
 
-pub(super) fn decode_pipeline(r: &mut Reader<'_>) -> Result<FeaturePipeline> {
-    if !r.bool()? {
-        return Ok(FeaturePipeline::default());
-    }
+fn decode_text(r: &mut Reader<'_>) -> Result<TextFeatures> {
+    let config = TextConfig {
+        max_tokens: r.u64()? as usize,
+        min_count: r.u64()? as usize,
+    };
+    let n = r.len(20)?;
+    let columns = (0..n)
+        .map(|_| {
+            let name = r.str()?;
+            let column = r.u32()?;
+            let k = r.len(8)?;
+            let vocabulary = (0..k).map(|_| r.str()).collect::<Result<Vec<_>>>()?;
+            Ok(TextColumn {
+                name,
+                column,
+                vocabulary: Some(vocabulary),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(TextFeatures { config, columns })
+}
+
+fn decode_geo(r: &mut Reader<'_>) -> Result<GeoFeatures> {
     let crs = match r.u8()? {
         0 => Crs::Wgs84,
         1 => Crs::Planar,
@@ -1015,11 +1054,22 @@ pub(super) fn decode_pipeline(r: &mut Reader<'_>) -> Result<FeaturePipeline> {
                 .map_err(|e| bad(&e.to_string()))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(FeaturePipeline {
-        geo: Some(GeoFeatures {
-            crs,
-            points,
-            layers,
-        }),
+    Ok(GeoFeatures {
+        crs,
+        points,
+        layers,
     })
+}
+
+pub(super) fn decode_pipeline(r: &mut Reader<'_>) -> Result<FeaturePipeline> {
+    let mut p = FeaturePipeline::default();
+    let n = r.len(1)?;
+    for _ in 0..n {
+        match r.u8()? {
+            1 if p.text.is_none() => p.text = Some(decode_text(r)?),
+            2 if p.geo.is_none() => p.geo = Some(decode_geo(r)?),
+            t => return Err(bad(&format!("pipeline section {t}"))),
+        }
+    }
+    Ok(p)
 }

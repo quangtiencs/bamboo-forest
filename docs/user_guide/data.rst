@@ -55,11 +55,15 @@ Vector
    zero-copy view.
 
 Text
-   Columns listed in ``text_features`` are tokenised (lower case, ``\w+`` words).
-   The up to 1000 tokens found in at least two training rows become 0/1 features
-   ``column:token`` ("the text contains *token*"), which is the single-token form of
-   YDF's categorical-set splits. The vocabulary is saved with the model; unseen
-   tokens are ignored at prediction time.
+   Columns listed in ``text_features`` are passed to the core as text and
+   tokenised there (a token is a run of Unicode letters, digits or ``_``,
+   lower-cased). Per column, the ``text_processing["max_tokens"]`` (1000) tokens
+   found in at least ``text_processing["min_count"]`` (2) training rows become 0/1
+   features ``column:token`` ("the text contains *token*"), the single-token form
+   of YDF's categorical-set splits. They come after the other features. The
+   vocabulary is saved with the model; unseen tokens are ignored and missing
+   texts contain no token. Because the core tokenises, a model fitted in Python
+   predicts in JavaScript from the raw texts.
 
    .. doctest::
 

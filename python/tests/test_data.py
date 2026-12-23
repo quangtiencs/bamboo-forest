@@ -111,3 +111,47 @@ def test_text_and_categorical_conflict() -> None:
     data = {"a": np.array(["x y", "y z"], dtype=object)}
     with pytest.raises(ValueError, match="both categorical and text"):
         RandomForestClassifier(categorical_features=["a"], text_features=["a"]).fit(data, [0, 1])
+
+
+def test_text_features_come_after_the_inputs_and_follow_text_processing() -> None:
+    texts = ["b a", "a c", "a b", "d", "c"] * 4
+    data = pl.DataFrame({"msg": texts, "x": np.arange(20.0)})
+    y = np.arange(20) % 2
+    clf = RandomForestClassifier(
+        n_estimators=2, text_features=["msg"], text_processing={"max_tokens": 2, "min_count": 5}
+    ).fit(data, y)
+    # a: 12 rows, b: 8, c: 8 (b before c), d: 4 (below min_count).
+    assert clf._schema.feature_names == ["x", "msg:a", "msg:b"]
+    assert clf.n_features_in_ == 2
+    assert list(clf.feature_names_in_) == ["msg", "x"]
+    assert clf.shap_values(data).shape == (20, 4, 2)  # x, msg:a, msg:b, expected; 2 classes
+    with pytest.raises(ValueError, match="needs text_features"):
+        RandomForestClassifier(text_processing={"max_tokens": 5}).fit(data.drop("msg"), y)
+    with pytest.raises(ValueError, match="unknown key 'ngram'"):
+        RandomForestClassifier(text_features=["msg"], text_processing={"ngram": 2}).fit(data, y)
+
+
+def test_models_saved_with_python_tokenisation_still_load() -> None:
+    """Before the core pipeline, Python tokenised text into ``column:token`` features."""
+    import json
+
+    from bamboo._data import FeatureInfo
+
+    texts = np.array(
+        ["cheap pills", "team meeting", "cheap watches", "meeting notes"] * 10, dtype=object
+    )
+    y = np.array([1, 0, 1, 0] * 10)
+    tokens = ["cheap", "meeting"]
+    columns = {f"msg:{t}": np.array([t in s.split() for s in texts], dtype=float) for t in tokens}
+    clf = RandomForestClassifier(n_estimators=5).fit(columns, y)
+    meta = json.loads(clf._metadata())
+    meta["schema"] = {
+        "input_kind": "mapping",
+        "features": [vars(FeatureInfo(f"msg:{t}", "numerical", "msg", token=t)) for t in tokens],
+    }
+    meta["params"]["text_features"] = ["msg"]
+    legacy = RandomForestClassifier.from_bytes(clf._model.to_bytes(json.dumps(meta)))
+    assert isinstance(legacy, RandomForestClassifier)
+    assert legacy.n_features_in_ == 1
+    new = {"msg": np.array(["Cheap stuff", "MEETING"], dtype=object)}
+    assert legacy.predict(new).tolist() == [1, 0]

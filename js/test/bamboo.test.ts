@@ -267,3 +267,41 @@ test("geographic features from lat / lng columns", () => {
     /no point/,
   );
 });
+
+test("text columns through the core pipeline", () => {
+  const words = ["cheap pills", "team meeting", "cheap watches", "meeting notes", null];
+  const n = 200;
+  const msg = Array.from({ length: n }, (_, i) => words[i % 5] ?? null);
+  const x = Array.from({ length: n }, (_, i) => [i % 7]);
+  const y = msg.map((m) => (m?.includes("cheap") ? "spam" : "ham"));
+  const pipeline: FeaturePipeline = { text: { columns: [{ name: "msg", column: 0 }] } };
+  const clf = new RandomForestClassifier<string>(bb, { n_trees: 10 }, undefined, pipeline).fit(
+    { x, texts: [msg] },
+    y,
+  );
+  assert.deepEqual(clf.core.summary().feature_names, [
+    "f0",
+    "msg:cheap",
+    "msg:meeting",
+    "msg:notes",
+    "msg:pills",
+    "msg:team",
+    "msg:watches",
+  ]);
+  assert.deepEqual(clf.predict({ x: [[3], [3]], texts: [["CHEAP stuff", "unknown"]] }), [
+    "spam",
+    "ham",
+  ]);
+  const back = bb.load(clf.core.toBytes());
+  assert.deepEqual(
+    back.predict({ x, texts: [msg] }).values,
+    clf.core.predict({ x, texts: [msg] }).values,
+  );
+  const prox = back.predictPair(
+    { x, texts: [msg] },
+    { x: [[0]], texts: [["cheap pills"]] },
+    "proximity",
+  );
+  assert.equal(prox.nCols, 1);
+  assert.throws(() => back.predict(x), /text columns/);
+});

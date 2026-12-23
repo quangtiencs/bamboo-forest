@@ -290,6 +290,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
             "POLYGON ((106 10, 107 10, 107 11, 106 10))"]},
         {"name": "river", "calcer": "distance", "geometries": ["LINESTRING (106 10, 107 11)"]}]}}"#;
     let params = r#"{"loss": "log_loss", "n_classes": 2, "n_iter": 20, "seed": 1}"#;
+    let pipeline = api::fit_pipeline(pipeline, &ds).unwrap();
     let model = api::fit(
         "boost",
         &ds,
@@ -298,7 +299,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
         None,
         None,
         params,
-        Some(pipeline),
+        Some(&pipeline),
     )
     .unwrap();
     assert_eq!(api::kind(&model), "boost");
@@ -331,4 +332,46 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
         )
         .unwrap();
     assert!(api::predict(&model, &wrong, "predict", None, 1).is_err());
+}
+
+#[test]
+fn text_pipeline_models_roundtrip() {
+    use bamboo_core::api;
+    use bamboo_core::data::TextBuffer;
+    let words = [
+        "cheap pills",
+        "team meeting",
+        "cheap watches",
+        "meeting notes",
+    ];
+    let texts: Vec<&str> = (0..200).map(|i| words[i % 4]).collect();
+    let y: Vec<f64> = (0..200).map(|i| f64::from(i % 2 == 0)).collect();
+    let x: Vec<f64> = (0..200).map(|i| i as f64).collect();
+    let buf = TextBuffer::from_values(texts.iter().map(|t| Some(*t)));
+    let mut ds = Dataset::new();
+    ds.push("x", ColumnData::Numerical(NumericView::from_f64(&x)))
+        .unwrap();
+    ds.push_text("title", buf.view()).unwrap();
+    let params = r#"{"task": "classification", "n_outputs": 2, "n_trees": 10}"#;
+    // Text columns without a pipeline are an error.
+    assert!(api::fit("forest", &ds, Some(&y), None, None, None, params, None).is_err());
+    let spec = r#"{"text": {"columns": [{"name": "title", "column": 0}]}}"#;
+    let p = bamboo_core::features::FeaturePipeline::from_json(spec).unwrap();
+    let model = api::fit("forest", &ds, Some(&y), None, None, None, params, Some(&p)).unwrap();
+    assert!(api::summary_json(&model).contains(
+        r#""feature_names":["x","title:cheap","title:meeting","title:notes","title:pills","title:team","title:watches"]"#
+    ));
+    roundtrip(model.clone());
+    let (pred, _) = api::predict(&model, &ds, "predict", None, 1).unwrap();
+    let back = Model::from_bytes(&model.to_bytes()).unwrap();
+    assert_eq!(
+        api::predict(&back, &ds, "predict", None, 1).unwrap().0,
+        pred
+    );
+    // Predicting without the text column is an error.
+    let mut no_text = Dataset::new();
+    no_text
+        .push("x", ColumnData::Numerical(NumericView::from_f64(&x)))
+        .unwrap();
+    assert!(api::predict(&model, &no_text, "predict", None, 1).is_err());
 }
