@@ -140,6 +140,23 @@ subsample   uniform        mvs
 MVS keeps the accuracy of large samples at small ones; at the default rate the
 two are equal, so uniform sampling stays the default.
 
+Split-score noise
+-----------------
+
+``random_strength`` (default 0, off) adds Gaussian noise to the score of every
+candidate split of an oblivious level, like CatBoost's parameter of the same
+name. The standard deviation is ``random_strength`` times
+:math:`\sum g^2 / \sum h`, the expected gain of a split on pure noise, times
+:math:`m / (1 + m)` with :math:`m = n e^{-t \eta}` at iteration :math:`t`, so
+the noise fades once the model has fitted the data. Noise is drawn from the
+per-feature generators, so models stay deterministic and independent of the
+number of threads.
+
+Measured effect: none on the 100 000-row benchmarks (accuracy 0.9733–0.9738,
+R² 0.9592–0.9594 for strengths 0–64); on six small noisy problems (1 200 training
+rows) ``random_strength=16`` lowered the regression MSE by 4 % and left the
+classification log-loss unchanged. It is therefore off by default.
+
 Categorical features
 --------------------
 

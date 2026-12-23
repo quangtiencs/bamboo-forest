@@ -15,7 +15,7 @@ Implemented
   importances); boosting (9 losses, multiclass, multi-output regression, early
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
-  sampling);
+  sampling, split-score noise);
   NGBoost-style probabilistic regression with 18 distributions (CDF, quantiles,
   prediction intervals, CRPS); isolation forest (standard, extended and SCiForest, sample
   weights); random trees
@@ -45,7 +45,7 @@ Discretisation
    splits for small data.
 Trees / boosting
    CatBoost ordered boosting, several
-   permutations / priors and categorical feature combinations; GOSS sampling; random split-score noise (``random_strength``);
+   permutations / priors and categorical feature combinations; GOSS sampling;
    leaf refitting for L1 / quantile losses (Newton leaves already beat
    scikit-learn's refitted HGB leaves on our quantile benchmark); a size-dependent
    default learning rate

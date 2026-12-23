@@ -759,15 +759,21 @@ fn grow_oblivious(
                     let mut acc = 0.0;
                     for b in 0..last {
                         acc += diff[b];
-                        if agg[b * s + 2 * k] == 0.0 {
+                        if agg[b * s + 2 * k] == 0.0 || acc <= cfg.min_gain {
                             continue;
                         }
-                        if acc > cfg.min_gain && best.as_ref().is_none_or(|c| acc > c.gain) {
+                        // Candidates compete on a noisy score (random_strength).
+                        let score = if cfg.score_noise > 0.0 {
+                            acc + cfg.score_noise * rng.normal()
+                        } else {
+                            acc
+                        };
+                        if best.as_ref().is_none_or(|c| score > c.gain) {
                             best = Some(Candidate {
                                 feature: f,
                                 kind: CandidateKind::Numerical { bin: b },
                                 default_left,
-                                gain: acc,
+                                gain: score,
                             });
                         }
                     }
@@ -857,8 +863,19 @@ fn grow_oblivious(
                         gain +=
                             segment_gain(&left, t, parent_scores[si], k, cfg, mono, seg_bounds[si]);
                     }
-                    if gain > cfg.min_gain && best.as_ref().is_none_or(|c| gain > c.gain) {
-                        best = Some(Candidate { gain, ..cand });
+                    if gain <= cfg.min_gain {
+                        continue;
+                    }
+                    let score = if cfg.score_noise > 0.0 {
+                        gain + cfg.score_noise * rng.normal()
+                    } else {
+                        gain
+                    };
+                    if best.as_ref().is_none_or(|c| score > c.gain) {
+                        best = Some(Candidate {
+                            gain: score,
+                            ..cand
+                        });
                     }
                 }
             }

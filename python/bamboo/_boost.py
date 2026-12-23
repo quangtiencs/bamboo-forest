@@ -136,6 +136,7 @@ class BoostRegressor(_BaseBoost):
         tweedie_power: float = 1.5,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        random_strength: float = 0.0,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -169,6 +170,7 @@ class BoostRegressor(_BaseBoost):
         self.tweedie_power = tweedie_power
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.random_strength = random_strength
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features
@@ -297,6 +299,7 @@ class BoostClassifier(_BaseBoost):
         tolerance: float = 0.0,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
+        random_strength: float = 0.0,
         monotone_constraints: Any = None,
         interaction_constraints: Any = None,
         categorical_features: Any = "auto",
@@ -328,6 +331,7 @@ class BoostClassifier(_BaseBoost):
         self.tolerance = tolerance
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
+        self.random_strength = random_strength
         self.monotone_constraints = monotone_constraints
         self.interaction_constraints = interaction_constraints
         self.categorical_features = categorical_features

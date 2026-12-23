@@ -210,6 +210,7 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
             None => defaults.interactions.clone(),
             Some(text) => parse_interactions(&text)?,
         },
+        score_noise: 0.0,
     };
     cfg.validate()?;
     Ok(cfg)
@@ -341,6 +342,7 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
             }
         },
         cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
+        random_strength: p.f64("random_strength", d.random_strength)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

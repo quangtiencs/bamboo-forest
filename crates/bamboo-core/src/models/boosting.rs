@@ -109,6 +109,11 @@ pub struct BoostConfig {
     pub cat_encoding: CatEncoding,
     /// Prior weight `a` of the target statistics.
     pub cat_prior_weight: f64,
+    /// Noise on oblivious split scores (CatBoost's `random_strength`): standard
+    /// deviation `random_strength * (sum g^2 / sum h) * m / (1 + m)` with
+    /// `m = n exp(-iteration * learning_rate)`, i.e. the scale of the gain of a
+    /// pure-noise split, fading as the model grows. 0 = off.
+    pub random_strength: f64,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -129,6 +134,7 @@ impl BoostConfig {
             },
             subsample: 0.8,
             sampling: Sampling::Uniform,
+            random_strength: 0.0,
             binning: BinningConfig {
                 max_bins: 254,
                 ..BinningConfig::default()
@@ -371,6 +377,15 @@ impl Booster {
                 grad: &grad,
                 hess: &hess,
             };
+            if cfg.random_strength > 0.0 {
+                let (g2, h): (f64, f64) = grad
+                    .iter()
+                    .zip(&hess)
+                    .fold((0.0, 0.0), |(a, b), (g, h)| (a + g * g, b + h));
+                let m = (n as f64).ln() - it as f64 * cfg.learning_rate;
+                let fade = 1.0 / (1.0 + (-m).exp());
+                tree_cfg.score_noise = cfg.random_strength * g2 / h.max(f64::MIN_POSITIVE) * fade;
+            }
             let mut tree_rng = rng.fork(it as u64);
             let (mut tree, partition) =
                 grow_tree_partitioned(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
@@ -545,6 +560,30 @@ impl Booster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_strength_is_deterministic_and_changes_splits() {
+        let mut rng = Rng::new(8);
+        let n = 2000;
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let row: Vec<f64> = (0..6).map(|_| rng.next_f64()).collect();
+            y.push(row[0] + 0.5 * row[1] + 0.3 * rng.normal());
+            x.extend(row);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 6).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.n_iter = 40;
+        let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        cfg.random_strength = 16.0;
+        cfg.n_jobs = 1;
+        let one = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        cfg.n_jobs = 4;
+        let four = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        assert_eq!(one, four);
+        assert_ne!(one.trees, plain.trees);
+    }
 
     #[test]
     fn multi_output_regression_shares_trees_across_targets() {

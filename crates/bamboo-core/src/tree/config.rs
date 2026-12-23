@@ -123,6 +123,10 @@ pub struct TreeConfig {
     /// root-to-leaf path. Empty = unconstrained. A feature in no group may only
     /// be combined with itself.
     pub interactions: Vec<Vec<usize>>,
+    /// Standard deviation of Gaussian noise added to the score of each candidate
+    /// split of an oblivious level (CatBoost's `random_strength`; set per
+    /// iteration by boosting). 0 = exact best split.
+    pub score_noise: f64,
 }
 
 impl Default for TreeConfig {
@@ -144,6 +148,7 @@ impl Default for TreeConfig {
             cat_smooth: 10.0,
             monotone: Vec::new(),
             interactions: Vec::new(),
+            score_noise: 0.0,
         }
     }
 }

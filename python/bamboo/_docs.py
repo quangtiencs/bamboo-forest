@@ -164,6 +164,12 @@ PARAMS: dict[str, tuple[str, str]] = {
         "statistics (CatBoost), ``'auto'`` target statistics above 16 categories.",
     ),
     "cat_prior_weight": ("float", "Prior weight smoothing the target statistics."),
+    "random_strength": (
+        "float",
+        "Noise on the scores of oblivious split candidates (CatBoost's "
+        "``random_strength``), in units of the gain of a pure-noise split and fading "
+        "as the model grows. 0 = exact best splits.",
+    ),
     "loss": ("str", "Training loss."),
     "early_stopping_rounds": (
         "int or None",
