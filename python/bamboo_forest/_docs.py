@@ -54,8 +54,16 @@ PARAMS: dict[str, tuple[str, str]] = {
     ),
     "max_leaf_nodes": ("int or None", "Maximum number of leaves per tree."),
     "min_samples_split": ("int", "Minimum number of rows required to split a node."),
-    "min_samples_leaf": ("int", "Minimum number of rows in a leaf."),
-    "min_child_weight": ("float", "Minimum sum of hessians (sample weights) in a leaf."),
+    "min_samples_leaf": (
+        "int",
+        "Minimum number of rows in a leaf. Oblivious trees may also have empty leaves "
+        "(a level's split need not separate every node).",
+    ),
+    "min_child_weight": (
+        "float",
+        "Minimum sum of hessians (sample weights for forests) in a non-empty leaf; "
+        "multi-output trees check the first output.",
+    ),
     "min_impurity_decrease": (
         "float",
         "A split is made only if it decreases the weighted impurity by at least this "

@@ -613,8 +613,21 @@ fn grow_standard(
     tree
 }
 
-/// Gain contributed by one segment for a left entry (0 when constraints fail;
-/// a monotone violation leaves both children at one value, so it gains nothing).
+/// Whether an oblivious-tree child with `count` rows and (first-output) hessian
+/// sum `hess` may become a node. Empty children are allowed: a symmetric tree
+/// has them wherever a level's split does not separate a segment.
+#[inline]
+fn oblivious_child_ok(count: f64, hess: f64, cfg: &TreeConfig) -> bool {
+    count == 0.0
+        || (count >= cfg.min_samples_leaf as f64
+            && (cfg.min_hessian_leaf <= 0.0 || hess >= cfg.min_hessian_leaf))
+}
+
+/// Gain contributed by one segment for a left entry. `None` when a non-empty
+/// child would break `min_samples_leaf` / `min_child_weight`: the level split
+/// is then rejected, since it applies to every segment. A segment the split
+/// does not separate gains nothing, and so does a monotone violation (both
+/// children then start from one value).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 fn segment_gain(
@@ -625,25 +638,29 @@ fn segment_gain(
     cfg: &TreeConfig,
     c: i8,
     bounds: Bounds,
-) -> f64 {
+) -> Option<f64> {
+    let (n, nl) = (total[2 * k], left[2 * k]);
+    let nr = n - nl;
+    if nl == 0.0 || nr == 0.0 {
+        return Some(0.0);
+    }
+    if !oblivious_child_ok(nl, left[k], cfg) || !oblivious_child_ok(nr, total[k] - left[k], cfg) {
+        return None;
+    }
     if k == 1 {
-        let (n, nl) = (total[2], left[2]);
-        let nr = n - nl;
-        let min_leaf = cfg.min_samples_leaf as f64;
-        if n == 0.0 || nl < min_leaf || nr < min_leaf {
-            return 0.0;
-        }
         if c != 0 || !bounds.is_none() {
-            return constrained_gain(
-                (left[0], left[1]),
-                (total[0] - left[0], total[1] - left[1]),
-                parent_score,
-                c,
-                bounds,
-                cfg.l1,
-                cfg.l2,
-            )
-            .unwrap_or(0.0);
+            return Some(
+                constrained_gain(
+                    (left[0], left[1]),
+                    (total[0] - left[0], total[1] - left[1]),
+                    parent_score,
+                    c,
+                    bounds,
+                    cfg.l1,
+                    cfg.l2,
+                )
+                .unwrap_or(0.0),
+            );
         }
         let sc = |g: f64, h: f64| {
             let h = h + cfg.l2;
@@ -654,16 +671,9 @@ fn segment_gain(
                 0.0
             }
         };
-        return sc(left[0], left[1]) + sc(total[0] - left[0], total[1] - left[1]) - parent_score;
-    }
-    let n = total[2 * k];
-    if n == 0.0 {
-        return 0.0;
-    }
-    let nl = left[2 * k];
-    let nr = n - nl;
-    if nl < cfg.min_samples_leaf as f64 || nr < cfg.min_samples_leaf as f64 {
-        return 0.0;
+        return Some(
+            sc(left[0], left[1]) + sc(total[0] - left[0], total[1] - left[1]) - parent_score,
+        );
     }
     let mut gain = score(left, k, cfg.l1, cfg.l2) - parent_score;
     for j in 0..k {
@@ -673,7 +683,7 @@ fn segment_gain(
             gain += g * g / h;
         }
     }
-    gain
+    Some(gain)
 }
 
 /// Monotone-constraint bounds of the children of every segment of an oblivious
@@ -781,7 +791,6 @@ fn grow_oblivious(
                 let mut left = vec![0.0; s];
                 let fast =
                     k == 1 && cfg.l1 == 0.0 && mono == 0 && seg_bounds.iter().all(|b| b.is_none());
-                let min_leaf = cfg.min_samples_leaf as f64;
                 // Non-empty value bins of each segment, in increasing order. Small
                 // segments read them from their rows instead of scanning all bins.
                 let seg_bins: Vec<Vec<usize>> = hists
@@ -805,6 +814,9 @@ fn grow_oblivious(
                     .collect();
                 for &default_left in directions {
                     let mut diff = vec![0.0; m + 1];
+                    // Thresholds where some segment would get a child below
+                    // `min_samples_leaf` / `min_child_weight` (count of vetoes).
+                    let mut veto = vec![0i32; m + 1];
                     for (si, (h, t)) in hists.iter().zip(&seg_totals).enumerate() {
                         if t[2 * k] == 0.0 {
                             continue;
@@ -814,6 +826,18 @@ fn grow_oblivious(
                         if default_left && has_missing {
                             left.copy_from_slice(&hf[m * s..(m + 1) * s]);
                         }
+                        // Spread the gain `cur` of the interval `[start, end)` of
+                        // thresholds (`None`: vetoed) over the difference arrays.
+                        let mut spread = |start: usize, end: usize, cur: Option<f64>| match cur {
+                            Some(v) => {
+                                diff[start] += v;
+                                diff[end] -= v;
+                            }
+                            None => {
+                                veto[start] += 1;
+                                veto[end] -= 1;
+                            }
+                        };
                         let mut start = 0usize;
                         if fast {
                             // Single output, no l1 / constraints: scalar loop.
@@ -822,27 +846,30 @@ fn grow_oblivious(
                             let (mut gl, mut hl, mut nl) = (left[0], left[1], left[2]);
                             let gain = |gl: f64, hl: f64, nl: f64| {
                                 let nr = tn - nl;
-                                if nl < min_leaf || nr < min_leaf {
-                                    return 0.0;
+                                if nl == 0.0 || nr == 0.0 {
+                                    return Some(0.0);
+                                }
+                                if !oblivious_child_ok(nl, hl, cfg)
+                                    || !oblivious_child_ok(nr, th - hl, cfg)
+                                {
+                                    return None;
                                 }
                                 let (hl2, hr2) = (hl + cfg.l2, th - hl + cfg.l2);
                                 let sl = if hl2 > 0.0 { gl * gl / hl2 } else { 0.0 };
                                 let gr = tg - gl;
                                 let sr = if hr2 > 0.0 { gr * gr / hr2 } else { 0.0 };
-                                sl + sr - ps
+                                Some(sl + sr - ps)
                             };
                             let mut cur = gain(gl, hl, nl);
                             for &b in &seg_bins[si] {
-                                diff[start] += cur;
-                                diff[b] -= cur;
+                                spread(start, b, cur);
                                 gl += hf[b * 3];
                                 hl += hf[b * 3 + 1];
                                 nl += hf[b * 3 + 2];
                                 start = b;
                                 cur = gain(gl, hl, nl);
                             }
-                            diff[start] += cur;
-                            diff[m] -= cur;
+                            spread(start, m, cur);
                             continue;
                         }
                         let sg = |left: &[f64]| {
@@ -850,21 +877,21 @@ fn grow_oblivious(
                         };
                         let mut cur = sg(&left);
                         for &b in &seg_bins[si] {
-                            diff[start] += cur;
-                            diff[b] -= cur;
+                            spread(start, b, cur);
                             for i in 0..s {
                                 left[i] += hf[b * s + i];
                             }
                             start = b;
                             cur = sg(&left);
                         }
-                        diff[start] += cur;
-                        diff[m] -= cur;
+                        spread(start, m, cur);
                     }
                     let mut acc = 0.0;
+                    let mut vetoes = 0i32;
                     for b in 0..last {
                         acc += diff[b];
-                        if agg[b * s + 2 * k] == 0.0 || acc <= cfg.min_gain {
+                        vetoes += veto[b];
+                        if agg[b * s + 2 * k] == 0.0 || vetoes > 0 || acc <= cfg.min_gain {
                             continue;
                         }
                         // Candidates compete on a noisy score (random_strength).
@@ -942,8 +969,11 @@ fn grow_oblivious(
                         default_left,
                         gain: 0.0,
                     };
-                    let mut gain = 0.0;
+                    let mut gain = Some(0.0);
                     for (si, (h, t)) in hists.iter().zip(&seg_totals).enumerate() {
+                        if gain.is_none() {
+                            break;
+                        }
                         let hf = h.feature(f).expect("full histograms");
                         match (&cand.kind, &prefix) {
                             (CandidateKind::Numerical { bin }, Some(p)) => {
@@ -965,12 +995,21 @@ fn grow_oblivious(
                                 }
                             }
                         }
-                        gain +=
-                            segment_gain(&left, t, parent_scores[si], k, cfg, mono, seg_bounds[si]);
+                        gain = gain
+                            .zip(segment_gain(
+                                &left,
+                                t,
+                                parent_scores[si],
+                                k,
+                                cfg,
+                                mono,
+                                seg_bounds[si],
+                            ))
+                            .map(|(a, b)| a + b);
                     }
-                    if gain <= cfg.min_gain {
+                    let Some(gain) = gain.filter(|&g| g > cfg.min_gain) else {
                         continue;
-                    }
+                    };
                     let score = if cfg.score_noise > 0.0 {
                         gain + cfg.score_noise * rng.normal()
                     } else {
@@ -1163,6 +1202,51 @@ mod tests {
         let rows = (0..y.len() as u32).collect();
         let t = grow_tree(&cfg, &ctx, &g, rows, &mut Rng::new(0));
         (t, x, y)
+    }
+
+    #[test]
+    fn oblivious_leaves_respect_min_samples_and_min_child_weight() {
+        let (x, y) = step_data();
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 2).unwrap();
+        let binner = Binner::fit(&ds, &BinningConfig::default(), 1).unwrap();
+        let bins = binner.transform(&ds, 1).unwrap();
+        // A smooth target (x0 + x1): every level finds a split worth making.
+        let grad: Vec<f64> = (0..y.len()).map(|i| -(x[2 * i] + x[2 * i + 1])).collect();
+        // Hessians of 0.5: `min_child_weight` binds at half the row count.
+        let hess = vec![0.5; y.len()];
+        let g = Gradients {
+            k: 1,
+            grad: &grad,
+            hess: &hess,
+        };
+        let ctx = GrowContext {
+            bins: &bins,
+            feature_bins: &binner.features,
+            threads: 1,
+        };
+        let rows = || (0..y.len() as u32).collect::<Vec<_>>();
+        let grow = |min_samples_leaf: usize, min_hessian_leaf: f64| {
+            let cfg = TreeConfig {
+                growth: GrowthPolicy::Oblivious,
+                max_depth: Some(4),
+                min_samples_leaf,
+                min_hessian_leaf,
+                ..Default::default()
+            };
+            match grow_tree(&cfg, &ctx, &g, rows(), &mut Rng::new(0)) {
+                TreeModel::Oblivious(t) => t,
+                TreeModel::Standard(_) => unreachable!(),
+            }
+        };
+        let smallest = |t: &ObliviousTree| t.leaf_counts.iter().filter(|&&c| c > 0).min().copied();
+        // Unconstrained, a depth-4 tree on 200 rows has small leaves.
+        let free = grow(1, 0.0);
+        assert!(smallest(&free).unwrap() < 30, "{:?}", free.leaf_counts);
+        for (msl, mcw, bound) in [(30, 0.0, 30), (1, 15.0, 30)] {
+            let t = grow(msl, mcw);
+            assert!(!t.splits.is_empty());
+            assert!(smallest(&t).unwrap() >= bound, "{:?}", t.leaf_counts);
+        }
     }
 
     #[test]

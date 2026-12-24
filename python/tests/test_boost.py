@@ -277,3 +277,20 @@ def test_catboost_statistics_and_higher_order_combinations():
     np.testing.assert_allclose(phi.sum(axis=1), stats.decision_function(Xv.iloc[:20]), atol=1e-8)
     with pytest.raises(ValueError, match="cat_combinations"):
         BoostClassifier(cat_combinations=5).fit(Xt, yt)
+
+
+@pytest.mark.parametrize("growth", ["oblivious", "depthwise", "leafwise"])
+def test_leaf_size_limits_hold_for_every_growth(growth: str) -> None:
+    X, y = make_friedman1(n_samples=2000, noise=1.0, random_state=0)
+    params: dict[str, Any] = {"n_estimators": 10, "subsample": 1.0, "growth": growth}
+    if growth == "leafwise":
+        params["max_leaf_nodes"] = 31
+    for limits in ({"min_samples_leaf": 150}, {"min_child_weight": 150.0}):
+        model = BoostRegressor(**params, **limits).fit(X, y)
+        leaves = model.apply(X)
+        for t in range(leaves.shape[1]):
+            counts = np.bincount(leaves[:, t])
+            assert int(np.min(counts[counts > 0])) >= 150, (growth, limits, t)
+    # A huge minimum hessian leaves only the root: the prediction is constant.
+    flat = BoostRegressor(**params, min_child_weight=1e6).fit(X, y)
+    assert np.ptp(flat.predict(X)) == 0.0

@@ -36,6 +36,10 @@ Growth policy (``growth``)
    ``max_leaf_nodes``; ``oblivious`` uses one split per level for all
    nodes (CatBoost symmetric trees: fast inference, strong regularisation).
    Without a leaf limit, depth-wise and leaf-wise build the same tree.
+   A level's split applies to every node, so oblivious trees accept it only if
+   every non-empty leaf it creates keeps ``min_samples_leaf`` rows and
+   ``min_child_weight`` hessian; empty leaves are allowed (a split need not
+   separate every node). Large limits therefore make oblivious trees shallower.
 
 Splitter (``splitter``)
    ``best`` scans all bins; ``random`` evaluates one random threshold per
