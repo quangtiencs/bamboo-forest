@@ -9,8 +9,12 @@ makes the update invariant to the parameterisation.
 
 Each iteration fits one multi-output tree (shared structure, one leaf value per
 parameter) to the natural gradients by least squares, then a line search halves
-the step until the training negative log-likelihood decreases, and the step is
-shrunk by ``learning_rate``. Early stopping monitors the validation NLL.
+the step until the training negative log-likelihood does not increase, and the
+step is shrunk by ``learning_rate``. A tree for which even 1/2048 of the step
+raises the training NLL (a tree grown on a row subsample can point uphill for
+the full data) is dropped; training ends there if the next tree would be the
+same (no row or feature sampling, no random splits). Early stopping monitors
+the validation NLL (weighted when the eval set has sample weights).
 
 The scale parameters of a distribution overfit quickly (the training NLL keeps
 falling as predicted variances shrink), so early stopping is **on by default**:

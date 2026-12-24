@@ -13,7 +13,9 @@ use crate::metrics::EarlyStopping;
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
-use crate::tree::{Gradients, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned};
+use crate::tree::{
+    Gradients, LeafEstimation, Splitter, TreeConfig, TreeModel, grow_tree_partitioned,
+};
 
 /// Probabilistic regression hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -317,6 +319,12 @@ impl ProbabilisticRegressor {
         let mut best_iteration = None;
         let mut step = vec![0.0; n * p];
 
+        // Whether an iteration that leaves `theta` unchanged would grow the
+        // same tree again.
+        let same_tree_again = cfg.subsample >= 1.0
+            && cfg.tree.splitter == Splitter::Best
+            && cfg.tree.max_features.resolve(ds.n_features()) >= ds.n_features()
+            && !matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_));
         for it in 0..cfg.n_iter {
             // Element-wise, so chunking cannot change the result.
             parallel::for_each_chunk_mut(
@@ -349,13 +357,16 @@ impl ProbabilisticRegressor {
                         unsampled.push(i);
                     }
                 }
-                r
+                if r.len() < 2 {
+                    // Too few rows to split: grow this tree on all of them.
+                    unsampled.clear();
+                    (0..n as u32).collect()
+                } else {
+                    r
+                }
             } else {
                 (0..n as u32).collect()
             };
-            if rows.len() < 2 {
-                continue;
-            }
             // Least-squares fit to the (natural) gradient: g = grad, h = w gives
             // leaf value = -mean(grad), i.e. a descent direction.
             let g = Gradients {
@@ -388,16 +399,29 @@ impl ProbabilisticRegressor {
                     step[i * p..(i + 1) * p].copy_from_slice(v);
                 }
             }
-            // Line search: halve the scale until the training NLL decreases.
+            // Line search: halve the scale until the training NLL does not
+            // increase. When even 1/2048 of the step raises it (or makes it
+            // non-finite), the tree is not a descent direction for the full
+            // data: it is dropped. Training stops if the next tree would be the
+            // same one (no row or feature sampling, no random splits).
             let base = mean_nll(&d, y, upper, &theta, None, sample_weight, threads);
             let mut scale = 1.0;
-            loop {
+            let accepted = loop {
                 let shift = Some((step.as_slice(), scale));
                 let l = mean_nll(&d, y, upper, &theta, shift, sample_weight, threads);
-                if l.is_finite() && l <= base || scale < 1.0 / 1024.0 {
-                    break;
+                if l.is_finite() && l <= base {
+                    break true;
+                }
+                if scale < 1.0 / 1024.0 {
+                    break false;
                 }
                 scale *= 0.5;
+            };
+            if !accepted {
+                if same_tree_again {
+                    break;
+                }
+                continue;
             }
             let factor = scale * cfg.learning_rate;
             tree.scale(factor);
@@ -415,7 +439,9 @@ impl ProbabilisticRegressor {
                 history.push(score);
                 trees.push(tree);
                 if let Some(s) = stopper.as_mut() {
-                    let stop = s.update(it, score);
+                    // Index of the tree just added (equal to `it` unless
+                    // iterations were skipped).
+                    let stop = s.update(trees.len() - 1, score);
                     best_iteration = Some(s.best_iteration);
                     if stop {
                         break;
@@ -729,6 +755,37 @@ mod tests {
         assert!((params[2] - 1.8).abs() < 0.25, "loc {}", params[2]);
         assert!(params[1] < params[3], "scale must grow with x: {params:?}");
         assert!((params[3] - 1.0).abs() < 0.3, "scale {}", params[3]);
+    }
+
+    #[test]
+    fn line_search_never_raises_the_training_nll() {
+        // Trees grown on ~2% of the rows often point uphill for the full data
+        // once the fit has converged: such steps must not be taken.
+        let mut rng = Rng::new(9);
+        let n = 300;
+        let x: Vec<f64> = (0..n).map(|_| rng.next_f64()).collect();
+        let y: Vec<f64> = x.iter().map(|&a| a + 0.3 * rng.normal()).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Normal);
+        cfg.n_iter = 400;
+        cfg.subsample = 0.02;
+        cfg.learning_rate = 1.0;
+        let m = ProbabilisticRegressor::fit(&ds, &y, None, None, None, &cfg).unwrap();
+        let mut prev = f64::INFINITY;
+        for t in 0..=m.trees.len() {
+            let mut part = m.clone();
+            part.trees.truncate(t);
+            let theta = part.predict_raw(&ds, 1).unwrap();
+            let nll = mean_nll(&m.distribution, &y, None, &theta, None, None, 1);
+            assert!(
+                nll.is_finite() && nll <= prev + 1e-9,
+                "tree {t}: {nll} > {prev}"
+            );
+            prev = nll;
+        }
+        // Rejected trees are skipped, not the end of training: other samples
+        // still give descent directions.
+        assert!(m.trees.len() > 100, "{} trees", m.trees.len());
     }
 
     #[test]
