@@ -532,7 +532,7 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
     let mut outputs = Vec::new();
     let n_features = match model {
         Model::Pipeline(_) => {
-            return unsupported("models with a feature pipeline (geographic features)");
+            return unsupported("models with a feature pipeline (geographic or text features)");
         }
         Model::Forest(f) => {
             let k = f.n_outputs();

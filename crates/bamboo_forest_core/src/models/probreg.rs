@@ -34,8 +34,10 @@ pub struct ProbRegConfig {
 }
 
 impl ProbRegConfig {
-    /// NGBoost-like defaults (shallow trees, 500 iterations, lr 0.01 → we use 0.05
-    /// with a line search).
+    /// NGBoost-like defaults: depth-3 trees, 500 iterations and a learning rate
+    /// of 0.05 (NGBoost: 0.01) with a line search. The Python estimator raises
+    /// the iterations to 1000 because it stops early on held-out rows by
+    /// default; callers of the core without an eval set get these values.
     pub fn default_for(distribution: Distribution) -> Self {
         Self {
             distribution,

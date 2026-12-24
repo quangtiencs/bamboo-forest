@@ -667,7 +667,6 @@ impl Booster {
         self.base_score.len()
     }
 
-    /// Raw scores (`n x k`) using the first `n_iter` trees (all when `None`).
     /// Leaf index of every row in every tree, row-major `n x n_trees`.
     pub fn apply(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<u32>> {
         ds.check_schema(&self.specs)?;
@@ -679,6 +678,7 @@ impl Booster {
         Ok(super::leaf_indices(&self.trees, &encoded, n_jobs))
     }
 
+    /// Raw scores (`n x k`) using the first `n_iter` trees (all when `None`).
     pub fn predict_raw(
         &self,
         ds: &Dataset<'_>,

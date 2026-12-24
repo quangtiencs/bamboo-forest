@@ -208,23 +208,6 @@ pub fn kind(model: &Model) -> &'static str {
     }
 }
 
-/// Compute a prediction view; returns `(values, n_columns)` (row-major).
-///
-/// Views: forest — `predict`, `leaves`, `shap`, `quantile` (one level per row in
-/// `y`; needs `store_leaf_targets`); boost — `predict`, `raw`, `leaves`, `shap`;
-/// isolation —
-/// `score_samples`, `decision_function`; target encoder — `transform`, `ordered`
-/// (leakage-free training encoding, needs `y`); embedding — `leaves` (global one-hot
-/// column per tree); density — `density`, `log_density`; probreg — `predict`
-/// (mean, `n x d` for a `d`-dimensional distribution), `params`, `raw`,
-/// `variance` (marginal, `n x d`), `covariance` (`n x d x d`), `leaves`, `shap`. `leaves` is the leaf
-/// index of each row in each tree (`n x n_trees`). `shap` is row-major
-/// `n x (n_features + 1) x k` SHAP values of the raw output (`shap_interactions`:
-/// `n x (n_features + 1) x (n_features + 1) x k` interaction values) (forest: prediction;
-/// boost: raw score; probreg: raw parameters), the last column holding the
-/// expected value. `n_iter` limits boosting iterations. `y` is required by the
-/// probreg `nll` and `cdf` views (outcomes) and `quantile` view (one level in
-/// `[0, 1]` per row).
 /// Trees of the supervised ensembles.
 fn supervised_trees(model: &Model) -> Option<&[crate::tree::TreeModel]> {
     match model {
@@ -390,6 +373,31 @@ pub fn shap_interventional(
     })
 }
 
+/// Compute a prediction view; returns `(values, n_columns)` (row-major).
+///
+/// Views by model:
+///
+/// * forest: `predict` (means or class probabilities), `quantile` (needs
+///   `store_leaf_targets`);
+/// * boost: `predict` (response scale), `raw` (raw scores);
+/// * probreg: `predict` (mean, `n x d` for a `d`-dimensional distribution),
+///   `params`, `raw`, `variance` (marginal, `n x d`), `covariance`
+///   (`n x d x d`), `cdf`, `quantile`, `nll`, `crps`;
+/// * forest, boost and probreg: `leaves` (leaf index of each row in each tree,
+///   `n x n_trees`), `leaf_columns` (the same as global one-hot column
+///   indices), `shap` (`n x (n_features + 1) x k` SHAP values of the raw output:
+///   forest prediction, boosting raw score, probreg raw parameters; the last
+///   column holds the expected value) and `shap_interactions`
+///   (`n x (n_features + 1) x (n_features + 1) x k`);
+/// * isolation: `score_samples`, `decision_function`;
+/// * embedding: `leaves` (global one-hot column of each row in each tree);
+/// * density: `density`, `log_density`;
+/// * target encoder: `transform`, `ordered` (leakage-free training encoding);
+///   frequency encoder: `transform`.
+///
+/// `y` holds one value per row for the views that need it: the outcomes of the
+/// probreg `cdf`, `nll` and `crps` views, the levels in `[0, 1]` of the
+/// `quantile` views and the targets of the encoder's `ordered` view.
 pub fn predict(
     model: &Model,
     data: &Dataset<'_>,
