@@ -449,12 +449,8 @@ impl IsolationForest {
         cfg: &IsolationConfig,
     ) -> Result<Self> {
         ensure_param!(cfg.n_trees >= 1, "n_trees must be >= 1");
+        crate::data::check_sample_weight(sample_weight, ds.n_rows(), "sample_weight")?;
         if let Some(w) = sample_weight {
-            ensure_data!(w.len() == ds.n_rows(), "sample_weight length mismatch");
-            ensure_data!(
-                w.iter().all(|v| v.is_finite() && *v >= 0.0),
-                "sample_weight must be finite and >= 0"
-            );
             ensure_data!(
                 w.iter().filter(|&&v| v > 0.0).count() >= 2,
                 "need at least two rows with positive weight"

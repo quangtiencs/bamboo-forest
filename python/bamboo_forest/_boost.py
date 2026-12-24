@@ -68,8 +68,8 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
                     "eval_set must be (X_val, y_val) or (X_val, y_val, sample_weight_val)"
                 )
             Xv, yv = eval_set[0], eval_set[1]
-            wv = None if len(eval_set) == 2 else np.ascontiguousarray(eval_set[2], dtype=np.float64)
             yv = encode_y(np.asarray(yv), fitting=False)
+            wv = None if len(eval_set) == 2 else check_sample_weight(eval_set[2], len(yv))
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), wv)
         if self.early_stopping_rounds is not None and eval_data is None:
             raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")

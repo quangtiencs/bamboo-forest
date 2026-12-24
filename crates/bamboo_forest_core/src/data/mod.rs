@@ -381,6 +381,29 @@ impl ColumnData<'_> {
     }
 }
 
+/// Check optional sample weights of `n_rows` rows: one finite, non-negative
+/// value per row, not all zero. `what` names them in errors (e.g.
+/// `"eval sample_weight"`).
+pub fn check_sample_weight(weights: Option<&[f64]>, n_rows: usize, what: &str) -> Result<()> {
+    let Some(w) = weights else {
+        return Ok(());
+    };
+    ensure_data!(
+        w.len() == n_rows,
+        "{what} has {} values for {n_rows} rows",
+        w.len()
+    );
+    ensure_data!(
+        w.iter().all(|v| v.is_finite() && *v >= 0.0),
+        "{what} must be finite and >= 0"
+    );
+    ensure_data!(
+        n_rows == 0 || w.iter().any(|&v| v > 0.0),
+        "{what} must have a positive value"
+    );
+    Ok(())
+}
+
 /// Name and kind of a feature, stored inside fitted models.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeatureSpec {
@@ -536,6 +559,20 @@ impl<'a> Dataset<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sample_weights_are_checked() {
+        assert!(check_sample_weight(None, 3, "w").is_ok());
+        assert!(check_sample_weight(Some(&[1.0, 0.0, 2.0]), 3, "w").is_ok());
+        for bad in [
+            &[1.0, 2.0][..],
+            &[1.0, -1.0, 1.0],
+            &[1.0, f64::NAN, 1.0],
+            &[0.0; 3],
+        ] {
+            assert!(check_sample_weight(Some(bad), 3, "w").is_err(), "{bad:?}");
+        }
+    }
 
     #[test]
     fn strided_views_read_row_major() {

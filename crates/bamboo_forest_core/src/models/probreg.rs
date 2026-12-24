@@ -162,9 +162,14 @@ fn censored_init(
     t
 }
 
-/// Early-stopping data: `(dataset, y, upper)` (censoring bounds as in
-/// [`ProbabilisticRegressor::fit`]).
-pub type EvalData<'a, 'b> = (&'b Dataset<'a>, &'b [f64], Option<&'b [f64]>);
+/// Early-stopping data: `(dataset, y, upper, sample_weight)` (censoring bounds
+/// as in [`ProbabilisticRegressor::fit`]; the weights weigh the eval NLL).
+pub type EvalData<'a, 'b> = (
+    &'b Dataset<'a>,
+    &'b [f64],
+    Option<&'b [f64]>,
+    Option<&'b [f64]>,
+);
 
 /// NLL of row `i` (`dim` target values; censored rows are univariate).
 #[inline]
@@ -252,6 +257,7 @@ impl ProbabilisticRegressor {
             dim
         );
         validate_targets(&d, y, upper)?;
+        crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
         let p = d.n_params();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let binning = BinningConfig {
@@ -285,15 +291,16 @@ impl ProbabilisticRegressor {
         };
         let mut theta: Vec<f64> = (0..n).flat_map(|_| base_params.iter().copied()).collect();
         let mut eval_state = match eval {
-            Some((ed, ey, ec)) => {
+            Some((ed, ey, ec, ew)) => {
                 ed.check_schema(&ds.specs())?;
                 ensure_data!(ey.len() == ed.n_rows() * dim, "eval target length mismatch");
                 validate_targets(&d, ey, ec)?;
+                crate::data::check_sample_weight(ew, ed.n_rows(), "eval sample_weight")?;
                 let eb = binner.transform(ed, cfg.n_jobs)?;
                 let et: Vec<f64> = (0..ed.n_rows())
                     .flat_map(|_| base_params.iter().copied())
                     .collect();
-                Some((eb, et, ey, ec))
+                Some((eb, et, ey, ec, ew))
             }
             None => None,
         };
@@ -397,14 +404,14 @@ impl ProbabilisticRegressor {
             for i in 0..n * p {
                 theta[i] += factor * step[i];
             }
-            if let Some((eb, et, ey, ec)) = eval_state.as_mut() {
+            if let Some((eb, et, ey, ec, ew)) = eval_state.as_mut() {
                 for i in 0..ey.len() / dim {
                     let v = tree.leaf_value(tree.leaf_index_binned(eb, i));
                     for j in 0..p {
                         et[i * p + j] += v[j];
                     }
                 }
-                let score = mean_nll(&d, ey, *ec, et, None, None, threads);
+                let score = mean_nll(&d, ey, *ec, et, None, *ew, threads);
                 history.push(score);
                 trees.push(tree);
                 if let Some(s) = stopper.as_mut() {
@@ -722,6 +729,41 @@ mod tests {
         assert!((params[2] - 1.8).abs() < 0.25, "loc {}", params[2]);
         assert!(params[1] < params[3], "scale must grow with x: {params:?}");
         assert!((params[3] - 1.0).abs() < 0.3, "scale {}", params[3]);
+    }
+
+    #[test]
+    fn eval_weights_weigh_the_eval_nll() {
+        let mut rng = Rng::new(3);
+        let n = 400;
+        let x: Vec<f64> = (0..n).map(|_| rng.next_f64()).collect();
+        let y: Vec<f64> = x.iter().map(|&a| a + 0.2 * rng.normal()).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 1).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Normal);
+        cfg.n_iter = 20;
+        // Zero weight on the second half == evaluating on the first half only.
+        let w: Vec<f64> = (0..n).map(|i| f64::from(i < n / 2)).collect();
+        let weighted =
+            ProbabilisticRegressor::fit(&ds, &y, None, None, Some((&ds, &y, None, Some(&w))), &cfg)
+                .unwrap();
+        let half = Dataset::from_row_major_f64(&x[..n / 2], n / 2, 1).unwrap();
+        let first = ProbabilisticRegressor::fit(
+            &ds,
+            &y,
+            None,
+            None,
+            Some((&half, &y[..n / 2], None, None)),
+            &cfg,
+        )
+        .unwrap();
+        for (a, b) in weighted.eval_history.iter().zip(&first.eval_history) {
+            assert!((a - b).abs() < 1e-12, "{a} vs {b}");
+        }
+        // Bad weights are errors, not panics.
+        for bad in [vec![1.0; 3], vec![-1.0; n]] {
+            assert!(ProbabilisticRegressor::fit(&ds, &y, Some(&bad), None, None, &cfg).is_err());
+            let ev = Some((&ds, &y[..], None, Some(&bad[..])));
+            assert!(ProbabilisticRegressor::fit(&ds, &y, None, None, ev, &cfg).is_err());
+        }
     }
 
     #[test]

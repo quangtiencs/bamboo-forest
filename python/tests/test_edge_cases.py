@@ -69,3 +69,40 @@ def test_degenerate_input_never_panics(name: str, case: str) -> None:
             if hasattr(est, method):
                 with contextlib.suppress(ValueError, TypeError):
                     getattr(est, method)(x)
+
+
+@pytest.mark.parametrize("kind", ["forest", "boost", "probreg", "isolation"])
+@pytest.mark.parametrize("weights", [np.ones(7), -np.ones(_N), np.full(_N, np.nan), np.zeros(_N)])
+def test_core_rejects_bad_sample_weights(kind: str, weights: np.ndarray) -> None:
+    # The bindings check weights too; the core must not panic without them (wasm aborts).
+    from bamboo_forest import _core
+    from bamboo_forest._data import infer_schema, to_core_columns
+
+    x = _RNG.normal(size=(_N, 3))
+    columns = to_core_columns(x, infer_schema(x))
+    y = None if kind == "isolation" else _RNG.uniform(1, 2, _N)
+    with pytest.raises(ValueError, match="sample_weight"):
+        _core.CoreModel.fit(kind, columns, "{}", y=y, sample_weight=weights)
+
+
+def test_eval_set_weights_are_checked() -> None:
+    x, y = _RNG.normal(size=(_N, 3)), _RNG.uniform(1, 2, _N)
+    model = bamboo_forest.BoostRegressor(n_estimators=3)
+    for wv in (np.ones(7), -np.ones(10)):
+        with pytest.raises(ValueError, match="sample_weight"):
+            model.fit(x, y, eval_set=(x[:10], y[:10], wv))
+    # The core checks them as well, for callers that skip the Python layer.
+    from bamboo_forest import _core
+    from bamboo_forest._data import infer_schema, to_core_columns
+
+    columns = to_core_columns(x, infer_schema(x))
+    with pytest.raises(ValueError, match="eval sample_weight"):
+        _core.CoreModel.fit(
+            "boost",
+            columns,
+            "{}",
+            y=y,
+            eval_columns=columns,
+            eval_y=y,
+            eval_sample_weight=np.ones(7),
+        )

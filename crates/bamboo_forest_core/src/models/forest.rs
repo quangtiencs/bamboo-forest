@@ -245,12 +245,7 @@ impl RandomForest {
                 "class codes must be integers in [0, n_classes)"
             );
         }
-        if let Some(w) = sample_weight {
-            ensure_data!(
-                w.len() == n && w.iter().all(|&v| v >= 0.0 && v.is_finite()),
-                "invalid sample_weight"
-            );
-        }
+        crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
 
         let binning = BinningConfig {
             seed: cfg.seed,

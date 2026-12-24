@@ -257,12 +257,7 @@ impl Booster {
             tw
         );
         cfg.loss.validate(y)?;
-        if let Some(w) = sample_weight {
-            ensure_data!(
-                w.len() == n && w.iter().all(|&v| v >= 0.0 && v.is_finite()),
-                "invalid sample_weight"
-            );
-        }
+        crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
         let k = cfg.loss.n_outputs();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         ensure_param!(cfg.cat_prior_weight > 0.0, "cat_prior_weight must be > 0");
@@ -276,6 +271,11 @@ impl Booster {
         );
         if let Some(e) = &eval {
             e.data.check_schema(&ds.specs())?;
+            crate::data::check_sample_weight(
+                e.sample_weight,
+                e.data.n_rows(),
+                "eval sample_weight",
+            )?;
         }
         let is_categorical: Vec<bool> = (0..ds.n_features())
             .map(|j| matches!(ds.column(j), ColumnData::Categorical(_)))

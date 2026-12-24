@@ -164,7 +164,7 @@ fn fit_model(
         "probreg" => {
             let cfg = params::probreg_config(&mut p)?;
             p.finish()?;
-            let ev = eval.map(|e| (e.data, e.y, e.y_upper));
+            let ev = eval.map(|e| (e.data, e.y, e.y_upper, e.sample_weight));
             Model::ProbReg(ProbabilisticRegressor::fit(
                 data,
                 need_y()?,
