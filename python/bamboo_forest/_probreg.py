@@ -79,6 +79,10 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
         n_estimators: int = 1000,
         learning_rate: float = 0.05,
         growth: str = "depthwise",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         max_depth: int | None = 3,
         max_leaf_nodes: int | None = None,
         min_samples_leaf: int = 1,
@@ -106,6 +110,10 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.max_depth = max_depth
         self.max_leaf_nodes = max_leaf_nodes
         self.min_samples_leaf = min_samples_leaf

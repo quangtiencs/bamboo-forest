@@ -343,6 +343,11 @@ impl Ensemble {
 
     /// Append an interior node whose children are filled in later.
     fn add_node(&mut self, split: &Split) -> Result<usize> {
+        if split.is_oblique() {
+            return Err(BambooForestError::Unsupported(
+                "ONNX export of oblique splits (a tree ensemble node reads one feature)".into(),
+            ));
+        }
         let id = self.modes.len();
         self.features.push(i64::from(split.feature));
         self.missing_true.push(i64::from(split.default_left));
@@ -363,6 +368,7 @@ impl Ensemble {
                 }
                 self.members.push(f64::NAN);
             }
+            SplitCondition::Oblique(_) => unreachable!("rejected above"),
         }
         self.true_ids.push(0);
         self.true_leaf.push(0);

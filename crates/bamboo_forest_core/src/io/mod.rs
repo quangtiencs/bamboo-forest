@@ -41,8 +41,9 @@ use codec::{Reader, Writer};
 /// background Gaussian; 5 = forests may store per-leaf training targets;
 /// 6 = isolation forests may store SCiForest range checks; 7 = forests may store
 /// their row sampling (out-of-bag proximities); 8 = boosters store categorical
-/// combinations; 9 = boosters store category frequencies.
-pub const FORMAT_VERSION: u32 = 9;
+/// combinations; 9 = boosters store category frequencies; 10 = splits may be
+/// oblique (sparse projections, the bin edges they read stored once per model).
+pub const FORMAT_VERSION: u32 = 10;
 const MAGIC: &[u8; 8] = b"BAMBOOML";
 
 /// Any serialisable model.

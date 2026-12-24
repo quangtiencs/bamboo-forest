@@ -3,8 +3,10 @@
 //! Every split stores its condition twice: in *bin space* (used during training
 //! and for fast binned prediction) and in *raw space* (thresholds / category codes,
 //! used for prediction on raw data so that no binner is needed at inference time).
+//! Oblique splits store a [`Projection`] that reads either space.
 
 use super::bitset::Bitset;
+use super::oblique::Projection;
 use crate::binning::{BinColumn, BinnedMatrix};
 use crate::data::{ColumnData, Dataset};
 
@@ -18,6 +20,9 @@ pub enum SplitCondition {
         bins_left: Bitset,
         codes_left: Bitset,
     },
+    /// A sparse projection of several numerical features (`feature` is the first
+    /// one): `projection <= threshold`.
+    Oblique(Box<Projection>),
 }
 
 /// A split on one feature.
@@ -32,9 +37,34 @@ pub struct Split {
 }
 
 impl Split {
-    /// Does raw row `row` go left?
+    /// Whether the split combines several features.
+    #[inline]
+    pub fn is_oblique(&self) -> bool {
+        matches!(self.condition, SplitCondition::Oblique(_))
+    }
+
+    /// Features the split reads.
+    pub fn features(&self) -> Vec<u32> {
+        match &self.condition {
+            SplitCondition::Oblique(p) => p.features.clone(),
+            _ => vec![self.feature],
+        }
+    }
+
+    /// Does raw row `row` of `ds` go left?
+    #[inline]
+    pub fn goes_left_row(&self, ds: &Dataset<'_>, row: usize) -> bool {
+        match &self.condition {
+            SplitCondition::Oblique(p) => p.goes_left(p.value(ds, row), self.default_left),
+            _ => self.goes_left(ds.column(self.feature as usize), row),
+        }
+    }
+
+    /// Does raw row `row` go left? (Single-feature splits: an oblique split
+    /// needs [`Self::goes_left_row`].)
     #[inline]
     pub fn goes_left(&self, column: &ColumnData<'_>, row: usize) -> bool {
+        debug_assert!(!self.is_oblique(), "oblique splits read several columns");
         match (&self.condition, column) {
             (SplitCondition::Numerical { threshold, .. }, ColumnData::Numerical(v)) => {
                 let x = v.get(row);
@@ -57,6 +87,9 @@ impl Split {
     /// Does binned row `row` go left?
     #[inline]
     pub fn goes_left_binned(&self, bins: &BinnedMatrix, row: usize) -> bool {
+        if let SplitCondition::Oblique(p) = &self.condition {
+            return p.goes_left(p.value_binned(bins, row), self.default_left);
+        }
         let b = bins.get(row, self.feature as usize);
         if b == self.missing_bin as usize {
             return self.default_left;
@@ -64,6 +97,7 @@ impl Split {
         match &self.condition {
             SplitCondition::Numerical { bin_threshold, .. } => b <= *bin_threshold as usize,
             SplitCondition::Categorical { bins_left, .. } => bins_left.contains(b),
+            SplitCondition::Oblique(_) => unreachable!("handled above"),
         }
     }
 
@@ -79,6 +113,7 @@ impl Split {
                             b <= *bin_threshold as usize
                         }
                         SplitCondition::Categorical { bins_left, .. } => bins_left.contains(b),
+                        SplitCondition::Oblique(_) => self.default_left,
                     }
                 };
                 u32::from(!left)
@@ -123,7 +158,7 @@ impl Tree {
             match &n.split {
                 None => return n.leaf as usize,
                 Some(s) => {
-                    let left = s.goes_left(ds.column(s.feature as usize), row);
+                    let left = s.goes_left_row(ds, row);
                     i = if left { n.left } else { n.right } as usize;
                 }
             }
@@ -191,7 +226,7 @@ impl ObliviousTree {
     pub fn leaf_index(&self, ds: &Dataset<'_>, row: usize) -> usize {
         let mut idx = 0usize;
         for (d, s) in self.splits.iter().enumerate() {
-            if !s.goes_left(ds.column(s.feature as usize), row) {
+            if !s.goes_left_row(ds, row) {
                 idx |= 1 << d;
             }
         }
@@ -220,6 +255,12 @@ impl ObliviousTree {
     ) {
         out.fill(0);
         for (d, s) in self.splits.iter().enumerate() {
+            if s.is_oblique() {
+                for (j, o) in out.iter_mut().enumerate() {
+                    *o |= u32::from(!s.goes_left_binned(bins, row(j))) << d;
+                }
+                continue;
+            }
             let f = s.feature as usize;
             let table = s.right_table(bins.n_bins[f]);
             match &bins.columns[f] {
@@ -352,21 +393,42 @@ impl TreeModel {
         }
     }
 
-    /// Add split gains into `importance[feature]`.
+    /// Add split gains into `importance[feature]` (an oblique split shares its
+    /// gain equally among its features).
     pub fn add_gain_importance(&self, importance: &mut [f64]) {
+        let mut add = |s: &Split, gain: f64| match &s.condition {
+            SplitCondition::Oblique(p) => {
+                let share = gain / p.features.len() as f64;
+                for &f in &p.features {
+                    importance[f as usize] += share;
+                }
+            }
+            _ => importance[s.feature as usize] += gain,
+        };
         match self {
             Self::Standard(t) => {
                 for n in &t.nodes {
                     if let Some(s) = &n.split {
-                        importance[s.feature as usize] += n.gain;
+                        add(s, n.gain);
                     }
                 }
             }
             Self::Oblivious(t) => {
                 for (s, g) in t.splits.iter().zip(&t.gains) {
-                    importance[s.feature as usize] += g;
+                    add(s, *g);
                 }
             }
+        }
+    }
+
+    /// Whether some split of the tree is oblique.
+    pub fn has_oblique(&self) -> bool {
+        match self {
+            Self::Standard(t) => t
+                .nodes
+                .iter()
+                .any(|n| n.split.as_ref().is_some_and(Split::is_oblique)),
+            Self::Oblivious(t) => t.splits.iter().any(Split::is_oblique),
         }
     }
 }

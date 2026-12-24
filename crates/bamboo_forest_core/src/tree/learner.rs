@@ -10,6 +10,7 @@ use super::bitset::Bitset;
 use super::config::{Bounds, GrowthPolicy, Interactions, LeafEstimation, TreeConfig};
 use super::histogram::{self, Histogram};
 use super::model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
+use super::oblique::{self, ObliqueBasis, Projection};
 use super::split::{
     Candidate, CandidateKind, SplitContext, bounded_score, constrained_gain, leaf_value_1,
     leaf_values, score,
@@ -32,6 +33,8 @@ pub struct GrowContext<'a> {
     pub bins: &'a BinnedMatrix,
     pub feature_bins: &'a [FeatureBins],
     pub threads: usize,
+    /// Sparse oblique splits (`None`: axis-aligned only).
+    pub oblique: Option<&'a ObliqueBasis>,
 }
 
 fn totals(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
@@ -60,6 +63,14 @@ fn totals(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
 
 /// Convert a bin-space candidate into a split with raw thresholds / codes.
 fn to_split(c: &Candidate, fb: &FeatureBins) -> Split {
+    if let CandidateKind::Oblique(p) = &c.kind {
+        return Split {
+            feature: c.feature as u32,
+            condition: SplitCondition::Oblique(p.clone()),
+            default_left: c.default_left,
+            missing_bin: 0,
+        };
+    }
     let missing_bin = (fb.n_bins() - 1) as u32;
     let condition = match (&c.kind, fb) {
         (CandidateKind::Numerical { bin }, FeatureBins::Numerical { edges }) => {
@@ -128,6 +139,21 @@ fn split_u8(src_dst: &mut [u32], col: &[u8], table: &[u8; 256], right: &mut [u32
 
 /// Partition `rows` in place: rows going left first. Returns the left count.
 fn partition(rows: &mut [u32], c: &Candidate, bins: &BinnedMatrix) -> usize {
+    if let CandidateKind::Oblique(p) = &c.kind {
+        let mut right = Vec::new();
+        let mut nl = 0;
+        for i in 0..rows.len() {
+            let r = rows[i];
+            if p.goes_left(p.value_binned(bins, r as usize), c.default_left) {
+                rows[nl] = r;
+                nl += 1;
+            } else {
+                right.push(r);
+            }
+        }
+        rows[nl..].copy_from_slice(&right);
+        return nl;
+    }
     let col = &bins.columns[c.feature];
     let missing = bins.n_bins[c.feature] - 1;
     if let BinColumn::U8(v) = col {
@@ -271,6 +297,57 @@ fn candidate_features(
                 .collect();
             f.sort_unstable();
             f
+        }
+    }
+}
+
+/// Replace `best` by the best split of `projections` (thresholds on the node's
+/// projected values) when it gains more.
+#[allow(clippy::too_many_arguments)]
+fn eval_projections(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    ob: &ObliqueBasis,
+    split_ctx: &SplitContext<'_>,
+    g: &Gradients<'_>,
+    node_rows: &[u32],
+    total: &[f64],
+    bounds: Bounds,
+    projections: Vec<Projection>,
+    rng: &mut Rng,
+    best: &mut Option<Candidate>,
+) {
+    let k = g.k;
+    // Per-candidate generators keep the result independent of the thread count.
+    let seeds: Vec<u64> = projections.iter().map(|_| rng.next_u64()).collect();
+    let work = node_rows.len() * projections.iter().map(|p| p.features.len()).sum::<usize>();
+    let threads = if work < 1 << 15 { 1 } else { ctx.threads };
+    let found = crate::parallel::map_indexed(projections.len(), threads, |i| {
+        let mut proj_rng = Rng::new(seeds[i]);
+        oblique::best_threshold(
+            split_ctx,
+            &projections[i],
+            ctx.bins,
+            node_rows,
+            g,
+            total,
+            bounds,
+            ob.max_buckets,
+            &mut proj_rng,
+        )
+    });
+    for (p, found) in projections.into_iter().zip(found) {
+        if let Some((gain, threshold, default_left)) = found
+            && gain > cfg.min_gain
+            && gain > 1e-12 * total[2 * k]
+            && best.as_ref().is_none_or(|b| gain > b.gain)
+        {
+            *best = Some(Candidate {
+                feature: p.features[0] as usize,
+                kind: CandidateKind::Oblique(Box::new(Projection { threshold, ..p })),
+                default_left,
+                gain,
+            });
         }
     }
 }
@@ -442,6 +519,7 @@ fn grow_standard(
     let k = g.k;
     let bins = ctx.bins;
     let n_features = bins.n_features();
+    // Oblique nodes build histograms for their few axis-aligned candidates only.
     let full_hist = cfg.max_features.resolve(n_features) >= n_features;
     let all_features: Vec<usize> = (0..n_features).collect();
     let inter = Interactions::new(&cfg.interactions, n_features);
@@ -567,6 +645,34 @@ fn grow_standard(
             {
                 best = Some(c);
             }
+        }
+        if let Some(ob) = ctx.oblique {
+            // Oblique directions on top of the axis-aligned candidates.
+            let pool: Vec<usize> = ob
+                .numerical
+                .iter()
+                .copied()
+                .filter(|&f| varies(&bins.columns[f], node_rows))
+                .collect();
+            let projections: Vec<Projection> = ob
+                .sample(&pool, ob.n_directions(cfg), rng)
+                .into_iter()
+                .filter(|d| d.len() >= 2)
+                .map(|d| ob.projection(&d))
+                .collect();
+            eval_projections(
+                cfg,
+                ctx,
+                ob,
+                &split_ctx,
+                g,
+                node_rows,
+                total,
+                bounds,
+                projections,
+                rng,
+                &mut best,
+            );
         }
         open.best = best;
         if !full_hist {
@@ -821,6 +927,144 @@ fn child_bounds(
     new_bounds
 }
 
+/// Best threshold of projection `proj` for an oblivious level whose segments
+/// `segs` of `rows` have totals `seg_totals`: `(score, threshold, default_left)`.
+/// The projections of all rows are bucketed once, then every threshold sums the
+/// segments' gains, as for a feature's bins.
+#[allow(clippy::too_many_arguments)]
+fn best_oblique_level(
+    cfg: &TreeConfig,
+    proj: &Projection,
+    bins: &BinnedMatrix,
+    g: &Gradients<'_>,
+    rows: &[u32],
+    segs: &[(usize, usize)],
+    seg_totals: &[Vec<f64>],
+    parent_scores: &[f64],
+    seg_bounds: &[Bounds],
+    parent_scale: f64,
+    max_buckets: usize,
+    rng: &mut Rng,
+) -> Option<(f64, f64, bool)> {
+    let k = g.k;
+    let s = 2 * k + 1;
+    // Projection of every position of `rows` (a row may appear more than once).
+    let z: Vec<Option<f64>> = rows
+        .iter()
+        .map(|&r| proj.value_binned(bins, r as usize))
+        .collect();
+    let val = |p: u32| z[p as usize].unwrap_or(f64::NAN);
+    let mut order: Vec<u32> = (0..rows.len() as u32)
+        .filter(|&p| z[p as usize].is_some())
+        .collect();
+    order.sort_unstable_by(|&a, &b| val(a).total_cmp(&val(b)).then(a.cmp(&b)));
+    let distinct = order.windows(2).filter(|w| val(w[0]) != val(w[1])).count()
+        + usize::from(!order.is_empty());
+    if distinct < 2 {
+        return None;
+    }
+    let target = if distinct <= max_buckets {
+        0
+    } else {
+        order.len().div_ceil(max_buckets)
+    };
+    let mut bucket = vec![u32::MAX; rows.len()];
+    let (mut lower, mut upper): (Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new());
+    let mut count = 0usize;
+    for (i, &p) in order.iter().enumerate() {
+        let v = val(p);
+        if i == 0 || (v != val(order[i - 1]) && count >= target) {
+            lower.push(v);
+            upper.push(v);
+            count = 0;
+        }
+        *upper.last_mut().expect("a bucket exists") = v;
+        bucket[p as usize] = (lower.len() - 1) as u32;
+        count += 1;
+    }
+    let nb = lower.len();
+    // Per-segment prefix sums over buckets (`nb` = missing).
+    let mut has_missing = false;
+    let prefix: Vec<(Vec<f64>, Vec<f64>)> = segs
+        .iter()
+        .map(|&(st, en)| {
+            let mut h = vec![0.0; nb * s];
+            let mut miss = vec![0.0; s];
+            for p in st..en {
+                let r = rows[p] as usize;
+                let e = match bucket[p] {
+                    u32::MAX => &mut miss[..],
+                    b => &mut h[b as usize * s..(b as usize + 1) * s],
+                };
+                for j in 0..k {
+                    e[j] += g.grad[r * k + j];
+                    e[k + j] += g.hess[r * k + j];
+                }
+                e[2 * k] += 1.0;
+            }
+            has_missing |= miss[2 * k] > 0.0;
+            let mut c = vec![0.0; (nb + 1) * s];
+            for b in 0..nb {
+                for i in 0..s {
+                    c[(b + 1) * s + i] = c[b * s + i] + h[b * s + i];
+                }
+            }
+            (c, miss)
+        })
+        .collect();
+    let thresholds: Vec<usize> = match cfg.splitter {
+        super::config::Splitter::Best => (0..nb - 1).collect(),
+        super::config::Splitter::Random => vec![rng.below(nb - 1)],
+    };
+    let directions: &[bool] = if has_missing { &[false, true] } else { &[true] };
+    let floor = cfg.min_gain.max(ROUNDING * parent_scale);
+    let mut left = vec![0.0; s];
+    let mut best: Option<(f64, usize, bool)> = None;
+    for &b in &thresholds {
+        for &default_left in directions {
+            let mut gain = Some(0.0);
+            for (si, (c, miss)) in prefix.iter().enumerate() {
+                left.copy_from_slice(&c[(b + 1) * s..(b + 2) * s]);
+                if default_left && has_missing {
+                    for i in 0..s {
+                        left[i] += miss[i];
+                    }
+                }
+                gain = gain
+                    .zip(segment_gain(
+                        &left,
+                        &seg_totals[si],
+                        parent_scores[si],
+                        k,
+                        cfg,
+                        0,
+                        seg_bounds[si],
+                    ))
+                    .map(|(a, b)| a + b);
+                if gain.is_none() {
+                    break;
+                }
+            }
+            let Some(gain) = gain.filter(|&g| g > floor) else {
+                continue;
+            };
+            let score = if cfg.score_noise > 0.0 {
+                gain + cfg.score_noise * rng.normal()
+            } else {
+                gain
+            };
+            if best.is_none_or(|c| score > c.0) {
+                best = Some((score, b, default_left));
+            }
+        }
+    }
+    let (score, b, default_left) = best?;
+    let (a, c) = (upper[b], lower[b + 1]);
+    let mid = a + (c - a) * 0.5;
+    let threshold = if mid >= a && mid < c { mid } else { a };
+    Some((score, threshold, default_left))
+}
+
 fn grow_oblivious(
     cfg: &TreeConfig,
     ctx: &GrowContext<'_>,
@@ -853,9 +1097,32 @@ fn grow_oblivious(
 
     let inter = Interactions::new(&cfg.interactions, n_features);
     let mut active = inter.as_ref().map(Interactions::root).unwrap_or_default();
+    // Oblique levels: numerical features that vary over the tree's rows.
+    let pool: Vec<usize> = ctx.oblique.map_or_else(Vec::new, |ob| {
+        ob.numerical
+            .iter()
+            .copied()
+            .filter(|&f| varies(&bins.columns[f], &rows))
+            .collect()
+    });
     for _level in 0..depth {
         let allowed = inter.as_ref().map(|it| it.allowed(&active));
-        let features = candidate_features(n_features, cfg, allowed, rng);
+        let (features, projections) = match ctx.oblique {
+            Some(ob) => {
+                let features = candidate_features(n_features, cfg, allowed, rng);
+                let projections = ob
+                    .sample(&pool, ob.n_directions(cfg), rng)
+                    .into_iter()
+                    .filter(|d| d.len() >= 2)
+                    .map(|d| ob.projection(&d))
+                    .collect();
+                (features, projections)
+            }
+            None => (
+                candidate_features(n_features, cfg, allowed, rng),
+                Vec::new(),
+            ),
+        };
         let parent_scores: Vec<f64> = seg_totals
             .iter()
             .zip(&seg_bounds)
@@ -1153,6 +1420,39 @@ fn grow_oblivious(
                 best = Some(c);
             }
         }
+        if let Some(ob) = ctx.oblique {
+            let proj_seeds: Vec<u64> = projections.iter().map(|_| rng.next_u64()).collect();
+            let work = rows.len() * projections.iter().map(|p| p.features.len()).sum::<usize>();
+            let threads = if work < 1 << 15 { 1 } else { ctx.threads };
+            let found = crate::parallel::map_indexed(projections.len(), threads, |i| {
+                best_oblique_level(
+                    cfg,
+                    &projections[i],
+                    bins,
+                    g,
+                    &rows,
+                    &segs,
+                    &seg_totals,
+                    &parent_scores,
+                    &seg_bounds,
+                    parent_scale,
+                    ob.max_buckets,
+                    &mut Rng::new(proj_seeds[i]),
+                )
+            });
+            for (p, found) in projections.into_iter().zip(found) {
+                if let Some((gain, threshold, default_left)) = found
+                    && best.as_ref().is_none_or(|b| gain > b.gain)
+                {
+                    best = Some(Candidate {
+                        feature: p.features[0] as usize,
+                        kind: CandidateKind::Oblique(Box::new(Projection { threshold, ..p })),
+                        default_left,
+                        gain,
+                    });
+                }
+            }
+        }
         let Some(cand) = best else { break };
         if let Some(it) = &inter {
             active = it.after(&active, cand.feature);
@@ -1333,6 +1633,7 @@ mod tests {
             bins: &bins,
             feature_bins: &binner.features,
             threads: 1,
+            oblique: None,
         };
         let cfg = TreeConfig {
             growth: policy,
@@ -1363,6 +1664,7 @@ mod tests {
             bins: &bins,
             feature_bins: &binner.features,
             threads: 1,
+            oblique: None,
         };
         let rows = || (0..y.len() as u32).collect::<Vec<_>>();
         let grow = |min_samples_leaf: usize, min_hessian_leaf: f64| {

@@ -7,6 +7,7 @@
 
 use super::bitset::Bitset;
 use super::config::{Bounds, Splitter, TreeConfig};
+use super::oblique::Projection;
 use crate::rng::Rng;
 
 /// L1 soft-threshold.
@@ -101,6 +102,9 @@ pub enum CandidateKind {
     Numerical { bin: usize },
     /// Bins in the set go left.
     Categorical { bins_left: Bitset },
+    /// Rows whose projection is at most the threshold go left (`feature` is the
+    /// projection's first feature).
+    Oblique(Box<Projection>),
 }
 
 /// A candidate split of a node.
@@ -122,6 +126,13 @@ impl Candidate {
         match &self.kind {
             CandidateKind::Numerical { bin } => b <= *bin,
             CandidateKind::Categorical { bins_left } => bins_left.contains(b),
+            CandidateKind::Oblique(_) => {
+                debug_assert!(
+                    false,
+                    "an oblique candidate does not split one feature's bins"
+                );
+                self.default_left
+            }
         }
     }
 }

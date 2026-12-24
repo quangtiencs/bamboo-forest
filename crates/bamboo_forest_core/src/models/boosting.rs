@@ -20,7 +20,8 @@ use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
 use crate::tree::{
-    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_reduced, split,
+    Gradients, GrowthPolicy, LeafEstimation, ObliqueBasis, TreeConfig, TreeModel,
+    grow_tree_reduced, split,
 };
 
 /// Row sampling of each boosting iteration.
@@ -339,8 +340,12 @@ impl<'a> EvalBinned<'a> {
             }
             (false, None) => None,
         };
+        let mut bins = binner.transform(data, cfg.n_jobs)?;
+        if cfg.tree.needs_raw() {
+            bins.keep_raw(data);
+        }
         Ok(Self {
-            bins: binner.transform(data, cfg.n_jobs)?,
+            bins,
             y: e.y,
             sample_weight: e.sample_weight,
             groups,
@@ -381,10 +386,12 @@ pub(crate) fn train(
     let tw = cfg.loss.target_width();
     let threads = parallel::resolve_threads(cfg.n_jobs);
     let dist = red.is_distributed();
+    let oblique = ObliqueBasis::new(&tree_cfg, feature_bins, bins)?;
     let ctx = GrowContext {
         bins,
         feature_bins,
         threads,
+        oblique: oblique.as_ref(),
     };
 
     let base_score = if dist {
@@ -770,6 +777,10 @@ impl Booster {
             !matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_)),
             "honest leaves are not available in distributed fits"
         );
+        ensure_param!(
+            cfg.tree.oblique.is_none(),
+            "oblique splits are not available in distributed fits"
+        );
         let ShardData {
             bins,
             feature_bins,
@@ -1008,7 +1019,10 @@ impl Booster {
                 .collect();
         }
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
-        let bins = binner.transform(ds, cfg.n_jobs)?;
+        let mut bins = binner.transform(ds, cfg.n_jobs)?;
+        if cfg.tree.needs_raw() {
+            bins.keep_raw(ds);
+        }
         let eval_binned = match (&eval, eval_data) {
             (Some(e), Some(edata)) => Some(EvalBinned::new(cfg, &binner, edata, e)?),
             _ => None,
@@ -1119,6 +1133,7 @@ impl Booster {
     ) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         background.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         let run = |x: &Dataset<'_>, z: &Dataset<'_>, map: Option<&[usize]>| {
             super::shap_interventional(
                 &self.trees,
@@ -1204,6 +1219,7 @@ impl Booster {
 
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         let cols;
         let encoded;
         let map;

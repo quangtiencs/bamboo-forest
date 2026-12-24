@@ -90,6 +90,10 @@ class RandomForestClassifier(_BaseForest):
         max_samples: int | float | None = None,
         splitter: str = "best",
         growth: str = "depthwise",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         honest: bool = False,
         honest_fraction: float = 0.5,
         max_bins: int | Mapping[Any, int] = 255,
@@ -116,6 +120,10 @@ class RandomForestClassifier(_BaseForest):
         self.max_samples = max_samples
         self.splitter = splitter
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.honest = honest
         self.honest_fraction = honest_fraction
         self.max_bins = max_bins
@@ -251,6 +259,10 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         max_samples: int | float | None = None,
         splitter: str = "best",
         growth: str = "depthwise",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         honest: bool = False,
         honest_fraction: float = 0.5,
         max_bins: int | Mapping[Any, int] = 255,
@@ -279,6 +291,10 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         self.max_samples = max_samples
         self.splitter = splitter
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.honest = honest
         self.honest_fraction = honest_fraction
         self.max_bins = max_bins

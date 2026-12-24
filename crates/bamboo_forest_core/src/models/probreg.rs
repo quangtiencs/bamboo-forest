@@ -14,7 +14,7 @@ use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
 use crate::tree::{
-    Gradients, LeafEstimation, Splitter, TreeConfig, TreeModel, grow_tree_partitioned,
+    Gradients, LeafEstimation, ObliqueBasis, Splitter, TreeConfig, TreeModel, grow_tree_partitioned,
 };
 
 /// Probabilistic regression hyper-parameters.
@@ -269,14 +269,19 @@ impl ProbabilisticRegressor {
             ..cfg.binning.clone()
         };
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
-        let bins = binner.transform(ds, cfg.n_jobs)?;
+        let mut bins = binner.transform(ds, cfg.n_jobs)?;
+        if cfg.tree.needs_raw() {
+            bins.keep_raw(ds);
+        }
         cfg.tree
             .check_monotone(ds.n_features(), &bins.is_categorical, p)?;
         cfg.tree.check_interactions(ds.n_features())?;
+        let oblique = ObliqueBasis::new(&cfg.tree, &binner.features, &bins)?;
         let ctx = GrowContext {
             bins: &bins,
             feature_bins: &binner.features,
             threads,
+            oblique: oblique.as_ref(),
         };
 
         let any_censored = (0..n).any(|i| censored_upper(upper, y, i).is_some());
@@ -300,7 +305,10 @@ impl ProbabilisticRegressor {
                 ensure_data!(ey.len() == ed.n_rows() * dim, "eval target length mismatch");
                 validate_targets(&d, ey, ec)?;
                 crate::data::check_sample_weight(ew, ed.n_rows(), "eval sample_weight")?;
-                let eb = binner.transform(ed, cfg.n_jobs)?;
+                let mut eb = binner.transform(ed, cfg.n_jobs)?;
+                if cfg.tree.needs_raw() {
+                    eb.keep_raw(ed);
+                }
                 let et: Vec<f64> = (0..ed.n_rows())
                     .flat_map(|_| base_params.iter().copied())
                     .collect();
@@ -502,6 +510,7 @@ impl ProbabilisticRegressor {
     ) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         background.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         Ok(super::shap_interventional(
             &self.trees,
             ds,
@@ -517,6 +526,7 @@ impl ProbabilisticRegressor {
 
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         Ok(super::shap_fn(interactions)(
             &self.trees,
             ds,

@@ -11,11 +11,24 @@ pub(crate) mod ordered;
 pub mod probreg;
 
 use crate::data::Dataset;
+use crate::error::{BambooForestError, Result};
 use crate::parallel;
 use crate::tree::TreeModel;
 
 /// Rows per parallel prediction chunk.
 const PREDICT_CHUNK: usize = 2048;
+
+/// SHAP values need every split to read one feature (TreeSHAP follows a feature
+/// down both branches of the splits on it).
+pub(crate) fn check_axis_aligned(trees: &[TreeModel]) -> Result<()> {
+    if trees.iter().any(TreeModel::has_oblique) {
+        return Err(BambooForestError::Unsupported(
+            "SHAP values of a model with oblique splits (TreeSHAP needs splits on one feature)"
+                .into(),
+        ));
+    }
+    Ok(())
+}
 
 /// SHAP values of `init + scale * Σ_trees tree(x)` for every row of `ds`:
 /// row-major `n x (n_columns + 1) x k`, the last column holding the expected value

@@ -336,6 +336,7 @@ impl Binner {
             n_bins,
             is_categorical,
             n_rows: n,
+            raw: Vec::new(),
         })
     }
 
@@ -361,6 +362,7 @@ impl Binner {
                 .map(FeatureBins::is_categorical)
                 .collect(),
             n_rows: 0,
+            raw: Vec::new(),
         }
     }
 
@@ -395,6 +397,9 @@ impl Binner {
                 BinColumn::U16(v) => v.extend((0..n).map(|r| fb.bin_of(column, r) as u16)),
             }
         });
+        if !out.raw.is_empty() {
+            out.append_raw(ds);
+        }
         out.n_rows += n;
         Ok(())
     }
@@ -439,9 +444,29 @@ pub struct BinnedMatrix {
     pub n_bins: Vec<usize>,
     pub is_categorical: Vec<bool>,
     pub n_rows: usize,
+    /// Raw values of the numerical features rounded to `f32` (one empty column
+    /// per categorical feature), kept only for oblique splits in a raw space
+    /// (see [`Self::keep_raw`]); empty otherwise.
+    pub raw: Vec<Vec<f32>>,
 }
 
 impl BinnedMatrix {
+    /// Keep the raw values of the numerical features of `ds` (the rows of this
+    /// matrix) next to the bins.
+    pub fn keep_raw(&mut self, ds: &Dataset<'_>) {
+        self.raw = vec![Vec::new(); self.n_features()];
+        self.append_raw(ds);
+    }
+
+    /// Append the raw values of `ds`'s numerical features.
+    fn append_raw(&mut self, ds: &Dataset<'_>) {
+        for (j, out) in self.raw.iter_mut().enumerate() {
+            if let ColumnData::Numerical(v) = ds.column(j) {
+                out.extend((0..ds.n_rows()).map(|r| v.get(r) as f32));
+            }
+        }
+    }
+
     /// Number of features.
     pub fn n_features(&self) -> usize {
         self.columns.len()

@@ -122,6 +122,10 @@ class BoostRegressor(_BaseBoost):
         n_estimators: int = 500,
         learning_rate: float = 0.08,
         growth: str = "oblivious",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         max_depth: int | None = 6,
         max_leaf_nodes: int | None = None,
         min_samples_leaf: int = 1,
@@ -166,6 +170,10 @@ class BoostRegressor(_BaseBoost):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.max_depth = max_depth
         self.max_leaf_nodes = max_leaf_nodes
         self.min_samples_leaf = min_samples_leaf
@@ -307,6 +315,10 @@ class BoostClassifier(_BaseBoost):
         n_estimators: int = 500,
         learning_rate: float = 0.08,
         growth: str = "oblivious",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         max_depth: int | None = 6,
         max_leaf_nodes: int | None = None,
         min_samples_leaf: int = 1,
@@ -348,6 +360,10 @@ class BoostClassifier(_BaseBoost):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.max_depth = max_depth
         self.max_leaf_nodes = max_leaf_nodes
         self.min_samples_leaf = min_samples_leaf
@@ -645,6 +661,10 @@ class BoostRanker(_BaseBoost):
         n_estimators: int = 500,
         learning_rate: float = 0.08,
         growth: str = "oblivious",
+        oblique: bool = False,
+        oblique_space: str = "bin",
+        oblique_features: float | None = None,
+        oblique_projections: int | None = None,
         max_depth: int | None = 6,
         max_leaf_nodes: int | None = None,
         min_samples_leaf: int = 1,
@@ -694,6 +714,10 @@ class BoostRanker(_BaseBoost):
         self.n_estimators = n_estimators
         self.learning_rate = learning_rate
         self.growth = growth
+        self.oblique = oblique
+        self.oblique_space = oblique_space
+        self.oblique_features = oblique_features
+        self.oblique_projections = oblique_projections
         self.max_depth = max_depth
         self.max_leaf_nodes = max_leaf_nodes
         self.min_samples_leaf = min_samples_leaf

@@ -499,3 +499,113 @@ fn text_pipeline_models_roundtrip() {
         .unwrap();
     assert!(api::predict(&model, &no_text, "predict", None, 1).is_err());
 }
+
+#[test]
+fn oblique_models_roundtrip_and_store_the_bin_edges_once() {
+    use bamboo_forest_core::tree::{ObliqueConfig, ObliqueSpace, SplitCondition, TreeModel};
+    let mut rng = Rng::new(5);
+    let n = 400;
+    let cols: Vec<Vec<f64>> = (0..3)
+        .map(|_| (0..n).map(|_| rng.next_f64()).collect())
+        .collect();
+    let c: Vec<i32> = (0..n).map(|_| rng.below(4) as i32).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| f64::from(u8::from(cols[0][i] - cols[1][i] + 0.1 * c[i] as f64 > 0.0)))
+        .collect();
+    let mut ds = Dataset::new();
+    for (j, x) in cols.iter().enumerate() {
+        ds.push(
+            format!("x{j}"),
+            ColumnData::Numerical(NumericView::from_f64(x)),
+        )
+        .unwrap();
+    }
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&c, 4)),
+    )
+    .unwrap();
+    let oblique = |space| {
+        Some(ObliqueConfig {
+            space,
+            features: Some(2.0),
+            projections: None,
+        })
+    };
+    let count_oblique = |trees: &[TreeModel]| {
+        trees
+            .iter()
+            .map(|t| match t {
+                TreeModel::Standard(t) => t
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        n.split
+                            .as_ref()
+                            .is_some_and(|s| matches!(s.condition, SplitCondition::Oblique(_)))
+                    })
+                    .count(),
+                TreeModel::Oblivious(t) => t
+                    .splits
+                    .iter()
+                    .filter(|s| matches!(s.condition, SplitCondition::Oblique(_)))
+                    .count(),
+            })
+            .sum::<usize>()
+    };
+
+    let task = ForestTask::Classification { n_classes: 2 };
+    let mut fc = ForestConfig::default_for(task);
+    fc.n_trees = 10;
+    fc.tree.oblique = oblique(ObliqueSpace::Bin);
+    let forest = RandomForest::fit(&ds, &y, None, task, &fc).unwrap();
+    assert!(count_oblique(&forest.trees) > 10);
+    let bytes = Model::Forest(forest.clone()).to_bytes();
+    let back = Model::from_bytes(&bytes).unwrap();
+    let Model::Forest(f) = &back else {
+        panic!("kind")
+    };
+    assert_eq!(f.predict(&ds, 1).unwrap(), forest.predict(&ds, 1).unwrap());
+    // The bin edges of feature 0 appear once in the file, however many splits read them.
+    let edges = match &forest.trees.iter().find_map(|t| match t {
+        TreeModel::Standard(t) => t.nodes.iter().find_map(|n| match &n.split {
+            Some(s) => match &s.condition {
+                SplitCondition::Oblique(p) => Some(p.clone()),
+                _ => None,
+            },
+            None => None,
+        }),
+        TreeModel::Oblivious(_) => None,
+    }) {
+        Some(p) => match &p.values {
+            bamboo_forest_core::tree::ProjectionValues::Bin { edges, .. } => edges.0[0].clone(),
+            _ => panic!("bin space"),
+        },
+        None => panic!("an oblique split"),
+    };
+    let needle: Vec<u8> = edges[..8].iter().flat_map(|e| e.to_le_bytes()).collect();
+    let hits = bytes.windows(needle.len()).filter(|w| *w == needle).count();
+    assert_eq!(hits, 1);
+    roundtrip(back);
+
+    let mut bc = BoostConfig::default_for(Loss::BinaryLogLoss);
+    bc.n_iter = 10;
+    bc.tree.oblique = oblique(ObliqueSpace::Raw);
+    let m = Booster::fit(&ds, &y, None, None, &bc).unwrap();
+    assert!(count_oblique(&m.trees) > 0);
+    let back = Model::from_bytes(&Model::Boost(m.clone()).to_bytes()).unwrap();
+    let Model::Boost(b) = &back else {
+        panic!("kind")
+    };
+    assert_eq!(
+        b.predict(&ds, None, 1).unwrap(),
+        m.predict(&ds, None, 1).unwrap()
+    );
+    roundtrip(back);
+
+    let mut pc = ProbRegConfig::default_for(Distribution::Normal);
+    pc.n_iter = 5;
+    pc.tree.oblique = oblique(ObliqueSpace::Standardized);
+    let pr = ProbabilisticRegressor::fit(&ds, &cols[2], None, None, None, &pc).unwrap();
+    roundtrip(Model::ProbReg(pr));
+}

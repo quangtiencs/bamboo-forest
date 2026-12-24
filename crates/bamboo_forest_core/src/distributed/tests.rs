@@ -422,6 +422,8 @@ fn unsupported_parameters_are_named_before_any_work() {
     assert!(err("boost", r#"{"cat_encoding":"target"}"#).contains("cat_encoding='native'"));
     assert!(err("forest", r#"{"store_leaf_targets":true}"#).contains("store_leaf_targets"));
     assert!(err("forest", r#"{"honest":true}"#).contains("honest"));
+    assert!(err("forest", r#"{"oblique":true}"#).contains("oblique"));
+    assert!(err("boost", r#"{"oblique":true}"#).contains("oblique"));
     assert!(err("forest", r#"{"binning":"exact"}"#).contains("exact"));
     assert!(err("isolation", "{}").contains("forest"));
     // Five categories stay native splits under "auto".

@@ -51,6 +51,25 @@ conditional quantiles without any distributional assumption (see
    >>> bool(hi[1] - lo[1] > hi[0] - lo[0])  # wider where the noise is larger
    True
 
+Oblique splits
+--------------
+
+With ``oblique=True``, forests, boosters, rankers and probabilistic regressors
+also split on random sparse combinations ``±x_i ± x_j ...`` of the numerical
+features (Tomita et al. 2020; :doc:`../algorithms/trees`). They help most when
+the signal lies in combinations of features that are weak on their own:
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(0)
+   >>> Xp = rng.uniform(-1, 1, size=(4000, 10))
+   >>> yp = (Xp[:, :3] > 0).sum(axis=1) % 2  # parity of three signs
+   >>> axis = bamboo_forest.RandomForestClassifier(n_estimators=50).fit(Xp[:3000], yp[:3000])
+   >>> oblique = bamboo_forest.RandomForestClassifier(n_estimators=50, oblique=True,
+   ...                                         oblique_projections=10).fit(Xp[:3000], yp[:3000])
+   >>> bool(oblique.score(Xp[3000:], yp[3000:]) > axis.score(Xp[3000:], yp[3000:]))
+   True
+
 Boosting
 --------
 

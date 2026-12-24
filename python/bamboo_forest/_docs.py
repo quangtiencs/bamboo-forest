@@ -83,6 +83,30 @@ PARAMS: dict[str, tuple[str, str]] = {
         "from structure learning, reducing adaptivity bias.",
     ),
     "honest_fraction": ("float", "Fraction of the rows held out for honest leaf estimation."),
+    "oblique": (
+        "bool",
+        "Sparse oblique splits (Tomita et al. 2020): every node also tries random "
+        "sparse directions ``±x_i ± x_j ...`` over the numerical features and splits "
+        "on ``Σ ±v(x_i) <= t``. Categorical features keep axis-aligned splits. SHAP "
+        "values and ONNX export are not available for oblique models.",
+    ),
+    "oblique_space": (
+        "{'bin', 'raw', 'standardized'}",
+        "Value of a feature in an oblique direction: its bin index scaled to a "
+        "common range (a quantile rank with quantile bins: scale-free), its raw value "
+        "(as in the paper), or its raw value divided by its standard deviation. The "
+        "raw spaces keep a ``float32`` copy of the numerical features during training.",
+    ),
+    "oblique_features": (
+        "float or None",
+        "Average number of features per oblique direction (``λ·p`` in the paper); "
+        "``None`` = 3, or 1 with fewer than 10 numerical features.",
+    ),
+    "oblique_projections": (
+        "int or None",
+        "Candidate directions per node (``d``); ``None`` = ``max_features`` applied "
+        "to the numerical features. May exceed the number of features.",
+    ),
     "max_cat_onehot": (
         "int",
         "Categorical features with at most this many categories in a node use "

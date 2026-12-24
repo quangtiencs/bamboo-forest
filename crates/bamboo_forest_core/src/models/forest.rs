@@ -15,7 +15,8 @@ use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
 use crate::tree::{
-    Gradients, LeafEstimation, MaxFeatures, TreeConfig, TreeModel, grow_tree, grow_tree_reduced,
+    Gradients, LeafEstimation, MaxFeatures, ObliqueBasis, TreeConfig, TreeModel, grow_tree,
+    grow_tree_reduced,
 };
 
 /// What the forest predicts.
@@ -327,6 +328,10 @@ impl RandomForest {
             "honest leaves are not available in distributed fits"
         );
         ensure_param!(
+            cfg.tree.oblique.is_none(),
+            "oblique splits are not available in distributed fits"
+        );
+        ensure_param!(
             !cfg.store_leaf_targets,
             "store_leaf_targets (quantile forests) is not available in distributed fits"
         );
@@ -352,6 +357,7 @@ impl RandomForest {
             bins,
             feature_bins,
             threads: (threads / lanes).max(1),
+            oblique: None,
         };
         let mut master = Rng::new(cfg.seed);
         let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
@@ -501,7 +507,10 @@ impl RandomForest {
             ..cfg.binning.clone()
         };
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
-        let bins = binner.transform(ds, cfg.n_jobs)?;
+        let mut bins = binner.transform(ds, cfg.n_jobs)?;
+        if cfg.tree.needs_raw() {
+            bins.keep_raw(ds);
+        }
 
         let (grad, hess) = forest_gradients(y, sample_weight, task, n);
         let g = Gradients {
@@ -517,10 +526,12 @@ impl RandomForest {
         tree_cfg.check_interactions(ds.n_features())?;
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let inner_threads = if cfg.n_trees >= threads { 1 } else { threads };
+        let oblique = ObliqueBasis::new(&tree_cfg, &binner.features, &bins)?;
         let ctx = GrowContext {
             bins: &bins,
             feature_bins: &binner.features,
             threads: inner_threads,
+            oblique: oblique.as_ref(),
         };
         let mut master = Rng::new(cfg.seed);
         let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
@@ -709,6 +720,7 @@ impl RandomForest {
     ) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         background.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         let k = self.n_outputs();
         Ok(super::shap_interventional(
             &self.trees,
@@ -725,6 +737,7 @@ impl RandomForest {
 
     fn shap(&self, ds: &Dataset<'_>, n_jobs: i32, interactions: bool) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
+        super::check_axis_aligned(&self.trees)?;
         let k = self.n_outputs();
         let scale = 1.0 / self.trees.len() as f64;
         Ok(super::shap_fn(interactions)(

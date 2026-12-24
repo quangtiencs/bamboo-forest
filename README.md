@@ -177,7 +177,7 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 
 | Model | Python | Features |
 |---|---|---|
-| Random forest | `RandomForestClassifier`, `RandomForestRegressor` | Bagging with out-of-bag scores, extra trees (`splitter="random"`), honest trees, quantile regression forests (`predict_quantiles`, `predict_interval`), proximities in or out of bag |
+| Random forest | `RandomForestClassifier`, `RandomForestRegressor` | Bagging with out-of-bag scores, extra trees (`splitter="random"`), sparse oblique splits (`oblique=True`, also for boosting), honest trees, quantile regression forests (`predict_quantiles`, `predict_interval`), proximities in or out of bag |
 | Gradient boosting | `BoostClassifier`, `BoostRegressor` | 10 losses (squared, absolute, Huber, quantile, Poisson, gamma, Tweedie, log loss, cross-entropy, multiclass), multi-output regression, oblivious trees by default, ordered target statistics with combinations of 2 to 4 categorical features, ordered boosting, minimal variance sampling, quantile-refitted leaves, early stopping |
 | Learning to rank | `BoostRanker` | YetiRank and YetiLoss, LambdaMART (NDCG or MAP pair weights, top-k or sampled pairs), RankNet, XE-NDCG, query RMSE and softmax; NDCG, MAP, MRR, ERR, precision@k, recall@k and query AUC; distributed with each query group on one worker |
 | Probabilistic regression | `ProbabilisticRegressor` | 20 distributions plus multivariate normal and Student-t, natural gradients, right-, left- and interval-censored targets; parameters, CDF, quantiles, intervals, variances, covariances, log-likelihood, CRPS |

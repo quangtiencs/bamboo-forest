@@ -40,6 +40,9 @@ Implemented
   with a random splitter and a background tail; linear leaves (distribution
   elements); cross-validated pruning of
   density trees.
+* Sparse oblique splits (SPORF, Tomita et al. 2020; ``oblique``) for forests,
+  boosters, rankers and probabilistic regression, every growth policy, in bin,
+  raw or standardized space (ADR-30).
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests, boosters (including target statistics) and
   isolation forests.
@@ -96,6 +99,10 @@ Distributed fits
    isolation forests, embeddings and density forests (trees on samples);
    distributed versions of the rejected features where an exact form exists
    (honest leaves, quantile forests).
+Oblique splits
+   Distributed fits (thresholds from projections bucketed on the driver's
+   sample), interaction constraints (directions within one group), a faster
+   threshold search in bin space (counting sort of the integer projections).
 Learning to rank
    Unbiased LambdaMART (position-bias estimation from clicks, Hu et al. 2019);
    StochasticRank; pairwise leaf estimation (YetiRankPairwise /

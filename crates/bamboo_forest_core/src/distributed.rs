@@ -97,6 +97,9 @@ fn unsupported(cfg: &Config, specs: &[FeatureSpec]) -> Vec<String> {
     if matches!(tree.leaf_estimation, LeafEstimation::Honest(_)) {
         out.push("honest=True (honest leaves draw their held-out rows by position)".into());
     }
+    if tree.oblique.is_some() {
+        out.push("oblique=True (projection thresholds are searched on every row of a node)".into());
+    }
     if binning.method == BinningMethod::Exact {
         out.push("binning='exact' (needs every distinct value of every row)".into());
     }

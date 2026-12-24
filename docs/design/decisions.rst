@@ -300,3 +300,22 @@ ADR-29 — CHANGELOG.md is the source of release notes
    say the same thing. ``scripts/check_version.py`` (``make versions``, part of
    ``make lint``, and the release workflow) fails when the package version has
    no section, so a bump cannot ship without its entry.
+
+ADR-30 — Oblique splits add sparse directions, read in bin space by default
+   Sparse oblique splits (SPORF, Tomita et al. 2020) are a tree option
+   (``oblique``) of the one learner, for every growth policy and every
+   supervised model. Two departures from the paper, both measured
+   (``benchmarks/oblique.py``, :doc:`../algorithms/trees`): the random
+   directions are *added* to the axis-aligned candidates instead of replacing
+   them (replacing cost boosters 0.08 AUC on sparse parity), and a feature's
+   value in a direction is, by default, its bin index scaled to a common range
+   (its quantile rank with quantile bins) rather than its raw value. The bin
+   space ranked first for forests and needs nothing but the bins, so every
+   binned path (out-of-bag rows, evaluation sets, honest leaves, boosting
+   scores) evaluates the split exactly as raw prediction does; the raw spaces
+   (``raw``, ``standardized``) remain options and keep a ``float32`` copy of
+   the numerical features during training. Raw prediction of a bin-space split
+   bins the inputs with edges stored once per model (format version 10), not
+   per split. Oblique splits are excluded where they have no exact form:
+   TreeSHAP, ONNX tree ensembles, monotone and interaction constraints, and
+   distributed fits (whose thresholds come from reduced fixed-bin histograms).

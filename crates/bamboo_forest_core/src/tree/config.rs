@@ -1,5 +1,6 @@
 //! Orthogonal tree configuration shared by all supervised tree models.
 
+use super::oblique::ObliqueConfig;
 use crate::error::{Result, ensure_param};
 
 /// Order in which nodes are expanded.
@@ -128,6 +129,8 @@ pub struct TreeConfig {
     /// split of an oblivious level (CatBoost's `random_strength`; set per
     /// iteration by boosting). 0 = exact best split.
     pub score_noise: f64,
+    /// Sparse oblique splits (`None`: axis-aligned splits only).
+    pub oblique: Option<ObliqueConfig>,
 }
 
 impl Default for TreeConfig {
@@ -150,6 +153,7 @@ impl Default for TreeConfig {
             monotone: Vec::new(),
             interactions: Vec::new(),
             score_noise: 0.0,
+            oblique: None,
         }
     }
 }
@@ -188,7 +192,24 @@ impl TreeConfig {
             self.monotone.iter().all(|c| (-1..=1).contains(c)),
             "monotone constraints must be -1, 0 or 1"
         );
+        if let Some(o) = &self.oblique {
+            o.validate()?;
+            ensure_param!(
+                !self.has_monotone(),
+                "oblique splits do not support monotone constraints"
+            );
+            ensure_param!(
+                self.interactions.is_empty(),
+                "oblique splits do not support interaction constraints"
+            );
+        }
         Ok(())
+    }
+
+    /// Whether training keeps the raw values next to the bins (oblique splits
+    /// in a raw space).
+    pub fn needs_raw(&self) -> bool {
+        self.oblique.is_some_and(|o| o.space.needs_raw())
     }
 
     /// Whether some feature has a monotone constraint (`0` entries do not count).

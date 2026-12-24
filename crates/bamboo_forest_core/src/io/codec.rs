@@ -19,7 +19,11 @@ use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::objective::Loss;
 use crate::objective::rank::{PairMetric, RankLoss, RankObjective};
-use crate::tree::{Bitset, Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
+use crate::tree::{
+    BinEdges, Bitset, Node, ObliviousTree, Projection, ProjectionValues, Split, SplitCondition,
+    Tree, TreeModel,
+};
+use std::sync::Arc;
 
 #[derive(Debug, Default)]
 pub(super) struct Writer {
@@ -256,7 +260,63 @@ fn decode_bitset(r: &mut Reader<'_>) -> Result<Bitset> {
     ))
 }
 
-fn encode_split(w: &mut Writer, s: &Split) {
+/// Bin edges of the bin-space oblique splits: written with the first split that
+/// uses them, then referred to (format version 10).
+type SharedEdges = Option<Arc<BinEdges>>;
+
+fn encode_projection(w: &mut Writer, p: &Projection, shared: &mut SharedEdges) {
+    w.len(p.features.len());
+    p.features.iter().for_each(|&f| w.u32(f));
+    w.f64s(&p.weights);
+    w.f64(p.threshold);
+    match &p.values {
+        ProjectionValues::Raw => w.u8(0),
+        ProjectionValues::Bin { scale, edges } => {
+            w.u8(1);
+            w.u32(*scale);
+            let known = shared
+                .as_ref()
+                .is_some_and(|e| Arc::ptr_eq(e, edges) || e == edges);
+            w.bool(!known);
+            if !known {
+                w.len(edges.0.len());
+                edges.0.iter().for_each(|e| w.f64s(e));
+                *shared = Some(edges.clone());
+            }
+        }
+    }
+}
+
+fn decode_projection(r: &mut Reader<'_>, shared: &mut SharedEdges) -> Result<Projection> {
+    let n = r.len(4)?;
+    let features = (0..n).map(|_| r.u32()).collect::<Result<Vec<_>>>()?;
+    let weights = r.f64s()?;
+    let threshold = r.f64()?;
+    let values = match r.u8()? {
+        0 => ProjectionValues::Raw,
+        1 => {
+            let scale = r.u32()?;
+            if r.bool()? {
+                let m = r.len(8)?;
+                let table = (0..m).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+                *shared = Some(Arc::new(BinEdges(table)));
+            }
+            let edges = shared
+                .clone()
+                .ok_or_else(|| bad("oblique split bin edges"))?;
+            ProjectionValues::Bin { scale, edges }
+        }
+        _ => return Err(bad("oblique split values")),
+    };
+    Ok(Projection {
+        features,
+        weights,
+        threshold,
+        values,
+    })
+}
+
+fn encode_split(w: &mut Writer, s: &Split, shared: &mut SharedEdges) {
     w.u32(s.feature);
     match &s.condition {
         SplitCondition::Numerical {
@@ -275,12 +335,16 @@ fn encode_split(w: &mut Writer, s: &Split) {
             encode_bitset(w, bins_left);
             encode_bitset(w, codes_left);
         }
+        SplitCondition::Oblique(p) => {
+            w.u8(2);
+            encode_projection(w, p, shared);
+        }
     }
     w.bool(s.default_left);
     w.u32(s.missing_bin);
 }
 
-fn decode_split(r: &mut Reader<'_>) -> Result<Split> {
+fn decode_split(r: &mut Reader<'_>, shared: &mut SharedEdges) -> Result<Split> {
     let feature = r.u32()?;
     let condition = match r.u8()? {
         0 => SplitCondition::Numerical {
@@ -291,6 +355,7 @@ fn decode_split(r: &mut Reader<'_>) -> Result<Split> {
             bins_left: decode_bitset(r)?,
             codes_left: decode_bitset(r)?,
         },
+        2 => SplitCondition::Oblique(Box::new(decode_projection(r, shared)?)),
         _ => return Err(bad("split condition")),
     };
     Ok(Split {
@@ -301,7 +366,7 @@ fn decode_split(r: &mut Reader<'_>) -> Result<Split> {
     })
 }
 
-fn encode_tree(w: &mut Writer, t: &TreeModel) {
+fn encode_tree(w: &mut Writer, t: &TreeModel, shared: &mut SharedEdges) {
     match t {
         TreeModel::Standard(t) => {
             w.u8(0);
@@ -310,7 +375,7 @@ fn encode_tree(w: &mut Writer, t: &TreeModel) {
             for n in &t.nodes {
                 w.bool(n.split.is_some());
                 if let Some(s) = &n.split {
-                    encode_split(w, s);
+                    encode_split(w, s, shared);
                 }
                 w.u32(n.left);
                 w.u32(n.right);
@@ -325,7 +390,7 @@ fn encode_tree(w: &mut Writer, t: &TreeModel) {
             w.u8(1);
             w.len(t.n_outputs);
             w.len(t.splits.len());
-            t.splits.iter().for_each(|s| encode_split(w, s));
+            t.splits.iter().for_each(|s| encode_split(w, s, shared));
             w.f64s(&t.leaf_values);
             w.u32s(&t.leaf_counts);
             w.f64s(&t.gains);
@@ -356,7 +421,7 @@ fn check_tree(t: &Tree) -> Result<()> {
     Ok(())
 }
 
-fn decode_tree(r: &mut Reader<'_>) -> Result<TreeModel> {
+fn decode_tree(r: &mut Reader<'_>, shared: &mut SharedEdges) -> Result<TreeModel> {
     match r.u8()? {
         0 => {
             let n_outputs = r.u64()? as usize;
@@ -364,7 +429,7 @@ fn decode_tree(r: &mut Reader<'_>) -> Result<TreeModel> {
             let mut nodes = Vec::with_capacity(n);
             for _ in 0..n {
                 let split = if r.bool()? {
-                    Some(decode_split(r)?)
+                    Some(decode_split(r, shared)?)
                 } else {
                     None
                 };
@@ -393,7 +458,7 @@ fn decode_tree(r: &mut Reader<'_>) -> Result<TreeModel> {
                 return Err(bad("oblivious depth"));
             }
             let splits = (0..d)
-                .map(|_| decode_split(r))
+                .map(|_| decode_split(r, shared))
                 .collect::<Result<Vec<_>>>()?;
             let leaf_values = r.f64s()?;
             if leaf_values.len() != (1usize << d) * n_outputs {
@@ -412,7 +477,13 @@ fn decode_tree(r: &mut Reader<'_>) -> Result<TreeModel> {
 }
 
 fn check_features(trees: &[TreeModel], n_features: usize) -> Result<()> {
-    let ok = |s: &Split| (s.feature as usize) < n_features;
+    let ok = |s: &Split| {
+        (s.feature as usize) < n_features
+            && match &s.condition {
+                SplitCondition::Oblique(p) => p.is_valid(n_features),
+                _ => true,
+            }
+    };
     for t in trees {
         let valid = match t {
             TreeModel::Standard(t) => t.nodes.iter().filter_map(|n| n.split.as_ref()).all(ok),
@@ -427,12 +498,16 @@ fn check_features(trees: &[TreeModel], n_features: usize) -> Result<()> {
 
 fn encode_trees(w: &mut Writer, trees: &[TreeModel]) {
     w.len(trees.len());
-    trees.iter().for_each(|t| encode_tree(w, t));
+    let mut shared = None;
+    trees.iter().for_each(|t| encode_tree(w, t, &mut shared));
 }
 
 fn decode_trees(r: &mut Reader<'_>, n_features: usize) -> Result<Vec<TreeModel>> {
     let n = r.len(9)?;
-    let trees = (0..n).map(|_| decode_tree(r)).collect::<Result<Vec<_>>>()?;
+    let mut shared = None;
+    let trees = (0..n)
+        .map(|_| decode_tree(r, &mut shared))
+        .collect::<Result<Vec<_>>>()?;
     check_features(&trees, n_features)?;
     Ok(trees)
 }
@@ -953,7 +1028,10 @@ pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster
         return Err(bad("base score"));
     }
     let n = r.len(9)?;
-    let trees = (0..n).map(|_| decode_tree(r)).collect::<Result<Vec<_>>>()?;
+    let mut shared = None;
+    let trees = (0..n)
+        .map(|_| decode_tree(r, &mut shared))
+        .collect::<Result<Vec<_>>>()?;
     check_outputs(&trees, base_score.len())?;
     let best_iteration = r.opt_usize()?;
     let eval_history = r.f64s()?;

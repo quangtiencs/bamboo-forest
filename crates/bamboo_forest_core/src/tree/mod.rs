@@ -5,6 +5,7 @@ pub mod config;
 pub mod histogram;
 pub mod learner;
 pub mod model;
+pub mod oblique;
 pub mod random;
 pub mod shap;
 pub mod split;
@@ -15,3 +16,6 @@ pub use config::{
 };
 pub use learner::{Gradients, LeafPartition, grow_tree, grow_tree_partitioned, grow_tree_reduced};
 pub use model::{Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
+pub use oblique::{
+    BinEdges, ObliqueBasis, ObliqueConfig, ObliqueSpace, Projection, ProjectionValues,
+};

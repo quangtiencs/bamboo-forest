@@ -21,7 +21,9 @@ use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
 use crate::objective::Loss;
 use crate::objective::rank::{PairMetric, RankLoss};
-use crate::tree::{GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
+use crate::tree::{
+    GrowthPolicy, LeafEstimation, MaxFeatures, ObliqueConfig, ObliqueSpace, Splitter, TreeConfig,
+};
 
 /// A JSON scalar.
 #[derive(Debug, Clone, PartialEq)]
@@ -189,6 +191,18 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
         Some(Value::Int(d)) if d >= 1 => Some(d as usize),
         Some(v) => return Err(invalid("max_depth", "a positive integer or null", &v)),
     };
+    let oblique = p.bool("oblique", defaults.oblique.is_some())?;
+    let d_oblique = defaults.oblique.unwrap_or_default();
+    let oblique_cfg = ObliqueConfig {
+        space: match p.opt_str("oblique_space")? {
+            Some(s) => ObliqueSpace::parse(&s)?,
+            None => d_oblique.space,
+        },
+        features: p.opt_f64("oblique_features")?.or(d_oblique.features),
+        projections: p
+            .opt_usize("oblique_projections")?
+            .or(d_oblique.projections),
+    };
     let cfg = TreeConfig {
         growth,
         splitter,
@@ -217,6 +231,7 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
             Some(text) => parse_interactions(&text)?,
         },
         score_noise: 0.0,
+        oblique: oblique.then_some(oblique_cfg),
     };
     cfg.validate()?;
     Ok(cfg)

@@ -173,6 +173,227 @@ feature at a time). ``[["age", "income"], ["region"]]`` lets age and income
 interact but keeps region additive. When the true interaction structure is
 known, the constraint usually also helps accuracy.
 
+Sparse oblique splits
+---------------------
+
+``oblique=True`` adds random sparse directions to the candidates of every node,
+following Sparse Projection Oblique Randomer Forests (SPORF, Tomita et al.,
+JMLR 2020). The node draws a :math:`p \times d` matrix over the :math:`p`
+numerical features that vary in it: :math:`\lceil \lambda p d \rceil` nonzero
+entries, each :math:`+1` or :math:`-1` with equal probability, placed uniformly
+without replacement (the paper's distribution; ``oblique_features`` is
+:math:`\lambda p`, the average number of features per direction, 3 by default
+or 1 below 10 numerical features as in the reference implementation;
+``oblique_projections`` is :math:`d`, by default ``max_features`` applied to the
+numerical features). Every column with at least two nonzeros is a candidate
+split :math:`\sum_j a_j v_j(x) \le t`; its threshold is searched on the sorted
+projections of the node's rows, one bucket per distinct value or at most
+:math:`\max(255, \text{max\_bins})` equal-frequency buckets, at the midpoint
+between buckets. A row missing any feature of the direction is missing for the
+split and follows its learned default direction. Categorical features keep
+axis-aligned splits.
+
+Oblivious trees draw the directions once per level: the projections of all the
+tree's rows are bucketed once, and each threshold sums the gains of the level's
+segments, as for a feature's bins.
+
+Directions are added to the axis-aligned candidates
+   The paper's matrix *replaces* the axis-aligned candidates (a column with one
+   nonzero is one). Boosting relies on axis-aligned splits: replacing them cut
+   a default ``BoostClassifier`` from AUC 0.9999 to 0.918 on sparse parity, and
+   forests on sparse parity from 0.808 to 0.625 (50 trees, one seed). Only
+   regression forests, whose ``max_features`` is every feature, gained a little
+   from replacing (california R² 0.809 against 0.801). Oblique splits therefore
+   only widen the search: a node keeps its ``max_features`` axis-aligned
+   candidates and adds the directions with two or more features.
+
+Value of a feature in a direction (``oblique_space``)
+   ``bin`` (default): the bin index scaled to a common range,
+   :math:`\lfloor b \cdot S / \text{levels}_j \rfloor` with
+   :math:`\text{levels}_j` the feature's number of value bins minus one and
+   :math:`S` the largest of them. With quantile bins this is the feature's
+   quantile rank (the paper's implementation offers a rank transform): the
+   directions do not depend on the features' scales or outliers, projections
+   are exact integers, and nothing but the bins is needed to train. In raw
+   space the boundary is piecewise linear. ``raw``: the value itself, as in the
+   paper (rounded to ``float32``). ``standardized``: the value divided by its
+   standard deviation over the training rows. The two raw spaces keep a
+   ``float32`` copy of the numerical features next to the bins during training
+   (and of the evaluation set).
+
+Benchmark (``benchmarks/oblique.py``, three splits, accuracy for orthant and
+covertype, AUC for the other classification sets, R² for regression; forests
+of 200 trees with default ``max_features``, boosters with their defaults):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Dataset
+     - Forest axis
+     - bin
+     - raw
+     - standardized
+     - Boost axis
+     - bin
+     - raw
+     - standardized
+   * - sparse parity
+     - 0.722
+     - 0.892
+     - 0.875
+     - 0.878
+     - 1.000
+     - 1.000
+     - 1.000
+     - 1.000
+   * - sparse parity, features scaled by :math:`10^{-2}..10^2`
+     - 0.722
+     - 0.892
+     - 0.779
+     - 0.877
+     - 1.000
+     - 1.000
+     - 1.000
+     - 1.000
+   * - orthant
+     - 0.982
+     - 0.984
+     - 0.984
+     - 0.984
+     - 0.993
+     - 0.993
+     - 0.993
+     - 0.993
+   * - trunk
+     - 0.985
+     - 0.988
+     - 0.989
+     - 0.989
+     - 0.987
+     - 0.988
+     - 0.989
+     - 0.989
+   * - adult
+     - 0.901
+     - 0.902
+     - 0.903
+     - 0.902
+     - 0.921
+     - 0.922
+     - 0.921
+     - 0.921
+   * - bank-marketing
+     - 0.929
+     - 0.930
+     - 0.928
+     - 0.929
+     - 0.933
+     - 0.933
+     - 0.933
+     - 0.933
+   * - credit-g
+     - 0.800
+     - 0.801
+     - 0.801
+     - 0.802
+     - 0.789
+     - 0.799
+     - 0.791
+     - 0.800
+   * - electricity
+     - 0.954
+     - 0.955
+     - 0.954
+     - 0.954
+     - 0.947
+     - 0.946
+     - 0.947
+     - 0.947
+   * - phoneme
+     - 0.961
+     - 0.961
+     - 0.961
+     - 0.961
+     - 0.954
+     - 0.957
+     - 0.957
+     - 0.958
+   * - covertype (20 000 rows)
+     - 0.839
+     - 0.830
+     - 0.828
+     - 0.823
+     - 0.818
+     - 0.819
+     - 0.824
+     - 0.820
+   * - california
+     - 0.803
+     - 0.810
+     - 0.811
+     - 0.809
+     - 0.847
+     - 0.847
+     - 0.851
+     - 0.850
+   * - house_sales
+     - 0.871
+     - 0.874
+     - 0.872
+     - 0.877
+     - 0.900
+     - 0.898
+     - 0.903
+     - 0.901
+   * - diamonds
+     - 0.978
+     - 0.978
+     - 0.978
+     - 0.978
+     - 0.980
+     - 0.980
+     - 0.980
+     - 0.980
+   * - bike_sharing
+     - 0.941
+     - 0.943
+     - 0.943
+     - 0.943
+     - 0.950
+     - 0.951
+     - 0.949
+     - 0.950
+   * - abalone
+     - 0.546
+     - 0.561
+     - 0.557
+     - 0.564
+     - 0.548
+     - 0.556
+     - 0.556
+     - 0.562
+
+Oblique forests win on every simulation (sparse parity +0.17, where no single
+feature is informative) and on 10 of the 11 real datasets in bin space, by
++0.002 on average; covertype, whose 44 binary columns make most directions
+mixtures of indicators, loses 0.009. Among the spaces, ``bin`` ranks first for
+forests (mean rank 1.73 of 3 on real data, against 2.27 for ``raw`` and 2.00 for
+``standardized``) and ``standardized`` for boosters (1.64, against 2.27 for
+``bin``; mean gains over axis-aligned boosters +0.0032 and +0.0019). ``raw``
+loses most when the scales differ (sparse parity scaled: 0.779 against 0.892).
+``bin`` is the default: best for forests, scale-free, and free of a raw copy.
+``oblique_projections = p`` (the paper's default) helps the simulations (sparse
+parity 0.958) but not the real datasets (+0.001 over axis-aligned forests
+instead of +0.002) at twice the time, so :math:`d` defaults to
+``max_features``. Training takes 1.6 to 2 times as long for forests and about
+4 times for boosters.
+
+Oblique splits share their gain equally among their features in
+``feature_importances_``. They are not available with monotone or interaction
+constraints, nor in distributed fits; SHAP values and ONNX export (whose tree
+nodes read one feature) reject models that have them. Bin-space splits read the
+bin edges of their features: a model stores them once (format version 10).
+
 SHAP values
 -----------
 
