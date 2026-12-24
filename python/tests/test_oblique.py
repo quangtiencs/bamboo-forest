@@ -153,3 +153,35 @@ def test_oblique_settings_are_ignored_when_off(diagonal):
         n_estimators=5, oblique_space="raw", oblique_projections=7
     ).fit(X, y)
     np.testing.assert_array_equal(a.predict_proba(X), b.predict_proba(X))
+
+
+def test_oblique_embedding_is_deterministic_and_persists(diagonal):
+    X, _ = diagonal
+    X = X.copy()
+    X[::13, 1] = np.nan
+    emb = bamboo_forest.RandomTreesEmbedding(n_estimators=20, oblique=True, n_jobs=1).fit(X)
+    leaves = emb.apply(X)
+    again = bamboo_forest.RandomTreesEmbedding(n_estimators=20, oblique=True, n_jobs=4).fit(X)
+    np.testing.assert_array_equal(leaves, again.apply(X))
+    back: Any = bamboo_forest.BambooForestEstimator.from_bytes(emb.to_bytes())
+    np.testing.assert_array_equal(leaves, back.apply(X))
+    np.testing.assert_array_equal(leaves, pickle.loads(pickle.dumps(emb)).apply(X))
+    axis = bamboo_forest.RandomTreesEmbedding(n_estimators=20).fit(X)
+    assert not np.array_equal(leaves, axis.apply(X))
+    with pytest.raises(ValueError, match="oblique_features"):
+        bamboo_forest.RandomTreesEmbedding(oblique=True, oblique_features=1.0).fit(X)
+
+
+def test_rotated_density_forest_fits_correlated_data():
+    rng = np.random.default_rng(1)
+
+    def sample(n: int) -> np.ndarray:
+        a = rng.normal(size=n)
+        return np.column_stack([a, 10 * (a + 0.3 * rng.normal(size=n))])
+
+    train, test = sample(3000), sample(3000)
+    axis = bamboo_forest.DensityForest(n_estimators=50).fit(train)
+    rotated = bamboo_forest.DensityForest(n_estimators=50, rotation=True).fit(train)
+    assert rotated.score(test) > axis.score(test) + 0.05
+    back: Any = bamboo_forest.BambooForestEstimator.from_bytes(rotated.to_bytes())
+    np.testing.assert_array_equal(rotated.score_samples(test), back.score_samples(test))

@@ -520,10 +520,18 @@ pub fn embedding_config(p: &mut Params) -> Result<EmbeddingConfig> {
         max_depth: p.usize("max_depth", d.max_depth)?,
         min_samples_split: p.usize("min_samples_split", d.min_samples_split)?,
         min_samples_leaf: p.usize("min_samples_leaf", d.min_samples_leaf)?,
+        oblique_features: {
+            let oblique = p.bool("oblique", false)?;
+            let k = p.opt_f64("oblique_features")?;
+            oblique.then(|| k.unwrap_or(EMBEDDING_OBLIQUE_FEATURES))
+        },
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })
 }
+
+/// Default features per direction of oblique random trees embeddings.
+pub const EMBEDDING_OBLIQUE_FEATURES: f64 = 3.0;
 
 /// Density estimation configuration.
 pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
@@ -546,6 +554,7 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
             Some(s) => LeafModel::parse(&s)?,
             None => d.leaf_model,
         },
+        rotation: p.bool("rotation", d.rotation)?,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

@@ -1,0 +1,3649 @@
+{
+ "machine": "Apple M2, 8 cores",
+ "python": "3.12.16",
+ "versions": {
+  "bamboo_forest": "0.3.0",
+  "sklearn": "1.10.0",
+  "catboost": "1.2.10",
+  "xgboost": "3.5.0",
+  "ngboost": "0.6.2"
+ },
+ "rows": [
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.01870741695165634,
+   "accuracy": 0.5285,
+   "auc": 0.5436429550263759
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.02893504104577005,
+   "accuracy": 0.5311,
+   "auc": 0.53866308136243
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03225083404686302,
+   "accuracy": 0.5252,
+   "auc": 0.5331002037573774
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.04065279196947813,
+   "accuracy": 0.5374,
+   "auc": 0.556774043792536
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.01731020794250071,
+   "accuracy": 0.5219,
+   "auc": 0.5292541573381484
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.028597041964530945,
+   "accuracy": 0.5178,
+   "auc": 0.5249582689182071
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03208616701886058,
+   "accuracy": 0.5123,
+   "auc": 0.522007783135255
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.04103591700550169,
+   "accuracy": 0.5341,
+   "auc": 0.5490213960819363
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.017425292055122554,
+   "accuracy": 0.5176,
+   "auc": 0.5311971417587742
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.029019500012509525,
+   "accuracy": 0.5273,
+   "auc": 0.5390549927144918
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03154116601217538,
+   "accuracy": 0.5305,
+   "auc": 0.5420753350471611
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.041483832988888025,
+   "accuracy": 0.5385,
+   "auc": 0.5603274924045362
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.01702354196459055,
+   "accuracy": 0.5285,
+   "auc": 0.5436429550263759
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.028901083045639098,
+   "accuracy": 0.5311,
+   "auc": 0.5386699214086688
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03219795902259648,
+   "accuracy": 0.5252,
+   "auc": 0.5331002037573774
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.04116525000426918,
+   "accuracy": 0.5374,
+   "auc": 0.556774043792536
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.01737495802808553,
+   "accuracy": 0.5219,
+   "auc": 0.5292541573381484
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.028789957985281944,
+   "accuracy": 0.5178,
+   "auc": 0.5249582689182071
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.031991375028155744,
+   "accuracy": 0.5125,
+   "auc": 0.5220628232431336
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.04090916691347957,
+   "accuracy": 0.5341,
+   "auc": 0.5490213960819363
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.017261707922443748,
+   "accuracy": 0.5176,
+   "auc": 0.5311971417587742
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.029002208029851317,
+   "accuracy": 0.5273,
+   "auc": 0.5390549927144918
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03220904094632715,
+   "accuracy": 0.5305,
+   "auc": 0.5420753350471611
+  },
+  {
+   "model": "embedding",
+   "dataset": "sparse parity (scaled)",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.04106545797549188,
+   "accuracy": 0.5385,
+   "auc": 0.5603274924045362
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.012503459001891315,
+   "accuracy": 0.8585
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.020785000058822334,
+   "accuracy": 0.7555
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.02324454195331782,
+   "accuracy": 0.7576
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.028619915945455432,
+   "accuracy": 0.7395
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.012740249978378415,
+   "accuracy": 0.8615
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.02035520796198398,
+   "accuracy": 0.7566
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.023139707976952195,
+   "accuracy": 0.7622
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.02857691701501608,
+   "accuracy": 0.7562
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.012782417004927993,
+   "accuracy": 0.86
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.020550584071315825,
+   "accuracy": 0.7694
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.02359958295710385,
+   "accuracy": 0.7633
+  },
+  {
+   "model": "embedding",
+   "dataset": "orthant",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.02858945808839053,
+   "accuracy": 0.7581
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.005882082972675562,
+   "accuracy": 0.9361,
+   "auc": 0.9843537769261281
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.010049082920886576,
+   "accuracy": 0.9384,
+   "auc": 0.9839040047642887
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.011498542036861181,
+   "accuracy": 0.9362,
+   "auc": 0.9846026636560252
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.014613999985158443,
+   "accuracy": 0.9314,
+   "auc": 0.9816221030616669
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.005514124990440905,
+   "accuracy": 0.9366,
+   "auc": 0.9848549431014568
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.009991833008825779,
+   "accuracy": 0.9428,
+   "auc": 0.9862964011465374
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.011744457995519042,
+   "accuracy": 0.9387,
+   "auc": 0.9849113860974734
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.014592959079891443,
+   "accuracy": 0.9381,
+   "auc": 0.9852801870352761
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.005674874992109835,
+   "accuracy": 0.9439,
+   "auc": 0.9867752890351738
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.009948333026841283,
+   "accuracy": 0.942,
+   "auc": 0.9871868949787636
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.01164775004144758,
+   "accuracy": 0.942,
+   "auc": 0.9863009621858938
+  },
+  {
+   "model": "embedding",
+   "dataset": "trunk",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.014596750028431416,
+   "accuracy": 0.9395,
+   "auc": 0.9860495585556255
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.03259399998933077,
+   "accuracy": 0.8494,
+   "auc": 0.8984447151156509
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04008933296427131,
+   "accuracy": 0.8406,
+   "auc": 0.8896729859099954
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.043844833970069885,
+   "accuracy": 0.8406,
+   "auc": 0.8920348608250477
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.0512794170062989,
+   "accuracy": 0.839,
+   "auc": 0.8867079817802266
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.030759292072616518,
+   "accuracy": 0.841,
+   "auc": 0.8947000466368832
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04030387499369681,
+   "accuracy": 0.8406,
+   "auc": 0.8944222683099192
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04580945894122124,
+   "accuracy": 0.8316,
+   "auc": 0.884050998738849
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.0519119999371469,
+   "accuracy": 0.835,
+   "auc": 0.8805056729825264
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.0310913750436157,
+   "accuracy": 0.855,
+   "auc": 0.9036141320826631
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04050116706639528,
+   "accuracy": 0.845,
+   "auc": 0.8988032727416819
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.046528416918590665,
+   "accuracy": 0.8408,
+   "auc": 0.896101091315255
+  },
+  {
+   "model": "embedding",
+   "dataset": "adult",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.05225929105654359,
+   "accuracy": 0.8464,
+   "auc": 0.893026848207372
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.029954124940559268,
+   "accuracy": 0.8996,
+   "auc": 0.8994972576979104
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03899920801632106,
+   "accuracy": 0.9046,
+   "auc": 0.9071274738798472
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.042070416966453195,
+   "accuracy": 0.9012,
+   "auc": 0.8897693059950773
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.0521562909707427,
+   "accuracy": 0.8992,
+   "auc": 0.8919147217827004
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.02956404199358076,
+   "accuracy": 0.8976,
+   "auc": 0.8951526789566553
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03893799998331815,
+   "accuracy": 0.8966,
+   "auc": 0.8875535257812948
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.042714167037047446,
+   "accuracy": 0.8956,
+   "auc": 0.8958139707508378
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.05181466706562787,
+   "accuracy": 0.8932,
+   "auc": 0.8906504435932211
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.02967037505004555,
+   "accuracy": 0.9014,
+   "auc": 0.9103511252778776
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03859675000421703,
+   "accuracy": 0.9008,
+   "auc": 0.8942694210967629
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.042255833046510816,
+   "accuracy": 0.896,
+   "auc": 0.897405607177137
+  },
+  {
+   "model": "embedding",
+   "dataset": "bank-marketing",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.054133250028826296,
+   "accuracy": 0.8972,
+   "auc": 0.8978371050015634
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.008004916948266327,
+   "accuracy": 0.732,
+   "auc": 0.7512380952380953
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.008814292028546333,
+   "accuracy": 0.744,
+   "auc": 0.7748571428571428
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.009183791000396013,
+   "accuracy": 0.752,
+   "auc": 0.7741714285714286
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.009744624956510961,
+   "accuracy": 0.716,
+   "auc": 0.7495619047619048
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.0078866669209674,
+   "accuracy": 0.76,
+   "auc": 0.7557333333333334
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.008852917002514005,
+   "accuracy": 0.748,
+   "auc": 0.7765333333333333
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.009195790975354612,
+   "accuracy": 0.756,
+   "auc": 0.7741714285714285
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.009804000030271709,
+   "accuracy": 0.72,
+   "auc": 0.729447619047619
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.007794125005602837,
+   "accuracy": 0.676,
+   "auc": 0.6955428571428572
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.008990374975837767,
+   "accuracy": 0.744,
+   "auc": 0.7519238095238095
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.009241207968443632,
+   "accuracy": 0.728,
+   "auc": 0.7359238095238096
+  },
+  {
+   "model": "embedding",
+   "dataset": "credit-g",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.00984112499281764,
+   "accuracy": 0.66,
+   "auc": 0.6534095238095238
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.023448041989468038,
+   "accuracy": 0.7912,
+   "auc": 0.8749565153301888
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04032520903274417,
+   "accuracy": 0.793,
+   "auc": 0.8638830745545074
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04809850000310689,
+   "accuracy": 0.7878,
+   "auc": 0.8627173414570231
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06418333400506526,
+   "accuracy": 0.7768,
+   "auc": 0.8535526401991614
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.023320375010371208,
+   "accuracy": 0.8008,
+   "auc": 0.8822192543193157
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.039930665981955826,
+   "accuracy": 0.7978,
+   "auc": 0.8778333412069151
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04754133301321417,
+   "accuracy": 0.7976,
+   "auc": 0.8739585547778207
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06601820804644376,
+   "accuracy": 0.7904,
+   "auc": 0.8697695632261737
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.023531542043201625,
+   "accuracy": 0.7892,
+   "auc": 0.860526699406855
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03949350002221763,
+   "accuracy": 0.7734,
+   "auc": 0.8573108755078308
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04802241700235754,
+   "accuracy": 0.7842,
+   "auc": 0.8586459935951103
+  },
+  {
+   "model": "embedding",
+   "dataset": "electricity",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06549075001385063,
+   "accuracy": 0.7794,
+   "auc": 0.8532338651479843
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.012670416035689414,
+   "accuracy": 0.8578830495928942,
+   "auc": 0.9256266857052197
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.024502666085027158,
+   "accuracy": 0.8593634344929681,
+   "auc": 0.9291276640753081
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.02907791594043374,
+   "accuracy": 0.8601036269430051,
+   "auc": 0.9204902427415516
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03799462504684925,
+   "accuracy": 0.8608438193930422,
+   "auc": 0.9265878682109048
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.01264345902018249,
+   "accuracy": 0.847520355292376,
+   "auc": 0.920633789057343
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.024411375052295625,
+   "accuracy": 0.8638045891931903,
+   "auc": 0.9253124851480441
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.029317333013750613,
+   "accuracy": 0.8556624722427831,
+   "auc": 0.9161663207811205
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03659941698424518,
+   "accuracy": 0.8519615099925981,
+   "auc": 0.9109450332419773
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.01281695906072855,
+   "accuracy": 0.8734270910436713,
+   "auc": 0.9336017240467502
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.024345292011275887,
+   "accuracy": 0.8726868985936344,
+   "auc": 0.9359220477021525
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.029180124984122813,
+   "accuracy": 0.8749074759437454,
+   "auc": 0.9295864403194247
+  },
+  {
+   "model": "embedding",
+   "dataset": "phoneme",
+   "task": "binary",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03669570805504918,
+   "accuracy": 0.8615840118430792,
+   "auc": 0.9310645724258291
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.026438083965331316,
+   "accuracy": 0.744
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04882079199887812,
+   "accuracy": 0.731
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03407058399170637,
+   "accuracy": 0.735
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03857412503566593,
+   "accuracy": 0.728
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.027067209011875093,
+   "accuracy": 0.7458
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03388366603758186,
+   "accuracy": 0.727
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03362308302894235,
+   "accuracy": 0.7126
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03818600007798523,
+   "accuracy": 0.72
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.026755833066999912,
+   "accuracy": 0.716
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03226495801936835,
+   "accuracy": 0.72
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.03445579099934548,
+   "accuracy": 0.712
+  },
+  {
+   "model": "embedding",
+   "dataset": "covertype (100k)",
+   "task": "multiclass",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.039557292009703815,
+   "accuracy": 0.7152
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.021973625058308244,
+   "r2": 0.8098440668819804
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04012424999382347,
+   "r2": 0.7766228365101184
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.05157608294393867,
+   "r2": 0.7595187921216153
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.07041045802179724,
+   "r2": 0.7324532816231637
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.022012125002220273,
+   "r2": 0.8023301208932532
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04037629102822393,
+   "r2": 0.7720767501529059
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.048630959005095065,
+   "r2": 0.7833967052631652
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06961683405097574,
+   "r2": 0.728142094703075
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.022244500112719834,
+   "r2": 0.8049711985812091
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.041746667004190385,
+   "r2": 0.7822914184269425
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04933437495492399,
+   "r2": 0.7630357037097419
+  },
+  {
+   "model": "embedding",
+   "dataset": "house_sales",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.07054937502834946,
+   "r2": 0.737824029718541
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.025433915900066495,
+   "r2": 0.9699080860277147
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.037664375035092235,
+   "r2": 0.9586983860150192
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.044645957998000085,
+   "r2": 0.957797866316758
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06082595803309232,
+   "r2": 0.9503828707050346
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.025082292035222054,
+   "r2": 0.970094328845556
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03710266691632569,
+   "r2": 0.9567045233577108
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.043458292027935386,
+   "r2": 0.9482939540039085
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.057916833902709186,
+   "r2": 0.9464893324143226
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.025516125024296343,
+   "r2": 0.9691341166648335
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03728483302984387,
+   "r2": 0.9585321052018868
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04627354198601097,
+   "r2": 0.9562948804397736
+  },
+  {
+   "model": "embedding",
+   "dataset": "diamonds",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.059337708982639015,
+   "r2": 0.9450681849210891
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.028218833962455392,
+   "r2": 0.8874461604094064
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.04170449997764081,
+   "r2": 0.6642290421675137
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04869462491478771,
+   "r2": 0.6310451299398804
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.05907612491864711,
+   "r2": 0.5466351278833395
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.02862133306916803,
+   "r2": 0.902016212748151
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.039956375025212765,
+   "r2": 0.6960108842569486
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.045872583985328674,
+   "r2": 0.6420244487412123
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.05754537507891655,
+   "r2": 0.5450727805483327
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.02766737504862249,
+   "r2": 0.9015116812401407
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03964908397756517,
+   "r2": 0.6641641345452278
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04633029201067984,
+   "r2": 0.62813933983674
+  },
+  {
+   "model": "embedding",
+   "dataset": "bike_sharing",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.0547508749878034,
+   "r2": 0.5259404265071275
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.011527499998919666,
+   "r2": 0.4058810180443587
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.01883995800744742,
+   "r2": 0.46888102727755476
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.02283749997150153,
+   "r2": 0.45591880014449737
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.029546541045419872,
+   "r2": 0.4664826197780979
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.011024457984603941,
+   "r2": 0.4371268585825946
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.01857633306644857,
+   "r2": 0.42274153837499573
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.022373541025444865,
+   "r2": 0.4490459859188679
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.029408375034108758,
+   "r2": 0.4623756880297325
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.011281542014330626,
+   "r2": 0.46512750010700576
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.019487624987959862,
+   "r2": 0.4171734502677279
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.023308750009164214,
+   "r2": 0.4287698343810554
+  },
+  {
+   "model": "embedding",
+   "dataset": "abalone",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.03034524992108345,
+   "r2": 0.42819692065664816
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.019417708972468972,
+   "log_likelihood": -4.02925873658114
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.018802166916429996,
+   "log_likelihood": -3.984746012021554
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020836709067225456,
+   "log_likelihood": -4.005085820316473
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020315750036388636,
+   "log_likelihood": -3.9710586034878346
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.019309959025122225,
+   "log_likelihood": -4.022182778140466
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.018883874989114702,
+   "log_likelihood": -3.979133038746048
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020885417005047202,
+   "log_likelihood": -3.996894023245905
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020349707920104265,
+   "log_likelihood": -3.964513689254805
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.01931995793711394,
+   "log_likelihood": -4.027352361307974
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.01879162504337728,
+   "log_likelihood": -3.9857361329019536
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020872917026281357,
+   "log_likelihood": -4.004650706744675
+  },
+  {
+   "model": "density",
+   "dataset": "correlated pair",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.020304583944380283,
+   "log_likelihood": -3.972699498893381
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.1087892500218004,
+   "log_likelihood": -23.945450175162993
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11527995800133795,
+   "log_likelihood": -23.221809867066472
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.1173823339631781,
+   "log_likelihood": -23.49674660078935
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.12577662500552833,
+   "log_likelihood": -22.861309983344604
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11024704203009605,
+   "log_likelihood": -23.873585753015277
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11487141693942249,
+   "log_likelihood": -23.14951205427862
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11912920803297311,
+   "log_likelihood": -23.41786393495436
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.12549204204697162,
+   "log_likelihood": -22.79481300804354
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11072925000917166,
+   "log_likelihood": -23.993590493099024
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.1167318329680711,
+   "log_likelihood": -23.21251964835504
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.11971249990165234,
+   "log_likelihood": -23.52948276495735
+  },
+  {
+   "model": "density",
+   "dataset": "gaussian, random covariance (d=10)",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 10,
+   "fit_seconds": 0.12619379197712988,
+   "log_likelihood": -22.857181494069398
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.016726584057323635,
+   "log_likelihood": -1.1323290314400638
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.017459499998949468,
+   "log_likelihood": -1.098097618939613
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.017845666967332363,
+   "log_likelihood": -1.0989412093834605
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.018922333954833448,
+   "log_likelihood": -1.0780211772159292
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.016700790962204337,
+   "log_likelihood": -1.1016203357321375
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.017525500035844743,
+   "log_likelihood": -1.0753826571750045
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.01801083399914205,
+   "log_likelihood": -1.0702885891653773
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.018718582927249372,
+   "log_likelihood": -1.05536723449538
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.016762082930654287,
+   "log_likelihood": -1.1194588667209504
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.01775741600431502,
+   "log_likelihood": -1.0861441498076791
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.018158875056542456,
+   "log_likelihood": -1.0878447183792495
+  },
+  {
+   "model": "density",
+   "dataset": "two moons",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 2,
+   "fit_seconds": 0.019183790893293917,
+   "log_likelihood": -1.0646149404062897
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.055463625001721084,
+   "log_likelihood": -6.785949349548682
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.056711249984800816,
+   "log_likelihood": -6.566301225496541
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.0591309160226956,
+   "log_likelihood": -6.460319916583368
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.06080920796375722,
+   "log_likelihood": -6.261283475918939
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.055447874940000474,
+   "log_likelihood": -6.768495259131944
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.05724583403207362,
+   "log_likelihood": -6.599478080591938
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.057936583063565195,
+   "log_likelihood": -6.479816662116688
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.06099295907188207,
+   "log_likelihood": -6.299590958053896
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.05272399995010346,
+   "log_likelihood": -6.65800797702983
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.05698970798403025,
+   "log_likelihood": -6.571908946533444
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.056433624937199056,
+   "log_likelihood": -6.364353006095043
+  },
+  {
+   "model": "density",
+   "dataset": "elongated mixture (d=5)",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 5,
+   "fit_seconds": 0.06080641702283174,
+   "log_likelihood": -6.2661505217223725
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.07467645895667374,
+   "log_likelihood": -32.75217667352121
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.24654145899694413,
+   "log_likelihood": -36.856421028114276
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.0876073339022696,
+   "log_likelihood": -31.950855521177502
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.2648142910329625,
+   "log_likelihood": -36.33811837821663
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.07689720799680799,
+   "log_likelihood": -32.79131155780531
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.2496583330212161,
+   "log_likelihood": -36.856867019667675
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.0873892919626087,
+   "log_likelihood": -31.989030848916173
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.2686442920239642,
+   "log_likelihood": -36.323138180673276
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.07519300002604723,
+   "log_likelihood": -32.46029306755764
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.2517627920024097,
+   "log_likelihood": -36.73867884298591
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.08763891598209739,
+   "log_likelihood": -31.666120103412364
+  },
+  {
+   "model": "density",
+   "dataset": "adult",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.2649030829779804,
+   "log_likelihood": -36.21205397959028
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.10185387497767806,
+   "log_likelihood": -29.566155751318274
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.31704049999825656,
+   "log_likelihood": -30.619441302139602
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.11640345805790275,
+   "log_likelihood": -28.6513458262584
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3385120420716703,
+   "log_likelihood": -30.22571591543766
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.10054108395706862,
+   "log_likelihood": -29.013056760401337
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3081391250016168,
+   "log_likelihood": -30.271348681111622
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.11551849998068064,
+   "log_likelihood": -28.06893172219122
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3325270829955116,
+   "log_likelihood": -29.87210445904676
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.10358566604554653,
+   "log_likelihood": -29.095835040612112
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.31247491599060595,
+   "log_likelihood": -30.21795380637292
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.11763858399353921,
+   "log_likelihood": -28.19026726603268
+  },
+  {
+   "model": "density",
+   "dataset": "bank-marketing",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.33189691707957536,
+   "log_likelihood": -29.829097819953553
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.002795416978187859,
+   "log_likelihood": -18.38326422632524
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.007077457965351641,
+   "log_likelihood": -20.55677243200488
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.0030525829643011093,
+   "log_likelihood": -17.014145978982764
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.007347250008024275,
+   "log_likelihood": -20.13930740942918
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.002691791974939406,
+   "log_likelihood": -18.363934850715037
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.006909250048920512,
+   "log_likelihood": -20.556509353632972
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.003032083041034639,
+   "log_likelihood": -16.94976482368127
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.007385957986116409,
+   "log_likelihood": -20.16964473519693
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.0026913329493254423,
+   "log_likelihood": -18.803038701673266
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.006911959033459425,
+   "log_likelihood": -20.79492468904405
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.003011041902936995,
+   "log_likelihood": -17.380642338146064
+  },
+  {
+   "model": "density",
+   "dataset": "credit-g",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 750,
+   "dimension": 7,
+   "fit_seconds": 0.007344249985180795,
+   "log_likelihood": -20.394373600547247
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.17922287492547184,
+   "log_likelihood": 15.869776421486595
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3210659169126302,
+   "log_likelihood": 11.655409121284627
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.19604987499769777,
+   "log_likelihood": 16.350521041231612
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3402732090326026,
+   "log_likelihood": 12.238875715979747
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.1790137910284102,
+   "log_likelihood": 15.98565501038247
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3211505829822272,
+   "log_likelihood": 11.892664017264886
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.1937167919240892,
+   "log_likelihood": 16.451244637158617
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3451736669521779,
+   "log_likelihood": 12.474341721891502
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.17532104102429003,
+   "log_likelihood": 15.895653530511499
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.3168117500608787,
+   "log_likelihood": 12.326247131288568
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.19325670797843486,
+   "log_likelihood": 16.368867442626183
+  },
+  {
+   "model": "density",
+   "dataset": "electricity",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 7,
+   "fit_seconds": 0.34132391691673547,
+   "log_likelihood": 12.898587248449472
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.029836750007234514,
+   "log_likelihood": -4.357520817869741
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03681358403991908,
+   "log_likelihood": -4.788430679533676
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03213391709141433,
+   "log_likelihood": -4.060859628149142
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.038899917039088905,
+   "log_likelihood": -4.50970228973162
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03019604191649705,
+   "log_likelihood": -4.392237788710346
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03638891701120883,
+   "log_likelihood": -4.88291673268764
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03300891595426947,
+   "log_likelihood": -4.113092038022338
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.039023666991852224,
+   "log_likelihood": -4.606334004707645
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.031394332996569574,
+   "log_likelihood": -4.35936770002062
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.03665229200851172,
+   "log_likelihood": -4.8572442351223915
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.032538458006456494,
+   "log_likelihood": -4.0716135381174965
+  },
+  {
+   "model": "density",
+   "dataset": "phoneme",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 4053,
+   "dimension": 5,
+   "fit_seconds": 0.038828000077046454,
+   "log_likelihood": -4.581177495452716
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.2484206249937415,
+   "log_likelihood": 9.673019426221938
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.41579412505961955,
+   "log_likelihood": 8.672362309343363
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.27229720796458423,
+   "log_likelihood": 10.334776221153149
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.44970420794561505,
+   "log_likelihood": 9.170728079600202
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.2465639169095084,
+   "log_likelihood": 9.646674403989804
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.42170545796398073,
+   "log_likelihood": 8.72261137469388
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.26994533301331103,
+   "log_likelihood": 10.301054352690198
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.45009820896666497,
+   "log_likelihood": 9.223643762936758
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.24985616700723767,
+   "log_likelihood": 9.630209764843832
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.4202767499955371,
+   "log_likelihood": 8.747030211799734
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.2731000410858542,
+   "log_likelihood": 10.314380943097165
+  },
+  {
+   "model": "density",
+   "dataset": "covertype (100k)",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 10,
+   "fit_seconds": 0.447490792023018,
+   "log_likelihood": 9.25187277169041
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.3659295830875635,
+   "log_likelihood": -69.24448456195736
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.141553874942474,
+   "log_likelihood": -75.1404336802932
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.4148855829844251,
+   "log_likelihood": -65.70316670157352
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.2357232499634847,
+   "log_likelihood": -74.03772690391843
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.3665204580174759,
+   "log_likelihood": -69.01205071796537
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.1611309169093147,
+   "log_likelihood": -74.95891862215267
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.4232826669467613,
+   "log_likelihood": -65.55482684006695
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.228408084018156,
+   "log_likelihood": -73.82703830614304
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.36901908298023045,
+   "log_likelihood": -68.88015994996493
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.1442434589844197,
+   "log_likelihood": -75.02166344727122
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 0.4166660839691758,
+   "log_likelihood": -65.46054082676233
+  },
+  {
+   "model": "density",
+   "dataset": "house_sales",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 20,
+   "fit_seconds": 1.2293512920150533,
+   "log_likelihood": -73.90371878684073
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.16656287503428757,
+   "log_likelihood": -0.24085384013273778
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.28635954193305224,
+   "log_likelihood": -1.9876447455199853
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.1889590829377994,
+   "log_likelihood": 0.5257043064203004
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.304182416992262,
+   "log_likelihood": -1.2838171386944786
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.16723904199898243,
+   "log_likelihood": -0.23215280155556228
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.29296274995431304,
+   "log_likelihood": -2.0978984871142776
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.1867536249337718,
+   "log_likelihood": 0.5476571011526614
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.31375354202464223,
+   "log_likelihood": -1.3909308321503255
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.16816679202020168,
+   "log_likelihood": -0.1761073760174015
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.28685854200739413,
+   "log_likelihood": -1.9328743774614667
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.18430579197593033,
+   "log_likelihood": 0.5797418558104598
+  },
+  {
+   "model": "density",
+   "dataset": "diamonds",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 6,
+   "fit_seconds": 0.30972495896276087,
+   "log_likelihood": -1.22051179238708
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.09728229197207838,
+   "log_likelihood": -14.940741061598318
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.2772449580952525,
+   "log_likelihood": -17.115361264806506
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.1118837910471484,
+   "log_likelihood": -14.126097648555648
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.29825508303474635,
+   "log_likelihood": -16.68100599291679
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.09594529098831117,
+   "log_likelihood": -15.058884381053867
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.2735571659868583,
+   "log_likelihood": -17.094924591437607
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.11258125002495944,
+   "log_likelihood": -14.25949500448323
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.2917133750161156,
+   "log_likelihood": -16.66363561343247
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.09653208404779434,
+   "log_likelihood": -15.01428510663812
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.2751266249688342,
+   "log_likelihood": -17.092282183622483
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.111820749938488,
+   "log_likelihood": -14.19406172800111
+  },
+  {
+   "model": "density",
+   "dataset": "bike_sharing",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 13034,
+   "dimension": 8,
+   "fit_seconds": 0.29210654192138463,
+   "log_likelihood": -16.657263251521087
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.04693733307067305,
+   "log_likelihood": 11.948007695511652
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.054862832999788225,
+   "log_likelihood": 12.088411827194417
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.04999325005337596,
+   "log_likelihood": 12.51644531971853
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.05799624999053776,
+   "log_likelihood": 12.514675923602423
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.046000708010979,
+   "log_likelihood": 11.844855923056857
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.05376545898616314,
+   "log_likelihood": 12.052687595449719
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.05005345807876438,
+   "log_likelihood": 12.38564433545349
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.05745104199741036,
+   "log_likelihood": 12.439386912348171
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.043915332993492484,
+   "log_likelihood": 11.830289871520469
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.051592833013273776,
+   "log_likelihood": 11.890046138884307
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.04872283304575831,
+   "log_likelihood": 12.37491538004544
+  },
+  {
+   "model": "density",
+   "dataset": "abalone",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 3132,
+   "dimension": 7,
+   "fit_seconds": 0.05519937502685934,
+   "log_likelihood": 12.301904623234327
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.026090166997164488,
+   "log_likelihood": -0.024824950546861728
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.029932916979305446,
+   "log_likelihood": -0.25153481092443475
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.02744108298793435,
+   "log_likelihood": -0.02668238231453623
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.03180770797189325,
+   "log_likelihood": -0.21680572754738087
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.027505750069394708,
+   "log_likelihood": -0.023798541937440344
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.030403750017285347,
+   "log_likelihood": -0.25019256913250565
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.030635250033810735,
+   "log_likelihood": -0.026036087376140903
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.032293374999426305,
+   "log_likelihood": -0.21508616642082098
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.028015666059218347,
+   "log_likelihood": -0.022414435949659067
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.030226957984268665,
+   "log_likelihood": -0.24675602235348282
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.03010812494903803,
+   "log_likelihood": -0.023501374320898168
+  },
+  {
+   "model": "density",
+   "dataset": "uniform cube (d=3)",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 5000,
+   "dimension": 3,
+   "fit_seconds": 0.03283775004092604,
+   "log_likelihood": -0.2110517105974819
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 0,
+   "variant": "axis",
+   "fit_seconds": 0.020896999980323017,
+   "r2": 0.7348117431015204
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.038692458998411894,
+   "r2": 0.6954778717469909
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.04989825002849102,
+   "r2": 0.6308593136401435
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 0,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06816337490454316,
+   "r2": 0.6178619988580303
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 1,
+   "variant": "axis",
+   "fit_seconds": 0.01943250000476837,
+   "r2": 0.7299191262368812
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03876720799598843,
+   "r2": 0.6872008791821413
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.05277816706802696,
+   "r2": 0.6291836088379563
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 1,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06914820801466703,
+   "r2": 0.5812418731392441
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 2,
+   "variant": "axis",
+   "fit_seconds": 0.01933104090858251,
+   "r2": 0.7491390551039233
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=2",
+   "fit_seconds": 0.03807245893403888,
+   "r2": 0.6838495385695167
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=3",
+   "fit_seconds": 0.048892582999542356,
+   "r2": 0.62699665446008
+  },
+  {
+   "model": "embedding",
+   "dataset": "california",
+   "task": "regression",
+   "seed": 2,
+   "variant": "oblique k=5",
+   "fit_seconds": 0.06791429198347032,
+   "r2": 0.5929485421971348
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 0,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.2462085000006482,
+   "log_likelihood": -17.22996288577057
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 0,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.4005466249072924,
+   "log_likelihood": -19.378988372944953
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 0,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.2662380419205874,
+   "log_likelihood": -16.82901945307295
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 0,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.4214283750625327,
+   "log_likelihood": -18.979312907751893
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 1,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.2484205000801012,
+   "log_likelihood": -17.756456457994588
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 1,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.38607191597111523,
+   "log_likelihood": -19.823976982662472
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 1,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.2653421249706298,
+   "log_likelihood": -17.356502295090944
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 1,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.41525029204785824,
+   "log_likelihood": -19.435528806834796
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 2,
+   "variant": "axis",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.24560754094272852,
+   "log_likelihood": -17.460901606709907
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 2,
+   "variant": "rotation",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.39291462500113994,
+   "log_likelihood": -19.62599463437898
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 2,
+   "variant": "axis linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.2650620840722695,
+   "log_likelihood": -17.04949493816613
+  },
+  {
+   "model": "density",
+   "dataset": "california",
+   "seed": 2,
+   "variant": "rotation linear",
+   "n_train": 15000,
+   "dimension": 8,
+   "fit_seconds": 0.426073707989417,
+   "log_likelihood": -19.23233410245661
+  }
+ ]
+}

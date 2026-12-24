@@ -24,6 +24,13 @@
 //!   flat leaf `Var(ŝ) = 3/n`, and keeping a slope only beyond twice that noise
 //!   (a positive-part James–Stein rule with a doubled threshold) keeps small or
 //!   flat leaves constant; the plain rule lost log-likelihood on unpruned trees. Leaves store `[log density, s_1..s_d]`.
+//! * `rotation`: every tree is grown on `z = Q (x - μ) / σ`, the standardized
+//!   features turned by its own random rotation `Q` (uniform on the orthogonal
+//!   group; random rotation ensembles, Blaser & Fryzlewicz, JMLR 2016). Leaves
+//!   stay boxes in `z`, so their volumes stay exact, and the density of `x` is
+//!   that of `z` times the Jacobian `Π 1/σ_j` (`|det Q| = 1`). Cutting each
+//!   node along a different direction would make leaves polytopes, whose volumes
+//!   have no cheap exact form.
 
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::error::{BambooForestError, Result, ensure_data, ensure_param};
@@ -55,6 +62,8 @@ pub struct DensityConfig {
     pub tail_weight: f64,
     /// Constant or linear densities in the leaves.
     pub leaf_model: LeafModel,
+    /// Grow each tree on randomly rotated standardized features.
+    pub rotation: bool,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -73,6 +82,7 @@ impl Default for DensityConfig {
             splitter: Splitter::Best,
             tail_weight: 1e-3,
             leaf_model: LeafModel::Constant,
+            rotation: false,
             seed: 0,
             n_jobs: -1,
         }
@@ -195,6 +205,46 @@ pub struct DensityModel {
     pub tail_weight: f64,
     pub tail_mean: Vec<f64>,
     pub tail_std: Vec<f64>,
+    /// Random rotations: the centre and scale of the standardization, and one
+    /// `d x d` row-major orthogonal matrix per tree (all empty without rotation).
+    /// Bounds and leaves of a rotated tree are in rotated coordinates; its leaf
+    /// log-densities include the Jacobian.
+    pub rotation_center: Vec<f64>,
+    pub rotation_scale: Vec<f64>,
+    pub rotations: Vec<Vec<f64>>,
+}
+
+/// A `d x d` row-major matrix uniform on the orthogonal group: Gram-Schmidt on
+/// a Gaussian matrix (the diagonal of its `R` factor is positive, which makes
+/// `Q` Haar-distributed).
+fn random_rotation(d: usize, rng: &mut Rng) -> Vec<f64> {
+    let mut cols: Vec<Vec<f64>> = Vec::with_capacity(d);
+    while cols.len() < d {
+        let mut v: Vec<f64> = (0..d).map(|_| rng.normal()).collect();
+        for q in &cols {
+            let dot: f64 = v.iter().zip(q).map(|(a, b)| a * b).sum();
+            v.iter_mut().zip(q).for_each(|(a, b)| *a -= dot * b);
+        }
+        let norm = v.iter().map(|a| a * a).sum::<f64>().sqrt();
+        if norm > 1e-8 {
+            v.iter_mut().for_each(|a| *a /= norm);
+            cols.push(v);
+        }
+    }
+    // Row i of Q is the i-th coordinate of every column.
+    (0..d)
+        .flat_map(|i| cols.iter().map(move |c| c[i]))
+        .collect()
+}
+
+/// `z = Q (x - centre) / scale`.
+fn rotate(q: &[f64], center: &[f64], scale: &[f64], x: &[f64], z: &mut [f64]) {
+    let d = x.len();
+    for (i, zi) in z.iter_mut().enumerate() {
+        *zi = (0..d)
+            .map(|j| q[i * d + j] * (x[j] - center[j]) / scale[j])
+            .sum();
+    }
 }
 
 struct Builder<'a> {
@@ -415,19 +465,20 @@ fn finalize(tree: &Tree, infos: &[NodeInfo], n_total: f64) -> Tree {
     out
 }
 
-/// Log-density of `row` in the leaf it reaches (inside the root box `bounds`).
-fn leaf_log_density(tree: &TreeModel, bounds: &[f64], ds: &Dataset<'_>, row: usize) -> f64 {
+/// Log-density of the point `x` in the leaf it reaches (inside the root box
+/// `bounds`).
+fn leaf_log_density(tree: &TreeModel, bounds: &[f64], x: &[f64]) -> f64 {
     let TreeModel::Standard(t) = tree else {
-        return tree.leaf_value(tree.leaf_index(ds, row))[0];
+        unreachable!("density trees are standard trees");
     };
     let k = t.n_outputs;
-    if k == 1 {
-        return t.leaf_values[t.leaf_index(ds, row)];
+    let d = x.len();
+    let (mut lo, mut hi) = (Vec::new(), Vec::new());
+    if k > 1 {
+        // Linear leaves: track the leaf's box along the path.
+        lo = (0..d).map(|f| bounds[2 * f]).collect();
+        hi = (0..d).map(|f| bounds[2 * f + 1]).collect();
     }
-    // Linear leaves: track the leaf's box along the path.
-    let d = ds.n_features();
-    let mut lo: Vec<f64> = (0..d).map(|f| bounds[2 * f]).collect();
-    let mut hi: Vec<f64> = (0..d).map(|f| bounds[2 * f + 1]).collect();
     let mut i = 0usize;
     loop {
         let node = &t.nodes[i];
@@ -435,9 +486,11 @@ fn leaf_log_density(tree: &TreeModel, bounds: &[f64], ds: &Dataset<'_>, row: usi
             let leaf = node.leaf as usize;
             let v = &t.leaf_values[leaf * k..(leaf + 1) * k];
             let mut log: f64 = v[0];
-            for f in 0..d {
-                let u = 2.0 * (ds.column(f).value(row) - lo[f]) / (hi[f] - lo[f]) - 1.0;
-                log += (1.0 + v[1 + f] * u.clamp(-1.0, 1.0)).ln();
+            if k > 1 {
+                for f in 0..d {
+                    let u = 2.0 * (x[f] - lo[f]) / (hi[f] - lo[f]) - 1.0;
+                    log += (1.0 + v[1 + f] * u.clamp(-1.0, 1.0)).ln();
+                }
             }
             return log;
         };
@@ -445,11 +498,15 @@ fn leaf_log_density(tree: &TreeModel, bounds: &[f64], ds: &Dataset<'_>, row: usi
         let SplitCondition::Numerical { threshold, .. } = split.condition else {
             unreachable!("density trees split numerical features");
         };
-        if ds.column(f).value(row) <= threshold {
-            hi[f] = threshold;
+        if x[f] <= threshold {
+            if k > 1 {
+                hi[f] = threshold;
+            }
             i = node.left as usize;
         } else {
-            lo[f] = threshold;
+            if k > 1 {
+                lo[f] = threshold;
+            }
             i = node.right as usize;
         }
     }
@@ -503,11 +560,43 @@ impl DensityModel {
                 }
             }
         }
+        let nf = n as f64;
+        let d = cols.len();
+        let (rotation_center, rotation_scale) = if cfg.rotation {
+            let center: Vec<f64> = cols.iter().map(|c| c.iter().sum::<f64>() / nf).collect();
+            let scale = cols
+                .iter()
+                .zip(&center)
+                .map(|(c, m)| {
+                    let sd = (c.iter().map(|x| (x - m).powi(2)).sum::<f64>() / nf).sqrt();
+                    if sd > 0.0 { sd } else { 1.0 }
+                })
+                .collect();
+            (center, scale)
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        // Jacobian of x -> z: |det Q| / Π σ_j.
+        let log_jacobian: f64 = -rotation_scale.iter().map(|s: &f64| s.ln()).sum::<f64>();
         let mut master = Rng::new(cfg.seed);
         let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
         let threads = parallel::resolve_threads(cfg.n_jobs);
         let results = parallel::map_indexed(cfg.n_trees, threads, |t| {
             let mut rng = Rng::new(seeds[t]);
+            let (q, rotated) = if cfg.rotation {
+                let q = random_rotation(d, &mut rng);
+                let mut z = vec![vec![0.0; n]; d];
+                let (mut x, mut zi) = (vec![0.0; d], vec![0.0; d]);
+                for i in 0..n {
+                    x.iter_mut().zip(&cols).for_each(|(v, c)| *v = c[i]);
+                    rotate(&q, &rotation_center, &rotation_scale, &x, &mut zi);
+                    z.iter_mut().zip(&zi).for_each(|(c, v)| c[i] = *v);
+                }
+                (q, Some(z))
+            } else {
+                (Vec::new(), None)
+            };
+            let cols = rotated.as_deref().unwrap_or(&cols);
             let m = ((n as f64) * cfg.sample_fraction).round().max(2.0) as usize;
             let mut rows: Vec<u32> = if m >= n {
                 (0..n as u32).collect()
@@ -519,7 +608,7 @@ impl DensityModel {
             };
             let mut lo = Vec::new();
             let mut hi = Vec::new();
-            for col in &cols {
+            for col in cols {
                 let (a, b) = rows
                     .iter()
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &r| {
@@ -532,7 +621,7 @@ impl DensityModel {
                 hi.push(b + pad);
             }
             let local = Builder {
-                cols: &cols,
+                cols,
                 cfg,
                 n_total: rows.len() as f64,
             };
@@ -557,13 +646,26 @@ impl DensityModel {
                     cfg.prune_alpha * root_scale,
                 );
             }
-            (finalize(&tree, &infos, local.n_total), bounds)
+            let mut tree = finalize(&tree, &infos, local.n_total);
+            if cfg.rotation {
+                let k = tree.n_outputs;
+                tree.leaf_values
+                    .iter_mut()
+                    .step_by(k)
+                    .for_each(|v| *v += log_jacobian);
+            }
+            (tree, bounds, q)
         });
-        let (trees, bounds): (Vec<_>, Vec<_>) = results
-            .into_iter()
-            .map(|(t, b)| (TreeModel::Standard(t), b))
-            .unzip();
-        let nf = n as f64;
+        let mut trees = Vec::with_capacity(cfg.n_trees);
+        let mut bounds = Vec::with_capacity(cfg.n_trees);
+        let mut rotations = Vec::new();
+        for (t, b, q) in results {
+            trees.push(TreeModel::Standard(t));
+            bounds.push(b);
+            if cfg.rotation {
+                rotations.push(q);
+            }
+        }
         let tail_mean: Vec<f64> = cols.iter().map(|c| c.iter().sum::<f64>() / nf).collect();
         let tail_std: Vec<f64> = cols
             .iter()
@@ -580,6 +682,9 @@ impl DensityModel {
             tail_weight: cfg.tail_weight,
             tail_mean,
             tail_std,
+            rotation_center,
+            rotation_scale,
+            rotations,
         })
     }
 
@@ -590,17 +695,26 @@ impl DensityModel {
         let threads = parallel::resolve_threads(n_jobs);
         let mut out = vec![0.0; n];
         let t_count = self.trees.len() as f64;
+        let d = ds.n_features();
         parallel::for_each_chunk_mut(&mut out, 2048, threads, |ci, chunk| {
+            let (mut x, mut z) = (vec![0.0; d], vec![0.0; d]);
             for (j, o) in chunk.iter_mut().enumerate() {
                 let row = ci * 2048 + j;
+                x.iter_mut()
+                    .enumerate()
+                    .for_each(|(f, v)| *v = ds.column(f).value(row));
                 let mut acc = 0.0;
-                for (tree, b) in self.trees.iter().zip(&self.bounds) {
-                    let inside = (0..ds.n_features()).all(|f| {
-                        let x = ds.column(f).value(row);
-                        x >= b[2 * f] && x <= b[2 * f + 1]
-                    });
+                for (t, (tree, b)) in self.trees.iter().zip(&self.bounds).enumerate() {
+                    let point = match self.rotations.get(t) {
+                        Some(q) => {
+                            rotate(q, &self.rotation_center, &self.rotation_scale, &x, &mut z);
+                            &z
+                        }
+                        None => &x,
+                    };
+                    let inside = (0..d).all(|f| point[f] >= b[2 * f] && point[f] <= b[2 * f + 1]);
                     if inside {
-                        acc += leaf_log_density(tree, b, ds, row).exp();
+                        acc += leaf_log_density(tree, b, point).exp();
                     }
                 }
                 let trees = acc / t_count;
@@ -788,5 +902,80 @@ mod tests {
             let far = Dataset::from_row_major_f64(&[25.0], 1, 1).unwrap();
             assert!(m.log_density(&far, 1).unwrap()[0].is_finite());
         }
+    }
+
+    #[test]
+    fn random_rotations_are_orthogonal() {
+        let mut rng = Rng::new(4);
+        for d in [1, 2, 5] {
+            let q = random_rotation(d, &mut rng);
+            for i in 0..d {
+                for j in 0..d {
+                    let dot: f64 = (0..d).map(|k| q[i * d + k] * q[j * d + k]).sum();
+                    let id = if i == j { 1.0 } else { 0.0 };
+                    assert!((dot - id).abs() < 1e-12, "d={d}: {dot}");
+                }
+            }
+        }
+    }
+
+    /// A correlated, unequally scaled Gaussian pair.
+    fn correlated(rng: &mut Rng, n: usize) -> Vec<f64> {
+        (0..n)
+            .flat_map(|_| {
+                let a = rng.normal();
+                [a, 10.0 * (a + 0.3 * rng.normal())]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rotated_trees_integrate_to_one() {
+        let mut rng = Rng::new(5);
+        let n = 2000;
+        let x = correlated(&mut rng, n);
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let cfg = DensityConfig {
+            n_trees: 3,
+            rotation: true,
+            tail_weight: 0.0,
+            leaf_model: LeafModel::Linear,
+            ..Default::default()
+        };
+        let m = DensityModel::fit(&ds, &cfg).unwrap();
+        assert_eq!(m.rotations.len(), 3);
+        let (steps, (a0, a1), (b0, b1)) = (500, (-8.0, 8.0), (-80.0, 80.0));
+        let (h0, h1) = ((a1 - a0) / steps as f64, (b1 - b0) / steps as f64);
+        let grid: Vec<f64> = (0..steps * steps)
+            .flat_map(|k| {
+                let (i, j) = (k / steps, k % steps);
+                [a0 + (i as f64 + 0.5) * h0, b0 + (j as f64 + 0.5) * h1]
+            })
+            .collect();
+        let dg = Dataset::from_row_major_f64(&grid, steps * steps, 2).unwrap();
+        let integral: f64 = m.density(&dg, 2).unwrap().iter().sum::<f64>() * h0 * h1;
+        assert!((integral - 1.0).abs() < 2e-2, "integral {integral}");
+    }
+
+    #[test]
+    fn rotations_help_a_correlated_density() {
+        let mut rng = Rng::new(6);
+        let n = 3000;
+        let (train, test) = (correlated(&mut rng, n), correlated(&mut rng, n));
+        let dtr = Dataset::from_row_major_f64(&train, n, 2).unwrap();
+        let dte = Dataset::from_row_major_f64(&test, n, 2).unwrap();
+        let held_out = |rotation| {
+            let cfg = DensityConfig {
+                n_trees: 50,
+                sample_fraction: 0.5,
+                max_leaf_size: 20,
+                rotation,
+                ..Default::default()
+            };
+            let m = DensityModel::fit(&dtr, &cfg).unwrap();
+            m.log_density(&dte, 1).unwrap().iter().sum::<f64>() / n as f64
+        };
+        let (axis, rotated) = (held_out(false), held_out(true));
+        assert!(rotated > axis + 0.05, "{rotated} vs {axis}");
     }
 }

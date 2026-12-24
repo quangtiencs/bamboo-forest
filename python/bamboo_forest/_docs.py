@@ -398,6 +398,13 @@ PARAMS: dict[str, tuple[str, str]] = {
         "density per dimension with shrunk slopes (distribution element trees, Meyer "
         "2018), which follows gradients inside large leaves.",
     ),
+    "rotation": (
+        "bool",
+        "Grow every tree on the standardized features turned by a random rotation of "
+        "its own (random rotation ensembles, Blaser & Fryzlewicz 2016): the cells are "
+        "boxes in rotated coordinates, oblique in the original ones, and their volumes "
+        "stay exact. Helps correlated features.",
+    ),
     "max_leaf_size": ("int", "Nodes with at most this many points are not split."),
     "sample_fraction": ("float", "Fraction of rows drawn without replacement for each tree."),
     "prune_alpha": (

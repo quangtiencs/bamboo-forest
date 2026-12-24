@@ -12,7 +12,21 @@ from bamboo_forest._docs import document
 
 @document(
     "Totally random trees embedding (scikit-learn ``RandomTreesEmbedding``).",
-    overrides={"max_depth": ("int", "Depth of every tree.")},
+    overrides={
+        "max_depth": ("int", "Depth of every tree."),
+        "oblique": (
+            "bool",
+            "Sparse oblique splits: a drawn numerical feature is combined with others "
+            "(varying in the node) into a direction ``Σ ±x_j / s_j`` (``s_j``: the "
+            "feature's standard deviation over the training rows), cut at a threshold "
+            "uniform between the node's smallest and largest projection.",
+        ),
+        "oblique_features": (
+            "float or None",
+            "Average number of features per oblique direction, at least 2 (a fractional "
+            "part is the probability of one more feature); ``None`` = 3.",
+        ),
+    },
     extra="""
     Notes
     -----
@@ -33,6 +47,8 @@ class RandomTreesEmbedding(BambooForestEstimator):
         max_depth: int = 5,
         min_samples_split: int = 2,
         min_samples_leaf: int = 1,
+        oblique: bool = False,
+        oblique_features: float | None = None,
         sparse_output: bool = False,
         categorical_features: Any = "auto",
         text_features: Any = None,
@@ -46,6 +62,8 @@ class RandomTreesEmbedding(BambooForestEstimator):
         self.max_depth = max_depth
         self.min_samples_split = min_samples_split
         self.min_samples_leaf = min_samples_leaf
+        self.oblique = oblique
+        self.oblique_features = oblique_features
         self.sparse_output = sparse_output
         self.categorical_features = categorical_features
         self.text_features = text_features

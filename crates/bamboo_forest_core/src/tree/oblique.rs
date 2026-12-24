@@ -329,7 +329,7 @@ impl ObliqueBasis {
 }
 
 /// `1 / std` of the finite values of `x` (1 when they do not vary).
-fn inverse_std(x: &[f32]) -> f64 {
+pub(crate) fn inverse_std(x: &[f32]) -> f64 {
     let (mut n, mut sum) = (0usize, 0.0f64);
     for &v in x.iter().filter(|v| v.is_finite()) {
         n += 1;

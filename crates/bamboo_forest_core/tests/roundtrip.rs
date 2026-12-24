@@ -87,6 +87,39 @@ fn all_models_roundtrip() {
         DensityModel::fit(&num, &DensityConfig::default()).unwrap(),
     ));
 
+    // Oblique embeddings (mixed with a categorical feature) and rotated density
+    // forests.
+    let mut x2 = Dataset::new();
+    let z: Vec<f64> = x.iter().map(|v| (v * 7.0).sin()).collect();
+    for (name, col) in [("x", &x), ("z", &z)] {
+        x2.push(name, ColumnData::Numerical(NumericView::from_f64(col)))
+            .unwrap();
+        num.push(
+            format!("{name}2"),
+            ColumnData::Numerical(NumericView::from_f64(col)),
+        )
+        .unwrap();
+    }
+    x2.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&c, 5)),
+    )
+    .unwrap();
+    let ec = EmbeddingConfig {
+        n_trees: 5,
+        oblique_features: Some(2.0),
+        ..Default::default()
+    };
+    roundtrip(Model::Embedding(
+        RandomTreesEmbedding::fit(&x2, &ec).unwrap(),
+    ));
+    let dc = DensityConfig {
+        n_trees: 3,
+        rotation: true,
+        ..Default::default()
+    };
+    roundtrip(Model::Density(DensityModel::fit(&num, &dc).unwrap()));
+
     let mut pc = ProbRegConfig::default_for(Distribution::Normal);
     pc.n_iter = 5;
     roundtrip(Model::ProbReg(

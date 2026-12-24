@@ -105,6 +105,45 @@ Totally random trees (random feature, uniform threshold) of depth ``max_depth``;
 a sample is encoded by the one-hot indicator of its leaf in every tree, as in
 scikit-learn's ``RandomTreesEmbedding``.
 
+With ``oblique=True`` a drawn numerical feature is combined with others that
+vary in the node into a sparse direction :math:`\sum_j \pm x_j/\sigma_j`
+(:math:`\sigma_j` over the training rows; ``oblique_features`` features on
+average, at least 2, by default 3), cut at a threshold uniform between the
+node's smallest and largest projection, as the sparse oblique splits of
+supervised trees (:doc:`trees`) without their search. A row missing a feature
+of the direction follows a random side, as for axis-aligned splits;
+categorical features keep their random subsets.
+
+The cuts rarely make a better encoding. With a linear model on the leaves
+(logistic or ridge regression; ``benchmarks/unsupervised_oblique.py``, 100
+trees of depth 5, three splits; AUC, accuracy for orthant and covertype, R² for
+regression):
+
+========================  =======  =======  =======  =======
+Data                      Axis     k = 2    k = 3    k = 5
+========================  =======  =======  =======  =======
+sparse parity             0.535    0.534    0.532    0.555
+orthant                   0.860    0.760    0.761    0.751
+trunk                     0.985    0.986    0.985    0.984
+adult                     0.899    0.894    0.891    0.887
+bank-marketing            0.902    0.896    0.894    0.893
+credit-g                  0.734    0.768    0.761    0.711
+electricity               0.873    0.866    0.865    0.859
+phoneme                   0.927    0.930    0.922    0.923
+covertype                 0.735    0.726    0.720    0.721
+california                0.738    0.689    0.629    0.597
+house_sales               0.806    0.777    0.769    0.733
+diamonds                  0.970    0.958    0.954    0.947
+bike_sharing              0.897    0.675    0.634    0.539
+abalone                   0.436    0.436    0.445    0.452
+========================  =======  =======  =======  =======
+
+Axis-aligned leaves are indicators of intervals of single features, which a
+linear model reuses well; a random direction mixes features whose own
+thresholds matter (the hour of a day in bike_sharing: R² 0.897 against 0.675).
+Oblique cuts win only on credit-g (0.768 against 0.734) and, slightly, phoneme
+and abalone. The option stays off by default.
+
 Density estimation trees and forests
 ------------------------------------
 
@@ -142,6 +181,57 @@ random threshold per candidate dimension (keeping the best by ISE gain), in the
 spirit of random-partition forests (Wen & Hang 2022). In our benchmarks it helps
 on flat, bounded densities but loses to the greedy splitter on peaked ones, so the
 greedy splitter stays the default.
+
+Random rotations
+~~~~~~~~~~~~~~~~
+
+Cells are boxes, so a density concentrated along a diagonal needs a staircase
+of small leaves. Cutting each node along a different direction would make the
+leaves polytopes, whose volumes have no cheap exact form (exact polytope volume
+is #P-hard). ``rotation=True`` instead grows every tree on
+:math:`z = Q\,(x - \mu)/\sigma`: the features standardized over the training
+rows, turned by a random orthogonal matrix :math:`Q` of the tree's own (uniform
+on the orthogonal group: Gram–Schmidt on a Gaussian matrix; random rotation
+ensembles, Blaser & Fryzlewicz, JMLR 2016). Leaves stay boxes in :math:`z`, with
+exact volumes, and since :math:`|\det Q| = 1` the density of :math:`x` is that of
+:math:`z` times :math:`\prod_j 1/\sigma_j`, which every leaf value includes.
+Each tree integrates to one (tested), and the forest averages trees cut along
+different directions. A model stores :math:`\mu`, :math:`\sigma` and every
+:math:`Q` (format version 10); prediction costs :math:`d^2` more operations per
+row and tree.
+
+Held-out mean log-likelihood (``benchmarks/unsupervised_oblique.py``, default
+``DensityForest``, three splits of 5 000 / 5 000 points for simulations and
+75 % / 25 % of at most 20 000 rows of the numerical columns of real datasets),
+constant / linear leaves:
+
+====================================  =========================  =========================
+Data (dimension)                      Axis                       Rotation
+====================================  =========================  =========================
+Correlated pair, scales 1 and 10 (2)  -4.026 / -4.002            -3.983 / **-3.969**
+Gaussian, random covariance (10)      -23.938 / -23.481          -23.195 / **-22.838**
+Two moons (2)                         -1.118 / -1.086            -1.087 / **-1.066**
+Elongated mixture (5)                 -6.737 / -6.435            -6.579 / **-6.276**
+Uniform cube (3)                      **-0.024** / -0.025        -0.249 / -0.214
+adult (6)                             -32.668 / **-31.869**      -36.817 / -36.291
+bank-marketing (7)                    -29.225 / **-28.304**      -30.370 / -29.976
+credit-g (7)                          -18.517 / **-17.115**      -20.636 / -20.234
+electricity (7)                       15.917 / **16.390**        11.958 / 12.537
+phoneme (5)                           -4.370 / **-4.082**        -4.843 / -4.566
+covertype (10)                        9.650 / **10.317**         8.714 / 9.215
+house_sales (20)                      -69.046 / **-65.573**      -75.040 / -73.923
+diamonds (6)                          -0.216 / **0.551**         -2.006 / -1.298
+bike_sharing (8)                      -15.005 / **-14.193**      -17.101 / -16.667
+abalone (7)                           11.874 / **12.426**        12.010 / 12.419
+====================================  =========================  =========================
+
+(california is left out: a few test points lie so far out that the density
+underflows to zero, :math:`-\infty` for every variant.) Rotations win on every
+smooth, correlated simulation, and lose on the uniform cube, whose edges are
+axis-aligned, and on the real datasets: their features are mostly integers,
+counts or bounded measurements, with point masses and edges that boxes in the
+original coordinates follow and rotated boxes smear. ``rotation`` stays off by
+default; it suits continuous, correlated features.
 
 Held-out mean log-likelihood on 5 000 training / 5 000 test points (higher is
 better); KDE bandwidth tuned by 3-fold cross-validation:

@@ -557,7 +557,7 @@ impl IsolationForest {
             let trees = parallel::map_indexed(cfg.n_trees, threads, |t| {
                 let mut rng = Rng::new(seeds[t]);
                 let rows = sample(&mut rng);
-                let mut tree = grow_random_tree(ds, rows, limits, &mut rng);
+                let mut tree = grow_random_tree(ds, rows, limits, None, &mut rng);
                 Self::finalize(&mut tree);
                 TreeModel::Standard(tree)
             });

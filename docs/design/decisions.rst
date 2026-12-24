@@ -319,3 +319,19 @@ ADR-30 — Oblique splits add sparse directions, read in bin space by default
    per split. Oblique splits are excluded where they have no exact form:
    TreeSHAP, ONNX tree ensembles, monotone and interaction constraints, and
    distributed fits (whose thresholds come from reduced fixed-bin histograms).
+
+ADR-31 — Unsupervised trees: random oblique cuts and per-tree rotations, both opt-in
+   Random trees embeddings take sparse oblique cuts (``oblique``) of the same
+   ``Projection`` split as supervised trees, read in raw standardized values
+   (their trees have no bins), with a random threshold in the node's projected
+   range. Density trees cannot cut along a new direction per node: the leaves
+   would be polytopes, and the density needs their exact volumes. Each density
+   tree is instead grown on standardized features turned by its own random
+   rotation (``rotation``), so leaves stay boxes in rotated coordinates and the
+   Jacobian is a constant. Isolation forests get neither: their extended,
+   generalized and SCiForest methods already cut along sparse hyperplanes.
+   Both options are off by default, since they lost on most real datasets
+   (``benchmarks/unsupervised_oblique.py``, :doc:`../algorithms/unsupervised`):
+   rotations win on smooth, correlated densities, oblique embeddings almost
+   never.
+

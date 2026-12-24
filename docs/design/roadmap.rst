@@ -42,7 +42,8 @@ Implemented
   density trees.
 * Sparse oblique splits (SPORF, Tomita et al. 2020; ``oblique``) for forests,
   boosters, rankers and probabilistic regression, every growth policy, in bin,
-  raw or standardized space (ADR-30).
+  raw or standardized space (ADR-30); random oblique cuts for random trees
+  embeddings and random rotations for density forests (ADR-31).
 * Native binary format (versioned, checksummed, metadata); Python ↔ JS interop;
   exact ONNX export of forests, boosters (including target statistics) and
   isolation forests.

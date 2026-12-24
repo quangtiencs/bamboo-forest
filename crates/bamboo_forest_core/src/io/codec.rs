@@ -1192,6 +1192,11 @@ pub(super) fn encode_density(w: &mut Writer, m: &DensityModel) {
     w.f64(m.tail_weight);
     w.f64s(&m.tail_mean);
     w.f64s(&m.tail_std);
+    // Since format version 10: random rotations.
+    w.f64s(&m.rotation_center);
+    w.f64s(&m.rotation_scale);
+    w.len(m.rotations.len());
+    m.rotations.iter().for_each(|q| w.f64s(q));
 }
 
 pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<DensityModel> {
@@ -1222,6 +1227,29 @@ pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<Density
     {
         return Err(bad("density tail"));
     }
+    let (rotation_center, rotation_scale, rotations) = if version >= 10 {
+        let center = r.f64s()?;
+        let scale = r.f64s()?;
+        let n = r.len(8)?;
+        let qs = (0..n).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+        (center, scale, qs)
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
+    let d = specs.len();
+    let rotated = !rotations.is_empty();
+    if (rotated
+        && (rotations.len() != trees.len()
+            || rotations
+                .iter()
+                .any(|q| q.len() != d * d || q.iter().any(|v| !v.is_finite()))
+            || rotation_center.len() != d
+            || rotation_scale.len() != d
+            || rotation_scale.iter().any(|s| !(s.is_finite() && *s > 0.0))))
+        || (!rotated && (!rotation_center.is_empty() || !rotation_scale.is_empty()))
+    {
+        return Err(bad("density rotations"));
+    }
     Ok(DensityModel {
         specs,
         trees,
@@ -1229,6 +1257,9 @@ pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<Density
         tail_weight,
         tail_mean,
         tail_std,
+        rotation_center,
+        rotation_scale,
+        rotations,
     })
 }
 

@@ -44,6 +44,7 @@ class DensityForest(BambooForestEstimator):
         splitter: str = "best",
         tail_weight: float = 1e-3,
         leaf_model: str = "constant",
+        rotation: bool = False,
         n_jobs: int = -1,
         random_state: Any = 0,
     ) -> None:
@@ -58,6 +59,7 @@ class DensityForest(BambooForestEstimator):
         self.splitter = splitter
         self.tail_weight = tail_weight
         self.leaf_model = leaf_model
+        self.rotation = rotation
         self.n_jobs = n_jobs
         self.random_state = random_state
 

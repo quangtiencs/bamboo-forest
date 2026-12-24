@@ -306,3 +306,15 @@ Density estimation, anomalies, embeddings
    >>> emb = bamboo_forest.RandomTreesEmbedding(n_estimators=5, max_depth=3).fit(Z)
    >>> emb.transform(Z[:2]).sum(axis=1).tolist()
    [5.0, 5.0]
+
+``DensityForest(rotation=True)`` grows each tree on randomly rotated,
+standardized features, which suits correlated continuous features;
+``RandomTreesEmbedding(oblique=True)`` cuts along random sparse combinations of
+features (:doc:`../algorithms/unsupervised`).
+
+.. doctest::
+
+   >>> W = Z @ np.array([[1.0, 0.9], [0.0, 0.3]])  # correlated
+   >>> rot = bamboo_forest.DensityForest(n_estimators=20, rotation=True).fit(W)
+   >>> bool(rot.score(W) > bamboo_forest.DensityForest(n_estimators=20).fit(W).score(W))
+   True
