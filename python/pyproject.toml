@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "bamboo_forest"
 description = "Fast, accurate tree ensembles: random forests, boosting, density estimation, probabilistic regression, isolation forests and embeddings."
-readme = "README.md"
+readme = "../README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

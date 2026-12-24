@@ -1,24 +1,247 @@
-# bamboo_forest
+<p align="center">
+  <img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/logo.png" alt="Bamboo Forest" width="320">
+</p>
 
-Tree ensembles for Node.js (>= 22.6) and browsers: the Rust core of Bamboo Forest
-compiled to WebAssembly, with zero runtime dependencies. Train here, or load models
-saved by the Python package `bamboo_forest`: predictions are identical.
+<p align="center">
+  <a href="https://github.com/quangtiencs/bamboo-forest/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/node-22.6%2B-green" alt="Node.js 22.6+">
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#gallery">Gallery</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#models">Models</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#design">Design</a> ·
+  <a href="#development">Development</a>
+</p>
+
+**Bamboo Forest** is a family of tree ensembles for **Python**, **Node.js** and **browsers**,
+built on one dependency-free Rust core. **Random forests** and **gradient boosting**
+predict values and classes, **probabilistic regression** predicts a full conditional
+distribution, and **isolation forests**, **density forests** and **random tree
+embeddings** describe data without labels. Every model is deterministic and loads
+unchanged in Python and JavaScript; supervised models explain their predictions with
+exact SHAP values.
+
+The library provides:
+
+- **Data in place:** numpy, pandas, polars and Arrow tables read without copying;
+  numerical, categorical, text and vector features; missing values handled natively.
+- **Geographic features, in training and serving:** containing region, nearest
+  geometry and distance to reference layers (WKT, WKB, GeoJSON), stored in the model
+  file, so predictions take raw coordinates in Python, Node.js and browsers.
+- **Configurable trees:** depth-wise, leaf-wise or oblivious growth; best or random
+  splits; shared or honest leaves; monotone and interaction constraints.
+- **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
+  Tweedie, log loss, cross-entropy, multiclass), ordered target statistics for
+  categorical features and their combinations, minimal variance sampling and early
+  stopping.
+- **20 predictive distributions**, plus multivariate normal and Student-t for correlated
+  outputs, fitted by natural gradients: densities, CDF, quantiles, intervals and CRPS;
+  right-, left- and interval-censored targets.
+- **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
+  proximities.
+- **Distributed training** of forests and boosting on Spark, Dask and Ray: workers sum
+  exact statistics, so the model is the one a single machine grows from all the rows.
+- **Portable models:** one versioned binary format shared by Python and JavaScript, and
+  exact ONNX export of forests, boosters and isolation forests.
+- **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without
+  depending on it.
+
+## Installation
 
 ```bash
-npm install bamboo_forest
+pip install bamboo_forest
 ```
+
+Wheels cover Python 3.10+ on Linux (x86_64, aarch64), macOS (x86_64, arm64) and
+Windows (x64); numpy is the only dependency. Extras add the distributed front ends:
+`pip install "bamboo_forest[spark]"` (or `[dask]`, `[ray]`). The JavaScript package
+`bamboo_forest` (Node.js 22.6+, browsers) is not on npm yet: build it from a clone.
+
+To build everything from a clone (needs Rust, `uv` and Node.js):
+
+```bash
+make setup   # .venv, npm packages, wasm target
+make dev     # build the Python extension in place
+make dist    # wheel, sdist and npm tarball in dist/
+```
+
+## Gallery
+
+Each figure comes from a script in [`examples/`](https://github.com/quangtiencs/bamboo-forest/tree/main/examples); click a figure to read
+its script. `make gallery` redraws
+them all (`python examples/plot_<topic>.py` runs one).
+
+<table>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_decision_boundaries.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
+<sub>Decision boundaries: random forest, extra trees and boosting</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_prediction_intervals.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
+<sub>Prediction intervals when the noise grows with x</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_geographic_features.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
+<sub>Districts and a river as geographic layers</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_multivariate_regression.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
+<sub>Correlated outputs: predicted covariance</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_censored_survival.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
+<sub>Right-censored durations: censored likelihood</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_monotone_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
+<sub>Monotone constraints: demand falls with price</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_isolation_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
+<sub>Anomaly scores: standard, extended, generalized</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_density_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
+<sub>Density estimation: one tree against forests</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_shap_values.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
+<sub>Exact TreeSHAP values on California housing</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_interaction_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
+<sub>Interaction constraints: an additive fit fills an unseen region</sub>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_tree_embedding.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
+<sub>Random tree embedding: a linear model on leaves</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_proximity.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
+<sub>Forest proximities: in-bag against out-of-bag</sub>
+</td>
+</tr>
+</table>
+
+## Quick start
+
+A probabilistic regressor predicts a distribution per row. Here the noise of `y` grows
+with `x0`:
+
+```python
+import numpy as np
+import bamboo_forest
+
+rng = np.random.default_rng(0)
+X = rng.uniform(0, 4, size=(5000, 2))
+y = np.sin(2 * X[:, 0]) + rng.normal(0, 0.1 + 0.3 * X[:, 0])
+
+reg = bamboo_forest.ProbabilisticRegressor("normal").fit(X, y)
+X_new = np.array([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]])
+reg.predict_params(X_new)          # loc 0.86, -0.65, 0.57   (true 0.84, -0.76, 0.66)
+                                   # scale 0.24, 0.71, 1.05  (true 0.25, 0.70, 1.15)
+reg.predict_interval(X_new, 0.9)   # 90% intervals, wider where the noise is larger
+reg.shap_values(X_new)             # (rows, features + bias, parameters); x1 gets ~0
+reg.save("model.bamboo_forest")
+```
+
+The same file predicts in Node.js or a browser:
 
 ```ts
 import { readFileSync } from "node:fs";
-import { loadBambooForest, RandomForestClassifier } from "bamboo_forest";
+import { loadBambooForest } from "bamboo_forest";
 
 const bb = await loadBambooForest();
-const clf = new RandomForestClassifier(bb, { n_trees: 100 }).fit(X, labels);
-const proba = clf.predictProba(X);
-
-const model = bb.load(readFileSync("model.bamboo_forest")); // saved from Python
-const pred = model.predict(rows).values;
+const model = bb.load(readFileSync("model.bamboo_forest"));
+model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.57
 ```
 
-Source and documentation: https://github.com/quangtiencs/bamboo-forest
-(Apache License 2.0).
+## Models
+
+| Model | Python | Features |
+|---|---|---|
+| Random forest | `RandomForestClassifier`, `RandomForestRegressor` | Bagging with out-of-bag scores, extra trees (`splitter="random"`), honest trees, quantile regression forests (`predict_quantiles`, `predict_interval`), proximities in or out of bag |
+| Gradient boosting | `BoostClassifier`, `BoostRegressor` | 10 losses (squared, absolute, Huber, quantile, Poisson, gamma, Tweedie, log loss, cross-entropy, multiclass), multi-output regression, oblivious trees by default, ordered target statistics with combinations of 2 to 4 categorical features, ordered boosting, minimal variance sampling, quantile-refitted leaves, early stopping |
+| Probabilistic regression | `ProbabilisticRegressor` | 20 distributions plus multivariate normal and Student-t, natural gradients, right-, left- and interval-censored targets; parameters, CDF, quantiles, intervals, variances, covariances, log-likelihood, CRPS |
+| Isolation forest | `IsolationForest` | Axis-parallel, extended, SCiForest and generalized cuts; scikit-learn-scale scores, `contamination` threshold |
+| Density estimation | `DensityForest` | Densities and log-likelihoods, constant or linear leaves, cross-validated pruning, a broad tail for new points; `n_estimators=1` for a single tree |
+| Random tree embedding | `RandomTreesEmbedding` | One-hot code of the leaves, as a dense array or a sparse CSR matrix |
+| Categorical encoders | `OrderedTargetEncoder`, `FrequencyEncoder` | Ordered target statistics without target leakage in `fit_transform`; category frequencies |
+
+Every supervised model also gives exact SHAP values and interaction values, leaf indices
+(`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
+constraints except in the forest classifier. Forests, boosters and isolation forests
+export to ONNX.
+
+## Benchmarks
+
+Twelve public datasets, every library with its **default parameters** (no tuning, no
+early stopping), mean of three random 75/25 splits on an Apple M2 with 8 cores
+([`benchmarks/real_data.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/real_data.py); raw numbers in
+[`benchmarks/results/`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/results/real_data.json)). Higher is better; the
+line spans the three splits.
+
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_classification.png" alt="Classification benchmark on six binary datasets and covertype"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_regression.png" alt="Regression benchmark on five datasets"></p>
+
+The booster ranks second to CatBoost, which leads most on Amazon (where it combines
+categorical features by default), at 2 to 17 times less fit time. The random forest
+matches or beats scikit-learn's on 7 of the 12 datasets. In probabilistic regression, Bamboo Forest's
+normal distribution beats NGBoost's held-out likelihood on all five regression datasets
+at 1/14 to 1/60 of its fit time:
+
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
+
+Density forests beat cross-validated KDE on non-Gaussian shapes at about 200 times
+the speed. The algorithm pages of the documentation hold the details.
+
+## Design
+
+1. **One core.** Every algorithm lives in Rust, with no dependencies. The Python and
+   JavaScript packages only convert data and forward parameters.
+2. **One learner.** Forests, boosting and probabilistic regression grow their trees
+   from the same gradient and hessian statistics.
+3. **Deterministic.** The same seed gives bit-identical models whatever the number of
+   threads.
+4. **Zero copy in.** The core reads strided column views; the binned matrix is the
+   first copy.
+5. **Exact or nothing.** ONNX export is offered only where the ONNX graph reproduces
+   Bamboo Forest's predictions exactly.
+
+## Validation
+
+- Forests and isolation forests are checked against scikit-learn, distributions against
+  `scipy.stats`, ONNX exports against onnxruntime.
+- Every estimator runs scikit-learn's estimator checks; the few expected failures are
+  listed in `python/tests/test_sklearn_compat.py`.
+- A Python-to-JavaScript interop check reloads Python models in Node.js and compares
+  predictions.
+
+## Development
+
+```bash
+make check   # format, lint, type check, tests (Rust, Python, JS, interop), docs
+```
+
+Read [AGENTS.md](https://github.com/quangtiencs/bamboo-forest/blob/main/AGENTS.md) before contributing. The documentation sources are in
+`docs/` (`make docs`).
+
+## License
+
+Apache License 2.0, see [LICENSE](https://github.com/quangtiencs/bamboo-forest/blob/main/LICENSE).

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/_static/logo.png" alt="Bamboo Forest" width="320">
+  <img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/logo.png" alt="Bamboo Forest" width="320">
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
+  <a href="https://github.com/quangtiencs/bamboo-forest/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/node-22.6%2B-green" alt="Node.js 22.6+">
 </p>
@@ -53,7 +53,16 @@ The library provides:
 
 ## Installation
 
-Bamboo Forest is not on PyPI or npm yet. Build it from a clone (needs Rust, `uv` and Node.js):
+```bash
+pip install bamboo_forest
+```
+
+Wheels cover Python 3.10+ on Linux (x86_64, aarch64), macOS (x86_64, arm64) and
+Windows (x64); numpy is the only dependency. Extras add the distributed front ends:
+`pip install "bamboo_forest[spark]"` (or `[dask]`, `[ray]`). The JavaScript package
+`bamboo_forest` (Node.js 22.6+, browsers) is not on npm yet: build it from a clone.
+
+To build everything from a clone (needs Rust, `uv` and Node.js):
 
 ```bash
 make setup   # .venv, npm packages, wasm target
@@ -63,68 +72,68 @@ make dist    # wheel, sdist and npm tarball in dist/
 
 ## Gallery
 
-Each figure comes from a script in [`examples/`](examples); click a figure to read
+Each figure comes from a script in [`examples/`](https://github.com/quangtiencs/bamboo-forest/tree/main/examples); click a figure to read
 its script. `make gallery` redraws
 them all (`python examples/plot_<topic>.py` runs one).
 
 <table>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_decision_boundaries.py"><img src="docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_decision_boundaries.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
 <sub>Decision boundaries: random forest, extra trees and boosting</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_prediction_intervals.py"><img src="docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_prediction_intervals.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
 <sub>Prediction intervals when the noise grows with x</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_geographic_features.py"><img src="docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_geographic_features.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
 <sub>Districts and a river as geographic layers</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_multivariate_regression.py"><img src="docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_multivariate_regression.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
 <sub>Correlated outputs: predicted covariance</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_censored_survival.py"><img src="docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_censored_survival.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
 <sub>Right-censored durations: censored likelihood</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_monotone_constraints.py"><img src="docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_monotone_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
 <sub>Monotone constraints: demand falls with price</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_isolation_forest.py"><img src="docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_isolation_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
 <sub>Anomaly scores: standard, extended, generalized</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_density_forest.py"><img src="docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_density_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
 <sub>Density estimation: one tree against forests</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_shap_values.py"><img src="docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_shap_values.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
 <sub>Exact TreeSHAP values on California housing</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_interaction_constraints.py"><img src="docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_interaction_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
 <sub>Interaction constraints: an additive fit fills an unseen region</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_tree_embedding.py"><img src="docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_tree_embedding.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
 <sub>Random tree embedding: a linear model on leaves</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="examples/plot_proximity.py"><img src="docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_proximity.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
 <sub>Forest proximities: in-bag against out-of-bag</sub>
 </td>
 </tr>
@@ -184,12 +193,12 @@ export to ONNX.
 
 Twelve public datasets, every library with its **default parameters** (no tuning, no
 early stopping), mean of three random 75/25 splits on an Apple M2 with 8 cores
-([`benchmarks/real_data.py`](benchmarks/real_data.py); raw numbers in
-[`benchmarks/results/`](benchmarks/results/real_data.json)). Higher is better; the
+([`benchmarks/real_data.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/real_data.py); raw numbers in
+[`benchmarks/results/`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/results/real_data.json)). Higher is better; the
 line spans the three splits.
 
-<p align="center"><img src="docs/_static/gallery/benchmark_classification.png" alt="Classification benchmark on six binary datasets and covertype"></p>
-<p align="center"><img src="docs/_static/gallery/benchmark_regression.png" alt="Regression benchmark on five datasets"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_classification.png" alt="Classification benchmark on six binary datasets and covertype"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_regression.png" alt="Regression benchmark on five datasets"></p>
 
 The booster ranks second to CatBoost, which leads most on Amazon (where it combines
 categorical features by default), at 2 to 17 times less fit time. The random forest
@@ -197,7 +206,7 @@ matches or beats scikit-learn's on 7 of the 12 datasets. In probabilistic regres
 normal distribution beats NGBoost's held-out likelihood on all five regression datasets
 at 1/14 to 1/60 of its fit time:
 
-<p align="center"><img src="docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
 
 Density forests beat cross-validated KDE on non-Gaussian shapes at about 200 times
 the speed. The algorithm pages of the documentation hold the details.
@@ -230,9 +239,9 @@ the speed. The algorithm pages of the documentation hold the details.
 make check   # format, lint, type check, tests (Rust, Python, JS, interop), docs
 ```
 
-Read [AGENTS.md](AGENTS.md) before contributing. The documentation sources are in
+Read [AGENTS.md](https://github.com/quangtiencs/bamboo-forest/blob/main/AGENTS.md) before contributing. The documentation sources are in
 `docs/` (`make docs`).
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](https://github.com/quangtiencs/bamboo-forest/blob/main/LICENSE).

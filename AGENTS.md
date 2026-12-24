@@ -54,6 +54,8 @@ crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (d
 crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
 python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests
 LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
+README.md                  Shown on GitHub, PyPI (python/pyproject.toml points to it) and npm (js/README.md is
+                           a copy kept identical by a test); links and images must be absolute URLs
 js/                        TypeScript package `bamboo_forest` wrapping the wasm module (Node + browser)
 docs/                      Sphinx documentation (user guide, algorithms, design, API)
 scripts/                   Repo tooling (e.g. Python->JS interop check)

@@ -1,6 +1,7 @@
 """Keep Python estimators, docs and the Rust core in sync."""
 
 import inspect
+import re
 from pathlib import Path
 
 import pytest
@@ -65,3 +66,18 @@ def test_packaged_license_copies_match_the_repository_license() -> None:
     assert "Version 2.0, January 2004" in license_text
     for copy in ("python/LICENSE", "js/LICENSE"):
         assert (root / copy).read_text() == license_text, copy
+
+
+def test_packages_publish_the_repository_readme() -> None:
+    # PyPI shows README.md itself (python/pyproject.toml: readme = "../README.md");
+    # npm only reads the package's own folder, so js/ ships a copy.
+    root = Path(__file__).resolve().parents[2]
+    readme = (root / "README.md").read_text()
+    pyproject = (root / "python" / "pyproject.toml").read_text()
+    assert 'readme = "../README.md"' in pyproject
+    assert (root / "js" / "README.md").read_text() == readme, "run: cp README.md js/README.md"
+    # Registries render the file away from the repository: links and images
+    # must be absolute (or anchors within the page).
+    targets = re.findall(r'(?:src|href)="([^"]+)"|\]\(([^)\s]+)\)', readme)
+    relative = [t for pair in targets for t in pair if t and not t.startswith(("https://", "#"))]
+    assert not relative, f"relative links in README.md: {relative}"
