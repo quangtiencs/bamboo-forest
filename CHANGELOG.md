@@ -6,6 +6,20 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.4.1] - 2026-12-25
+
+The first PyPI release of the 0.4 features: 0.4.0 was tagged but never
+published (its build waited for a macOS runner and was cancelled).
+
+### Changed
+
+- The README (shown on PyPI and npm) lists sparse oblique trees and
+  distributed training on Spark, Ray and Dask among the main features.
+
+### Compatibility
+
+- Same models, parameters and native format (version 10) as 0.4.0.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
