@@ -44,7 +44,10 @@ class _BaseForest(LeavesMixin, ShapMixin, BambooForestEstimator):
 
     @property
     def oob_score_(self) -> float:
-        """Out-of-bag accuracy (classifier) or R² (regressor); needs ``oob_score=True``."""
+        """Out-of-bag accuracy (classifier) or R² (regressor, averaged over targets).
+
+        Needs ``oob_score=True``.
+        """
         self._check_fitted()
         if self._summary.get("oob_score") is None:
             raise AttributeError(

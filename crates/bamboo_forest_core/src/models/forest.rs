@@ -83,7 +83,8 @@ pub struct RandomForest {
     pub specs: Vec<FeatureSpec>,
     pub trees: Vec<TreeModel>,
     pub feature_importances: Vec<f64>,
-    /// Accuracy (classification) or R² (regression) on out-of-bag rows.
+    /// Accuracy (classification) or R² (regression; mean over targets) on
+    /// out-of-bag rows.
     pub oob_score: Option<f64>,
     /// Training targets per leaf, one entry per tree (when stored).
     pub leaf_targets: Vec<LeafTargets>,
@@ -334,7 +335,19 @@ impl RandomForest {
                             .count();
                         hits as f64 / idx.len() as f64
                     }
-                    ForestTask::Regression { .. } => Metric::R2.evaluate(&yy, &pp, 1, None),
+                    // Mean of the per-target R² (scikit-learn's "uniform_average"):
+                    // pooling the targets would let the largest-scale one dominate.
+                    ForestTask::Regression { .. } => {
+                        (0..k)
+                            .map(|j| {
+                                let col = |v: &[f64]| -> Vec<f64> {
+                                    v.iter().skip(j).step_by(k).copied().collect()
+                                };
+                                Metric::R2.evaluate(&col(&yy), &col(&pp), 1, None)
+                            })
+                            .sum::<f64>()
+                            / k as f64
+                    }
                 })
             }
         } else {

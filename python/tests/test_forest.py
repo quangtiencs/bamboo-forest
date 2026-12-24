@@ -125,3 +125,14 @@ def test_feature_count_mismatch():
     clf = RandomForestClassifier(n_estimators=3).fit(X, y)
     with pytest.raises(ValueError, match="features"):
         clf.predict(X[:, :4])
+
+
+def test_multi_output_oob_score_averages_targets() -> None:
+    # Two targets on very different scales: a pooled R² would follow the large
+    # (noisy) one; scikit-learn averages the per-target R².
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(1500, 4))
+    Y = np.column_stack([X[:, 0], 100 * X[:, 1] + 300 * rng.normal(size=1500)])
+    ours = RandomForestRegressor(n_estimators=100, oob_score=True).fit(X, Y).oob_score_
+    ref = SkRFR(n_estimators=100, oob_score=True, random_state=0).fit(X, Y).oob_score_
+    assert abs(ours - ref) < 0.03, (ours, ref)
