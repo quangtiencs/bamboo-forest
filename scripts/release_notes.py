@@ -6,7 +6,9 @@ Usage:
 
 Features, fixes and performance changes are listed under their own headings,
 breaking changes first (``!`` or a ``BREAKING CHANGE:`` footer, whatever the
-type). Other types (docs, build, ci, ...) and release commits are left out. The
+type). Other types (docs, build, ci, ...), release commits and commits whose
+scopes are all internal (``ci``, ``bench``, ``agents``) are left out. The first
+tag has nothing to compare with: its notes only say so. The
 release workflow (``.github/workflows/release.yml``) gives the output to
 ``gh release create``; edit the release on GitHub to add prose.
 """
@@ -22,6 +24,7 @@ from check_commits import HEADER, git
 SECTIONS = (("feat", "Features"), ("fix", "Fixes"), ("perf", "Performance"))
 PYPI = "bamboo_forest"
 NPM = "bamboo_forest"
+INTERNAL = {"ci", "bench", "agents"}
 
 
 def previous_tag(rev: str) -> str | None:
@@ -43,7 +46,10 @@ def entries(rev_range: str) -> list[tuple[str, str | None, str, bool]]:
             continue
         header, _, body = record.strip("\n").partition(sep)
         m = HEADER.match(header)
-        if m is None or m["scope"] == "release":
+        if m is None:
+            continue
+        scopes = set((m["scope"] or "").split(",")) - {""}
+        if "release" in scopes or (scopes and scopes <= INTERNAL):
             continue
         breaking = bool(m["breaking"]) or any(
             line.startswith(("BREAKING CHANGE:", "BREAKING-CHANGE:"))
@@ -56,7 +62,6 @@ def entries(rev_range: str) -> list[tuple[str, str | None, str, bool]]:
 def notes(tag: str, rev: str) -> str:
     version = tag.removeprefix("v")
     prev = previous_tag(rev)
-    found = entries(f"{prev}..{rev}" if prev else rev)
 
     def item(scope: str | None, subject: str) -> str:
         return f"- **{scope}:** {subject}" if scope else f"- {subject}"
@@ -67,6 +72,9 @@ def notes(tag: str, rev: str) -> str:
         f"npm install {NPM}@{version}",
         "```",
     ]
+    if prev is None:
+        return "\n".join([*lines, "", "First release of Bamboo Forest."]) + "\n"
+    found = entries(f"{prev}..{rev}")
     breaking = [item(s, d) for _, s, d, b in found if b]
     if breaking:
         lines += ["", "### Breaking changes", "", *breaking]
@@ -77,7 +85,7 @@ def notes(tag: str, rev: str) -> str:
     if not breaking and not any(t in dict(SECTIONS) for t, *_ in found):
         lines += ["", "Maintenance release: no feature, fix or performance change."]
     repo = os.environ.get("GITHUB_REPOSITORY")
-    if prev and repo:
+    if repo:
         server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
         lines += ["", f"**Full changelog:** {server}/{repo}/compare/{prev}...{tag}"]
     return "\n".join(lines) + "\n"
