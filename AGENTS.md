@@ -54,6 +54,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
 crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (deps: pyo3, numpy)
 crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
 python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests
+CHANGELOG.md               Every release, newest first; a version's section is its GitHub release notes
 LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
 README.md                  Shown on GitHub, PyPI (python/pyproject.toml points to it) and npm (js/README.md is
                            a copy kept identical by a test); links and images must be absolute URLs
@@ -94,7 +95,10 @@ npm tarball, and publishes them only from a `v*` tag matching the package versio
 Versions follow SemVer; before 1.0 a minor version may break the API.
 
 1. Set the same version in `Cargo.toml` (`[workspace.package]`, also the Python
-   version) and `js/package.json` (`npm version X.Y.Z --no-git-tag-version` in `js/`).
+   version) and `js/package.json` (`npm version X.Y.Z --no-git-tag-version` in `js/`),
+   and add its `## [X.Y.Z] - date` section to `CHANGELOG.md`:
+   `python3 scripts/release_notes.py --draft vX.Y.Z HEAD` drafts it from the commits;
+   rewrite it for users (`make versions`, part of `make lint`, checks it exists).
 2. `make check dist`, then commit `chore(release): vX.Y.Z` on `main`.
 3. Dry run: `gh workflow run release.yml` builds and smoke-tests every wheel, the
    sdist and the npm tarball without publishing.
@@ -102,9 +106,9 @@ Versions follow SemVer; before 1.0 a minor version may break the API.
    against both versions (`scripts/check_version.py`), builds, then publishes to
    PyPI (trusted publishing, environment `pypi`) and npm (environment `npm`,
    secret `NPM_TOKEN`).
-   CI then creates the GitHub release with every artifact and notes from the
-   commits since the previous tag (`scripts/release_notes.py vX.Y.Z HEAD` previews
-   them; ADR-28). A job that failed for want of a runner: `gh run rerun <id> --failed`.
+   CI then creates the GitHub release with every artifact and the version's
+   `CHANGELOG.md` section as notes (`scripts/release_notes.py vX.Y.Z` previews
+   them; ADR-28, ADR-29). A job that failed for want of a runner: `gh run rerun <id> --failed`.
 5. Check `pip install bamboo_forest==X.Y.Z` and `npm view bamboo_forest version`.
    A published version cannot be replaced: fix forward with X.Y.Z+1.
 

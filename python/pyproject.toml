@@ -24,6 +24,7 @@ classifiers = [
 Homepage = "https://github.com/quangtiencs/bamboo-forest"
 Source = "https://github.com/quangtiencs/bamboo-forest"
 Issues = "https://github.com/quangtiencs/bamboo-forest/issues"
+Changelog = "https://github.com/quangtiencs/bamboo-forest/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 pandas = ["pandas>=1.5"]

@@ -9,7 +9,7 @@
 #   with provenance (needs the `NPM_TOKEN` secret in the `npm` environment).
 #   The tag must equal the Cargo workspace and js/package.json versions.
 # - Once PyPI has the release, a GitHub release for the tag carries every
-#   artifact, with notes from the Conventional Commits since the previous tag
+#   artifact, with the tag's CHANGELOG.md section as notes
 #   (scripts/release_notes.py). It does not wait for npm. Re-running it on an
 #   existing release only replaces the files, never notes edited on GitHub.
 name: release

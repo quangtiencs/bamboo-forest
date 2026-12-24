@@ -289,3 +289,14 @@ ADR-28 — CI creates the GitHub release of a tag
    does not wait for npm, whose token is a separate secret, so a failed npm
    publish still leaves the PyPI release documented. Notes stay editable on
    GitHub: a re-run on an existing release replaces only the files.
+
+ADR-29 — CHANGELOG.md is the source of release notes
+   Notes generated from commit headers read as developer history, and miss
+   what a release means for users (compatibility, a benchmark, an unpublished
+   version). ``CHANGELOG.md`` (Keep a Changelog) holds one section per version,
+   written for users when the version is bumped; ``scripts/release_notes.py
+   --draft`` drafts it from the Conventional Commits (ADR-28's grouping). The
+   GitHub release of a tag carries that section, so the file and the releases
+   say the same thing. ``scripts/check_version.py`` (``make versions``, part of
+   ``make lint``, and the release workflow) fails when the package version has
+   no section, so a bump cannot ship without its entry.

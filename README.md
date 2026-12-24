@@ -15,7 +15,8 @@
   <a href="#models">Models</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="#design">Design</a> ·
-  <a href="#development">Development</a>
+  <a href="#development">Development</a> ·
+  <a href="https://github.com/quangtiencs/bamboo-forest/blob/main/CHANGELOG.md">Changelog</a>
 </p>
 
 **Bamboo Forest** is a family of tree ensembles for **Python**, **Node.js** and **browsers**,

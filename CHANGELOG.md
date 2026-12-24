@@ -1,0 +1,117 @@
+# Changelog
+
+Every release of Bamboo Forest, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org/) (before 1.0, a minor version may
+break the API). Each section is also the release's notes on
+[GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
+
+## [0.3.0] - 2026-12-24
+
+### Added
+
+- Learning to rank: `BoostRanker` in Python and JavaScript, with YetiRank and
+  YetiLoss (default), LambdaMART with NDCG or MAP pair weights (top-k or
+  sampled pairs), RankNet, XE-NDCG, query RMSE and query softmax.
+- Ranking metrics for `eval_metric` and the new `bamboo_forest.ranking_score`:
+  NDCG, MAP, MRR, ERR, precision@k, recall@k and query AUC.
+- Query groups are any ids with rows in any order (`group=` array or column
+  name); sample weights are per group; `validation_fraction` holds out whole
+  groups.
+- Distributed rankers on Spark (`group_col`), Dask and Ray keep each query
+  group on one worker and grow the model a single machine grows.
+- Rankers save to the native format and pickle, export to ONNX and load in
+  JavaScript like any booster.
+- A ranking benchmark on MSLR-WEB10K (`benchmarks/ranking.py`): the default
+  ranker reaches NDCG@10 0.504, level with XGBoost (0.504), LightGBM (0.503)
+  and CatBoost (0.502), in a sixth of CatBoost's fit time.
+
+### Fixed
+
+- Type `pandas.util.hash_array` under pandas 3.
+
+### Compatibility
+
+- No breaking change: existing estimators, parameters and defaults are
+  unchanged.
+- The native format stays at version 9: every 0.2 model loads in 0.3.0. A
+  ranker saved by 0.3.0 cannot be loaded by 0.2 (it fails with
+  `invalid loss`).
+- Query group ids must not be missing: NaN, `None` and null ids raise an error
+  instead of forming one group.
+
+## [0.2.1] - 2026-12-24
+
+**Not published** to PyPI or npm: one hosted macOS runner never picked up its
+wheel job, so the release workflow skipped publishing. Its only change ships
+in 0.3.0.
+
+### Changed
+
+- Publish the repository README on PyPI and npm.
+
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- Fit random forests and boosting on rows split across workers: exact
+  reductions over a std-only TCP ring, so the model is the one a single
+  machine grows.
+- Train on Spark, Dask and Ray clusters (`bamboo_forest.spark`, `.dask`,
+  `.ray`).
+- Number rows so that row sampling does not depend on how the data is laid
+  out.
+
+### Fixed
+
+- Workers agree on the number of concurrent trees.
+- Copy unaligned numpy arrays before reading them.
+- Keep rounding residues out of the noisy split contest (tree, boosting).
+
+## [0.1.1] - 2026-12-24
+
+### Fixed
+
+- Oblivious trees honour `min_samples_leaf` and `min_child_weight`.
+- Check the sample weights of every model and eval set.
+- Probabilistic regression never takes a line-search step that raises the
+  training negative log-likelihood.
+- Average the out-of-bag R² over the targets of multi-output forests.
+- All-zero monotone constraints constrain nothing.
+- Bound every search of probabilistic regression, so that extreme parameters
+  cannot hang.
+
+## [0.1.0] - 2026-12-24
+
+First release of Bamboo Forest: tree-based learning with a Rust core and
+Python and JavaScript packages.
+
+### Added
+
+- Random forests (`RandomForestClassifier`, `RandomForestRegressor`): bagging
+  with out-of-bag scores, extra trees, honest trees, quantile regression
+  forests, proximities in or out of bag.
+- Gradient boosting (`BoostClassifier`, `BoostRegressor`) with ten losses,
+  multi-output regression, oblivious trees by default, ordered target
+  statistics with combinations of 2 to 4 categorical features, ordered
+  boosting, minimal variance sampling, quantile-refitted leaves and early
+  stopping.
+- Probabilistic regression (`ProbabilisticRegressor`) with 20 distributions
+  plus multivariate normal and Student-t, natural gradients, and right-, left-
+  and interval-censored targets.
+- Isolation forests (axis-parallel, extended, SCiForest and generalized cuts),
+  density forests, random tree embeddings, and ordered target and frequency
+  encoders.
+- Data in place: numpy, pandas, polars and Arrow tables read without copying;
+  numerical, categorical, text and vector features; native missing values.
+- Geographic features (containing region, nearest geometry, distances to
+  WKT, WKB or GeoJSON layers) stored in the model.
+- Exact TreeSHAP values and interactions, one versioned binary format shared
+  by Python and JavaScript, exact ONNX export of forests, boosters and
+  isolation forests, and scikit-learn compatibility without depending on it.
+
+[0.3.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/quangtiencs/bamboo-forest/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/quangtiencs/bamboo-forest/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/quangtiencs/bamboo-forest/releases/tag/v0.1.0
