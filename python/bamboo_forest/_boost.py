@@ -76,9 +76,12 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), wv)
         if self.early_stopping_rounds is not None and eval_data is None:
             raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
-        extra: dict[str, Any] = {"loss_param": self._loss_param()}
-        extra.update(self._extra_core())
+        extra = self._core_extra(len(y), 0.0)
         self._fit_core(columns, np.asarray(y, dtype=np.float64), sample_weight, extra, eval_data)
+
+    def _core_extra(self, n: int, total_weight: float) -> dict[str, Any]:
+        """Core parameters that depend on the training data (``n`` rows)."""
+        return {"loss_param": self._loss_param(), **self._extra_core()}
 
     def _extra_core(self) -> dict[str, Any]:
         return {}

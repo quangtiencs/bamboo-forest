@@ -44,6 +44,8 @@ The library provides:
   right-, left- and interval-censored targets.
 - **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
   proximities.
+- **Distributed training** of forests and boosting on Spark, Dask and Ray: workers sum
+  exact statistics, so the model is the one a single machine grows from all the rows.
 - **Portable models:** one versioned binary format shared by Python and JavaScript, and
   exact ONNX export of forests, boosters and isolation forests.
 - **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without

@@ -54,6 +54,50 @@ class FeaturePipeline:
 
 class ArrowOwner: ...
 
+class DistributedPlan:
+    @staticmethod
+    def fit(
+        kind: str, columns: list[tuple[str, str, Any, int]], params_json: str
+    ) -> DistributedPlan: ...
+    def to_bytes(self) -> bytes: ...
+    @staticmethod
+    def from_bytes(data: bytes) -> DistributedPlan: ...
+
+class DistributedShard:
+    def __init__(self, plan: DistributedPlan) -> None: ...
+    def push(
+        self,
+        plan: DistributedPlan,
+        columns: list[tuple[str, str, Any, int]],
+        y: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+        row_start: int | None = None,
+        row_ids: np.ndarray | None = None,
+    ) -> None: ...
+    @property
+    def n_rows(self) -> int: ...
+    @property
+    def memory_bytes(self) -> int: ...
+
+class Listener:
+    def __init__(self, bind: str, advertise_host: str) -> None: ...
+    @property
+    def address(self) -> str: ...
+
+def distributed_fit(
+    plan: DistributedPlan,
+    shard: DistributedShard,
+    listener: Listener,
+    rank: int,
+    peers: list[str],
+    lanes: int,
+    timeout: float,
+    session: int,
+    memory_limit: int | None = None,
+    eval_columns: list[tuple[str, str, Any, int]] | None = None,
+    eval_y: np.ndarray | None = None,
+    eval_sample_weight: np.ndarray | None = None,
+) -> CoreModel: ...
 def arrow_columns(obj: Any) -> list[tuple[str, np.ndarray | list[str | None]]]: ...
 def param_names(kind: str) -> list[str]: ...
 def core_version() -> str: ...

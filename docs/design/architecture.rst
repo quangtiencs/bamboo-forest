@@ -21,7 +21,8 @@ Architecture
 
    distributed (plan · shard · fit) ── collective (allreduce over lanes:
    in-process / TCP ring) ── reached from every model through tree::learner's
-   Reducer; framework bindings (Spark, ...) only start workers (ADR-25)
+   Reducer; Python front ends (bamboo_forest.spark / .dask / .ray, on
+   bamboo_forest.distributed) only start workers and stream rows (ADR-25, ADR-26)
 
 Rules
 -----

@@ -120,7 +120,7 @@ it as a commit-msg hook). Commits before its `BASELINE` predate the convention a
   `docs`, `test`, `build` (Makefile, Cargo, packaging), `ci`, `chore`, `revert`.
 - `scope` (optional, comma-separated): `core`, `data`, `binning`, `tree`, `forest`, `boost`,
   `probreg`, `density`, `isolation`, `embedding`, `encoding`, `geo`, `shap`, `onnx`, `io`, `params`,
-  `python`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
+  `python`, `spark`, `dask`, `ray`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
   means adding it to `SCOPES` in the script in the same commit.
 - Description: imperative, starts in lowercase (acronyms such as `ONNX` excepted), no final
   period, header at most 72 characters, blank line before the body.
@@ -138,12 +138,15 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   thread helpers, special functions, JSON params, binary IO). Ask before adding one.
 - `bamboo_forest_python`: only `pyo3` and `numpy`.
 - Python runtime dependency: `numpy` only. pandas / polars / pyarrow are optional,
-  detected by duck typing (never imported at module import time).
+  detected by duck typing (never imported at module import time). pyspark, dask
+  and ray are optional too, imported only inside the functions of
+  `bamboo_forest.spark` / `.dask` / `.ray`.
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
 - Python dev: ruff, ty, pytest, sphinx (+ scikit-learn only in tests/benchmarks/examples, matplotlib only in examples/;
-  catboost, lightgbm, xgboost, ngboost optional, only in benchmarks/; shapely only
-  in tests).
+  catboost, lightgbm, xgboost, ngboost optional, only in benchmarks/; shapely,
+  pyspark, pyarrow, dask[distributed,dataframe] and ray[data] only in tests; Spark
+  tests skip without a Java runtime).
 
 ## Architecture rules
 

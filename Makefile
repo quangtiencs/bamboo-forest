@@ -19,7 +19,7 @@ help: ## Show this help
 
 setup: ## Create .venv, install dev tools, wasm target and npm deps
 	$(UV) venv --python 3.12 $(VENV)
-	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime matplotlib
+	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime matplotlib pyspark pyarrow "dask[distributed,dataframe]" "ray[data]"
 	rustup target add $(WASM_TGT)
 	cd $(JSDIR) && $(NPM) install
 

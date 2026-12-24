@@ -28,9 +28,12 @@ Issues = "https://github.com/quangtiencs/bamboo-forest/issues"
 [project.optional-dependencies]
 pandas = ["pandas>=1.5"]
 polars = ["polars>=0.20"]
+spark = ["pyspark>=3.5", "pyarrow>=14"]
+dask = ["dask[distributed,dataframe]>=2024.1"]
+ray = ["ray[data]>=2.9"]
 
 [dependency-groups]
-dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2", "matplotlib>=3.8"]
+dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2", "matplotlib>=3.8", "pyspark>=3.5", "pyarrow>=14", "dask[distributed,dataframe]>=2024.1", "ray[data]>=2.9"]
 
 [tool.maturin]
 manifest-path = "../crates/bamboo_forest_python/Cargo.toml"

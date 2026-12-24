@@ -4,7 +4,8 @@ Distributed fits
 Random forests and boosting can be fitted on rows split across workers (Spark
 executors, or any framework that can start processes and exchange addresses).
 The design is in ADR-25; this page lists what is reduced and what is not
-available.
+available. :doc:`../user_guide/distributed` shows how to run it (Spark, or any
+framework through :mod:`bamboo_forest.distributed`).
 
 One learner, exact sums
 -----------------------
@@ -60,12 +61,14 @@ worker holds the row, nor on the number of workers:
 * boosting keeps a row with probability ``subsample`` (or its MVS
   probability).
 
-Rows are numbered as they are pushed into a shard (``Shard::push_keyed``): by
-their position in the input, unique over every worker. Each worker keeps its
-numbers as runs of consecutive values (16 bytes a run), and the MVS threshold
-is solved on rows chosen from their numbers as well; repeated numbers stop the
-fit with an error. Without numbers, rows are numbered by worker in rank order,
-so the sample then depends on how the rows are split.
+The front ends number rows by their position in the input: the offset of the
+Dask partition or Ray block plus the position in it, Spark's
+``monotonically_increasing_id`` taken before the rows are redistributed. Each
+worker keeps its numbers as runs of consecutive values (16 bytes a run), and
+the MVS threshold is solved on rows chosen from their numbers as well. Without
+numbers (:func:`bamboo_forest.distributed.fit_worker` called without them),
+rows are numbered by worker in rank order, so the sample then depends on how
+the rows are split.
 
 Models with row sampling therefore match standalone models statistically
 (same out-of-bag scores up to noise), not bit for bit; without sampling they
@@ -75,9 +78,9 @@ match up to rounding. The same seed and the same input give the same model on
 Bins
 ----
 
-Bins are learned once, on the driver, from a sample of the rows: a standalone
-fit learns them from a subsample of at most ``subsample`` (200 000) rows, and a
-larger sample is subsampled the same way. Workers then bin their rows chunk by
+Bins are learned once, on the driver, from a sample of the rows (the front
+ends' ``sample_rows``, 200 000 by default): a standalone fit learns them from at
+most 200 000 of its rows, and a larger sample is subsampled the same way. Workers then bin their rows chunk by
 chunk as they arrive and keep only the bins (one byte per value, two above 256
 bins), so the raw rows are never held in full.
 
@@ -95,7 +98,11 @@ approximating them:
 * honest leaves (``honest=True``) and quantile regression forests
   (``store_leaf_targets``);
 * ``binning="exact"`` (every distinct value of every row);
-* text and geographic features (feature pipelines).
+* text and geographic features (feature pipelines);
+* ``validation_fraction`` (a held-out split of all rows: pass an eval set);
+* categories given as labels (strings): a vocabulary learned from a sample
+  could miss some, so categorical features are integer codes, whose
+  cardinality is taken over every row.
 
 Forests fitted on distributed rows do not store their bags, so out-of-bag
 proximities are not available for them (in-bag proximities are).
@@ -108,7 +115,9 @@ one per level for oblivious trees; a histogram holds
 :math:`\sum_f \text{bins}_f \times (2K+1)` numbers. Deep forests (``max_depth``
 unlimited, ``min_samples_leaf=1``) send one histogram per node down to the
 smallest ones: limit ``max_depth`` or raise ``min_samples_leaf`` for large data.
-Forests grow up to one tree per thread at once, each on its own lane.
+Forests grow up to one tree per thread at once, each on its own lane; trees
+are assigned to lanes by their number, so every worker uses the number of
+lanes the most constrained worker (fewest threads, tightest memory) allows.
 
 A worker holds its binned rows, targets and weights, gradients, and per
 concurrent tree its row indices and the histograms of the open nodes. A

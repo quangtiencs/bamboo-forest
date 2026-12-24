@@ -57,6 +57,9 @@ SCOPES = (
     "release",
     "deps",
     "agents",
+    "spark",
+    "dask",
+    "ray",
 )
 MAX_HEADER = 72
 

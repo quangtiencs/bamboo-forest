@@ -237,3 +237,23 @@ ADR-25 — Distributed fits reduce exact statistics; frameworks only start worke
    split of the rows (ordered boosting, ordered target statistics, honest
    leaves, quantile forests, exact binning, feature pipelines) are rejected by
    name before any work instead of being approximated (``distributed::Plan``).
+
+ADR-26 — Front ends number rows by their position in the input
+   A row's global number (ADR-25) first came from its worker's rank and its
+   position there. Frameworks decide where rows go (Dask schedules partitions on
+   any worker, Spark shuffles when it redistributes rows), so a sampled model
+   could change from one run to the next with the same data and seed. Rows now
+   carry a stable number given by the front end: the offset of the Dask
+   partition or Ray block plus the position in it, or Spark's
+   ``monotonically_increasing_id`` taken before redistribution (then range
+   partitioned and sorted, so that a task's numbers are consecutive). Workers
+   keep them as runs of consecutive numbers (``collective::RowKeys``), a few
+   bytes per chunk rather than per row, and every draw keys on them, including
+   the subset that sets the MVS threshold. Numbers are all given or all absent
+   (checked when the workers exchange their status).
+
+   Dask and Ray have no barrier of their own, so their drivers run a small TCP
+   rendezvous (``bamboo_forest.distributed.Rendezvous``, a token per fit) that
+   exchanges the workers' listener addresses; Spark uses its barrier stage. The
+   front ends are thin: ``bamboo_forest.distributed`` holds the checks, the plan
+   and the worker loop they share.

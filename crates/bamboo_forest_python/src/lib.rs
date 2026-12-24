@@ -6,6 +6,7 @@
 //! all algorithmic logic in `bamboo_forest_core`.
 
 mod arrow;
+mod distributed;
 
 use bamboo_forest_core::BambooForestError;
 use bamboo_forest_core::api;
@@ -19,7 +20,7 @@ use pyo3::exceptions::{PyConnectionError, PyNotImplementedError, PyRuntimeError,
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 
-fn to_py_err(e: BambooForestError) -> PyErr {
+pub(crate) fn to_py_err(e: BambooForestError) -> PyErr {
     match e {
         BambooForestError::InvalidData(_) | BambooForestError::InvalidParameter(_) => {
             PyValueError::new_err(e.to_string())
@@ -43,14 +44,14 @@ enum Held<'py> {
     Text(TextBuffer),
 }
 
-struct ColumnSpec<'py> {
+pub(crate) struct ColumnSpec<'py> {
     name: String,
     categorical: bool,
     cardinality: u32,
     array: Held<'py>,
 }
 
-fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec<'py>>> {
+pub(crate) fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec<'py>>> {
     let mut out = Vec::with_capacity(columns.len());
     for item in columns.iter() {
         let t = item.cast::<PyTuple>()?;
@@ -120,7 +121,7 @@ fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec
 
 /// `obj` itself, or an aligned copy when it is a numpy array whose data is not
 /// aligned for its type (as unpickled buffers may be): slices need alignment.
-fn aligned(obj: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+pub(crate) fn aligned(obj: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
     match obj.cast::<PyUntypedArray>() {
         Ok(a) if !a.is_aligned() => obj.call_method0("copy"),
         _ => Ok(obj),
@@ -156,7 +157,7 @@ fn strided<'a, T: numpy::Element>(
     Ok((buf, stride, len))
 }
 
-fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
+pub(crate) fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
     let mut ds = Dataset::new();
     for c in cols {
         let (buf, stride, len) = match &c.array {
@@ -182,12 +183,12 @@ fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
     Ok(ds)
 }
 
-fn opt_vec(a: &Option<PyReadonlyArray1<'_, f64>>) -> PyResult<Option<Vec<f64>>> {
+pub(crate) fn opt_vec(a: &Option<PyReadonlyArray1<'_, f64>>) -> PyResult<Option<Vec<f64>>> {
     a.as_ref().map(|a| to_vec(a)).transpose()
 }
 
 /// The values of a 1-D array (copied once more first when not aligned).
-fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> PyResult<Vec<f64>> {
+pub(crate) fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> PyResult<Vec<f64>> {
     if a.is_aligned() {
         return Ok(a.as_array().iter().copied().collect());
     }
@@ -197,8 +198,8 @@ fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> PyResult<Vec<f64>> {
 
 /// A fitted core model (any family).
 #[pyclass(module = "bamboo_forest._core", name = "CoreModel", frozen)]
-struct CoreModel {
-    inner: Model,
+pub(crate) struct CoreModel {
+    pub(crate) inner: Model,
 }
 
 #[pymethods]
@@ -445,6 +446,10 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<CoreModel>()?;
     m.add_class::<CorePipeline>()?;
     m.add_class::<arrow::ArrowOwner>()?;
+    m.add_class::<distributed::PyPlan>()?;
+    m.add_class::<distributed::PyShard>()?;
+    m.add_class::<distributed::PyListener>()?;
+    m.add_function(wrap_pyfunction!(distributed::distributed_fit, m)?)?;
     m.add_function(wrap_pyfunction!(arrow::arrow_columns, m)?)?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;

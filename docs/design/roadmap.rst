@@ -52,7 +52,14 @@ Implemented
 * Distributed fits of random forests and boosting (ADR-25): exact reductions over
   workers connected by a std-only TCP ring (``collective``), counter-based row
   sampling independent of the number of workers, binning on the driver from a
-  sample, a per-worker memory limit (:doc:`../algorithms/distributed`).
+  sample, a per-worker memory limit (:doc:`../algorithms/distributed`). Spark
+  front end (``bamboo_forest.spark``: barrier stage over Arrow batches,
+  ``transform``), Dask front end (``bamboo_forest.dask``: one worker per Dask
+  worker on the partitions it holds) and Ray front end (``bamboo_forest.ray``:
+  placement group over the Dataset's blocks), on a framework-neutral layer
+  (``bamboo_forest.distributed``, with a driver-side TCP rendezvous); rows
+  numbered by their position in the input, so sampled models do not depend on
+  the layout (:doc:`../user_guide/distributed`).
 * Example gallery (``examples/plot_*.py``, ``make gallery``): twelve figures shown
   in the README, each script run by the tests.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
@@ -75,8 +82,9 @@ Trees / boosting
    stays 0.08); faster oblivious levels
    (histogram pooling).
 Distributed fits
-   Dask and Ray front ends (the core and the framework-neutral Python layer are
-   ready: a front end starts workers and exchanges listener addresses); local
+   A ``pyspark.ml`` Estimator / Model wrapper for ML pipelines; Ray tasks
+   placed next to the blocks they read; vector and tensor columns for Dask and
+   Ray; local
    subtrees for deep forests (PLANET's in-memory phase: once a node is small,
    gather its rows on one worker instead of reducing a histogram per node);
    one reduction per level for depth-wise trees; ``float32`` histogram messages;

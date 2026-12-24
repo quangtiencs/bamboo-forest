@@ -29,6 +29,10 @@ class _BaseForest(LeavesMixin, ShapMixin, BambooForestEstimator):
     max_samples: int | float | None
     min_impurity_decrease: float
 
+    def _core_extra(self, n: int, total_weight: float) -> dict[str, Any]:
+        """Core parameters that depend on the training data (``n`` rows)."""
+        raise NotImplementedError
+
     def _forest_extra(self, n: int, total_weight: float) -> dict[str, Any]:
         ms = self.max_samples
         if ms is None:
@@ -153,13 +157,16 @@ class RandomForestClassifier(_BaseForest):
             )
         n = len(codes)
         total = n if sample_weight is None else float(sample_weight.sum())
-        extra = {
-            "task": "classification",
-            "n_outputs": len(self.classes_),
-            **self._forest_extra(n, total),
-        }
+        extra = self._core_extra(n, total)
         self._fit_core(columns, codes.astype(np.float64), sample_weight, extra)
         return self
+
+    def _core_extra(self, n: int, total_weight: float) -> dict[str, Any]:
+        return {
+            "task": "classification",
+            "n_outputs": len(self.classes_),
+            **self._forest_extra(n, total_weight),
+        }
 
     @property
     def n_classes_(self) -> int:
@@ -308,11 +315,18 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         self._single_output = y.ndim == 1
         y2 = y.reshape(len(y), -1)
         n = len(y2)
+        self._n_targets = y2.shape[1]
         sample_weight = check_sample_weight(sample_weight, n)
         total = n if sample_weight is None else float(sample_weight.sum())
-        extra = {"task": "regression", "n_outputs": y2.shape[1], **self._forest_extra(n, total)}
-        self._fit_core(columns, y2, sample_weight, extra)
+        self._fit_core(columns, y2, sample_weight, self._core_extra(n, total))
         return self
+
+    def _core_extra(self, n: int, total_weight: float) -> dict[str, Any]:
+        return {
+            "task": "regression",
+            "n_outputs": self._n_targets,
+            **self._forest_extra(n, total_weight),
+        }
 
     def predict(self, X: Any) -> np.ndarray:
         """Mean prediction of the trees.

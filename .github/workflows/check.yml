@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-java@v4 # Spark tests (python/tests/test_spark.py)
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Set up the environment
         run: make setup
       - name: Build

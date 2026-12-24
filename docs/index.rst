@@ -25,6 +25,7 @@ Categorical encoding                      :class:`~bamboo_forest.OrderedTargetEn
    user_guide/data
    user_guide/models
    user_guide/persistence
+   user_guide/distributed
    user_guide/javascript
 
 .. toctree::
