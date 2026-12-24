@@ -237,6 +237,15 @@ fn random_rotation(d: usize, rng: &mut Rng) -> Vec<f64> {
         .collect()
 }
 
+/// `ln Σ exp(v)` without overflow or underflow (`-inf` for no terms).
+fn log_sum_exp(v: &[f64]) -> f64 {
+    let m = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if m.is_infinite() {
+        return m;
+    }
+    m + v.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+}
+
 /// `z = Q (x - centre) / scale`.
 fn rotate(q: &[f64], center: &[f64], scale: &[f64], x: &[f64], z: &mut [f64]) {
     let d = x.len();
@@ -690,20 +699,32 @@ impl DensityModel {
 
     /// Density of every row (average over trees; 0 outside a tree's bounding box).
     pub fn density(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        Ok(self
+            .log_density(ds, n_jobs)?
+            .into_iter()
+            .map(f64::exp)
+            .collect())
+    }
+
+    /// Natural log of [`Self::density`], computed in log space: far from the
+    /// data the background Gaussian's density underflows (`exp(-745)` is 0) and
+    /// small leaves' densities may overflow, but their logs stay finite.
+    pub fn log_density(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
         ds.check_schema(&self.specs)?;
         let n = ds.n_rows();
         let threads = parallel::resolve_threads(n_jobs);
         let mut out = vec![0.0; n];
-        let t_count = self.trees.len() as f64;
+        let log_trees = (self.trees.len() as f64).ln();
         let d = ds.n_features();
         parallel::for_each_chunk_mut(&mut out, 2048, threads, |ci, chunk| {
             let (mut x, mut z) = (vec![0.0; d], vec![0.0; d]);
+            let mut logs = Vec::with_capacity(self.trees.len());
             for (j, o) in chunk.iter_mut().enumerate() {
                 let row = ci * 2048 + j;
                 x.iter_mut()
                     .enumerate()
                     .for_each(|(f, v)| *v = ds.column(f).value(row));
-                let mut acc = 0.0;
+                logs.clear();
                 for (t, (tree, b)) in self.trees.iter().zip(&self.bounds).enumerate() {
                     let point = match self.rotations.get(t) {
                         Some(q) => {
@@ -714,30 +735,29 @@ impl DensityModel {
                     };
                     let inside = (0..d).all(|f| point[f] >= b[2 * f] && point[f] <= b[2 * f + 1]);
                     if inside {
-                        acc += leaf_log_density(tree, b, point).exp();
+                        logs.push(leaf_log_density(tree, b, point));
                     }
                 }
-                let trees = acc / t_count;
+                let trees = log_sum_exp(&logs) - log_trees;
                 *o = if self.tail_weight > 0.0 {
-                    let log_q: f64 = (0..ds.n_features())
-                        .map(|f| {
-                            let z =
-                                (ds.column(f).value(row) - self.tail_mean[f]) / self.tail_std[f];
-                            -0.5 * z * z - self.tail_std[f].ln() - 0.918_938_533_204_672_8
+                    let log_q: f64 = x
+                        .iter()
+                        .zip(self.tail_mean.iter().zip(&self.tail_std))
+                        .map(|(v, (m, s))| {
+                            let z = (v - m) / s;
+                            -0.5 * z * z - s.ln() - 0.918_938_533_204_672_8
                         })
                         .sum();
-                    (1.0 - self.tail_weight) * trees + self.tail_weight * log_q.exp()
+                    log_sum_exp(&[
+                        (1.0 - self.tail_weight).ln() + trees,
+                        self.tail_weight.ln() + log_q,
+                    ])
                 } else {
                     trees
                 };
             }
         });
         Ok(out)
-    }
-
-    /// Natural log of [`Self::density`].
-    pub fn log_density(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
-        Ok(self.density(ds, n_jobs)?.into_iter().map(f64::ln).collect())
     }
 }
 
@@ -977,5 +997,25 @@ mod tests {
         };
         let (axis, rotated) = (held_out(false), held_out(true));
         assert!(rotated > axis + 0.05, "{rotated} vs {axis}");
+    }
+
+    /// Far outside the data the mixture's log-density stays finite (the
+    /// background Gaussian's density alone underflows to 0 beyond ~38 of its
+    /// standard deviations).
+    #[test]
+    fn far_points_keep_a_finite_log_density() {
+        let mut rng = Rng::new(7);
+        let n = 1000;
+        let x: Vec<f64> = (0..2 * n).map(|_| rng.normal()).collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let m = DensityModel::fit(&ds, &DensityConfig::default()).unwrap();
+        let far = Dataset::from_row_major_f64(&[200.0, -300.0, 0.0, 0.0], 2, 2).unwrap();
+        let ll = m.log_density(&far, 1).unwrap();
+        assert!(ll[0].is_finite() && ll[0] < -5000.0, "{ll:?}");
+        // Gaussian tail: -0.5 (200² + 300²) / 2² - ln(2π · 2 · 2) + ln(1e-3).
+        let expected = -0.5 * (200f64.powi(2) + 300f64.powi(2)) / 4.0;
+        assert!((ll[0] - expected).abs() / expected.abs() < 0.05, "{ll:?}");
+        // Inside the data, log space agrees with the direct sum.
+        assert!((m.density(&far, 1).unwrap()[1].ln() - ll[1]).abs() < 1e-12);
     }
 }

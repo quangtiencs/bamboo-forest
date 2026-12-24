@@ -171,7 +171,12 @@ training range would make the held-out log-likelihood :math:`-\infty`. The
 estimate is therefore the mixture :math:`(1-w)\,\hat p + w\,q` with a broad
 diagonal Gaussian :math:`q` (training mean, twice the training standard deviation)
 and ``tail_weight`` :math:`w = 10^{-3}` by default (0 restores the pure tree
-estimate). Inside the data the density changes by 0.1%.
+estimate). Inside the data the density changes by 0.1%. Log-densities are
+computed in log space (log-sum-exp over the trees and the two mixture terms):
+far from the data the Gaussian's density underflows (beyond about 38 of its
+standard deviations), and computing the logarithm of the density gave
+:math:`-\infty` for two of the 5 160 held-out california rows (an average of
+132 rooms per household).
 
 A single tree is discontinuous and high-variance. :class:`~bamboo_forest.DensityForest`
 averages trees grown on random subsamples (``sample_fraction``) with optional
@@ -219,14 +224,14 @@ credit-g (7)                          -18.517 / **-17.115**      -20.636 / -20.2
 electricity (7)                       15.917 / **16.390**        11.958 / 12.537
 phoneme (5)                           -4.370 / **-4.082**        -4.843 / -4.566
 covertype (10)                        9.650 / **10.317**         8.714 / 9.215
+california (8)                        -17.482 / **-17.078**      -19.610 / -19.216
 house_sales (20)                      -69.046 / **-65.573**      -75.040 / -73.923
 diamonds (6)                          -0.216 / **0.551**         -2.006 / -1.298
 bike_sharing (8)                      -15.005 / **-14.193**      -17.101 / -16.667
 abalone (7)                           11.874 / **12.426**        12.010 / 12.419
 ====================================  =========================  =========================
 
-(california is left out: a few test points lie so far out that the density
-underflows to zero, :math:`-\infty` for every variant.) Rotations win on every
+Rotations win on every
 smooth, correlated simulation, and lose on the uniform cube, whose edges are
 axis-aligned, and on the real datasets: their features are mostly integers,
 counts or bounded measurements, with point masses and edges that boxes in the

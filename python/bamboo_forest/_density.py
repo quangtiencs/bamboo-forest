@@ -82,7 +82,11 @@ class DensityForest(BambooForestEstimator):
         return self
 
     def density(self, X: Any) -> np.ndarray:
-        """Estimated probability density (0 outside the training bounding box).
+        """Estimated probability density.
+
+        Far from the data the density underflows to 0 (outside every tree's box
+        only the ``tail_weight`` Gaussian remains); :meth:`score_samples` keeps
+        its logarithm finite.
 
         Parameters
         ----------
@@ -97,7 +101,10 @@ class DensityForest(BambooForestEstimator):
         return self._predict_view(X, "density")[:, 0]
 
     def score_samples(self, X: Any) -> np.ndarray:
-        """Log-density of each sample (``-inf`` outside the support).
+        """Log-density of each sample, computed in log space.
+
+        Finite everywhere when ``tail_weight > 0``; ``-inf`` outside the trees'
+        boxes when ``tail_weight=0``.
 
         Parameters
         ----------
@@ -109,8 +116,7 @@ class DensityForest(BambooForestEstimator):
         ndarray of shape (n_samples,)
             Log-densities.
         """
-        with np.errstate(divide="ignore"):
-            return np.log(self.density(X))
+        return self._predict_view(X, "log_density")[:, 0]
 
     def score(self, X: Any, y: Any = None) -> float:
         """Total log-likelihood of ``X``.

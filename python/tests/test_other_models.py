@@ -266,3 +266,17 @@ def test_sciforest_detects_clustered_anomalies():
     np.testing.assert_array_equal(again.score_samples(X), m.score_samples(X))
     with pytest.raises(ValueError, match="n_hyperplanes"):
         IsolationForest(n_hyperplanes=5).fit(X)
+
+
+def test_density_far_from_the_data_keeps_a_finite_log_density():
+    rng = np.random.default_rng(2)
+    X = rng.normal(size=(1000, 2))
+    m = bamboo_forest.DensityForest(n_estimators=10).fit(X)
+    far = np.array([[200.0, -300.0], [0.0, 0.0]])
+    log = m.score_samples(far)
+    assert np.isfinite(log).all()
+    assert log[0] < -5000
+    assert m.density(far)[0] == 0.0  # the density itself underflows
+    np.testing.assert_allclose(np.exp(log[1]), m.density(far)[1], rtol=1e-12)
+    bare = bamboo_forest.DensityForest(n_estimators=10, tail_weight=0.0).fit(X)
+    assert bare.score_samples(far)[0] == -np.inf
