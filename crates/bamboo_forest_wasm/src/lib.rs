@@ -211,10 +211,12 @@ pub unsafe extern "C" fn bb_fit(
     pipeline_ptr: *const u8,
     pipeline_len: usize,
 ) -> u32 {
-    // SAFETY: forwarded caller contract.
+    // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<u32> {
+        // SAFETY: `kind` and `params` are UTF-8 buffers of the stated lengths.
         let (kind, params) =
             unsafe { (string(kind_ptr, kind_len)?, string(params_ptr, params_len)?) };
+        // SAFETY: `x` holds `n_rows * n_cols` f64, `kinds` / `cards` `n_cols` values.
         let m = unsafe {
             Matrix {
                 data: slice(x_ptr, n_rows * n_cols),
@@ -226,14 +228,19 @@ pub unsafe extern "C" fn bb_fit(
         };
         let texts = text_columns(
             (texts_len > 0)
+                // SAFETY: `texts` is `texts_len` bytes of UTF-8 (caller contract).
                 .then(|| unsafe { string(texts_ptr, texts_len) })
                 .transpose()?,
         )?;
         let ds = dataset_with_texts(&m, &texts)?;
+        // SAFETY: `y` holds `y_len` f64 (caller contract).
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
+        // SAFETY: `w` holds `w_len` f64 (caller contract).
         let w = (w_len > 0).then(|| unsafe { slice(w_ptr, w_len) });
+        // SAFETY: `c` holds `c_len` f64 (caller contract).
         let c = (c_len > 0).then(|| unsafe { slice(c_ptr, c_len) });
         let pipeline = (pipeline_len > 0)
+            // SAFETY: `pipeline` is `pipeline_len` bytes of UTF-8 (caller contract).
             .then(|| unsafe { string(pipeline_ptr, pipeline_len) })
             .transpose()?;
         let pipeline = pipeline
@@ -271,8 +278,9 @@ pub unsafe extern "C" fn bb_predict(
     texts_len: usize,
     out_cols: *mut usize,
 ) -> *mut f64 {
-    // SAFETY: forwarded caller contract.
+    // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<*mut f64> {
+        // SAFETY: `view` is `view_len` bytes of UTF-8.
         let view = unsafe { string(view_ptr, view_len)? };
         let m = unsafe {
             Matrix {
@@ -285,13 +293,16 @@ pub unsafe extern "C" fn bb_predict(
         };
         let texts = text_columns(
             (texts_len > 0)
+                // SAFETY: `texts` is `texts_len` bytes of UTF-8 (caller contract).
                 .then(|| unsafe { string(texts_ptr, texts_len) })
                 .transpose()?,
         )?;
         let ds = dataset_with_texts(&m, &texts)?;
+        // SAFETY: `y` holds `y_len` f64 (caller contract).
         let y = (y_len > 0).then(|| unsafe { slice(y_ptr, y_len) });
         let (values, k) = with_model(handle, |(model, _)| api::predict(model, &ds, view, y, 1))?;
         let p = bb_alloc(values.len() * 8) as *mut f64;
+        // SAFETY: `p` has room for `values.len()` f64; `out_cols` is writable (caller contract).
         unsafe {
             std::ptr::copy_nonoverlapping(values.as_ptr(), p, values.len());
             *out_cols = k;
@@ -331,11 +342,14 @@ pub unsafe extern "C" fn bb_predict_pair(
     z_texts_len: usize,
     out_cols: *mut usize,
 ) -> *mut f64 {
-    // SAFETY: forwarded caller contract.
+    // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<*mut f64> {
+        // SAFETY: `view` is `view_len` bytes of UTF-8.
         let view = unsafe { string(view_ptr, view_len)? };
+        // SAFETY: `kinds` and `cards` hold `n_cols` values each.
         let (kinds, cards) = unsafe { (slice(kinds_ptr, n_cols), slice(cards_ptr, n_cols)) };
         let mx = Matrix {
+            // SAFETY: `x` holds `n_rows * n_cols` f64 (caller contract).
             data: unsafe { slice(x_ptr, n_rows * n_cols) },
             n_rows,
             n_cols,
@@ -343,6 +357,7 @@ pub unsafe extern "C" fn bb_predict_pair(
             cards,
         };
         let mz = Matrix {
+            // SAFETY: `z` holds `z_rows * n_cols` f64 (caller contract).
             data: unsafe { slice(z_ptr, z_rows * n_cols) },
             n_rows: z_rows,
             n_cols,
@@ -351,11 +366,13 @@ pub unsafe extern "C" fn bb_predict_pair(
         };
         let x_texts = text_columns(
             (x_texts_len > 0)
+                // SAFETY: `x_texts` is `x_texts_len` bytes of UTF-8 (caller contract).
                 .then(|| unsafe { string(x_texts_ptr, x_texts_len) })
                 .transpose()?,
         )?;
         let z_texts = text_columns(
             (z_texts_len > 0)
+                // SAFETY: `z_texts` is `z_texts_len` bytes of UTF-8 (caller contract).
                 .then(|| unsafe { string(z_texts_ptr, z_texts_len) })
                 .transpose()?,
         )?;
@@ -406,8 +423,9 @@ pub unsafe extern "C" fn bb_to_bytes(
     meta_len: usize,
     out_len: *mut usize,
 ) -> *mut u8 {
-    // SAFETY: forwarded caller contract.
+    // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<Vec<u8>> {
+        // SAFETY: `meta` is `meta_len` bytes of UTF-8.
         let meta = unsafe { string(meta_ptr, meta_len)? };
         with_model(handle, |(m, _)| Ok(m.to_bytes_with_metadata(meta)))
     };
@@ -477,8 +495,9 @@ pub unsafe extern "C" fn bb_param_names(
     kind_len: usize,
     out_len: *mut usize,
 ) -> *mut u8 {
-    // SAFETY: forwarded caller contract.
+    // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<String> {
+        // SAFETY: `kind` is `kind_len` bytes of UTF-8.
         let kind = unsafe { string(kind_ptr, kind_len)? };
         let names = bamboo_forest_core::params::param_names(kind)?;
         let quoted: Vec<String> = names.iter().map(|n| format!("\"{n}\"")).collect();
@@ -532,6 +551,7 @@ mod tests {
         let cards = [0u32, 0];
         let kind = b"forest";
         let params = br#"{"task":"classification","n_outputs":2,"n_trees":5}"#;
+        // SAFETY: every pointer references a live local buffer of the stated length.
         let h = unsafe {
             bb_fit(
                 kind.as_ptr(),
@@ -558,6 +578,7 @@ mod tests {
         assert!(h > 0);
         let view = b"predict";
         let mut k = 0usize;
+        // SAFETY: every pointer references a live local buffer of the stated length; `k` is writable.
         let p = unsafe {
             bb_predict(
                 h,
@@ -577,15 +598,20 @@ mod tests {
         };
         assert!(!p.is_null());
         assert_eq!(k, 2);
+        // SAFETY: `p` came from `bb_predict` with 20 rows x 2 columns of f64.
         unsafe { bb_free(p as *mut u8, 20 * 2 * 8) };
         let mut n = 0usize;
+        // SAFETY: the metadata literal has 2 bytes and `n` is writable.
         let bytes = unsafe { bb_to_bytes(h, b"{}".as_ptr(), 2, &mut n) };
+        // SAFETY: `bytes` holds the `n` bytes `bb_to_bytes` returned.
         let h2 = unsafe { bb_from_bytes(bytes, n) };
         assert!(h2 > 0);
+        // SAFETY: `bytes` came from `bb_to_bytes` with length `n`.
         unsafe { bb_free(bytes, n) };
         bb_free_model(h);
         bb_free_model(h2);
         let bad = b"{\"nope\":1}";
+        // SAFETY: every pointer references a live local buffer of the stated length.
         let h3 = unsafe {
             bb_fit(
                 kind.as_ptr(),
@@ -611,6 +637,7 @@ mod tests {
         };
         assert_eq!(h3, 0);
         let mut len = 0usize;
+        // SAFETY: `bb_last_error` returns a buffer of `len` bytes owned by the module.
         let msg = unsafe {
             std::str::from_utf8(slice(bb_last_error(&mut len), len))
                 .unwrap()
