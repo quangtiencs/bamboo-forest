@@ -43,7 +43,12 @@ Growth policy (``growth``)
 
 Splitter (``splitter``)
    ``best`` scans all bins; ``random`` evaluates one random threshold per
-   candidate feature (Extremely Randomized Trees).
+   candidate feature, as Extremely Randomized Trees (Geurts et al. 2006) do.
+   The threshold is drawn in bin space, uniformly among the bin boundaries
+   between the node's smallest and largest value: with quantile bins this is
+   close to a uniform draw of the node's quantiles, not of its value range.
+   Oblivious levels draw one of the boundaries next to a non-empty bin, and
+   categorical features one candidate set.
 
 Leaf values (``honest``)
    *Shared / adaptive*: the rows that chose the structure estimate the leaves.

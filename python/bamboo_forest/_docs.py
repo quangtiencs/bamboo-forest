@@ -46,7 +46,8 @@ PARAMS: dict[str, tuple[str, str]] = {
     "splitter": (
         "{'best', 'random'}",
         "``'best'`` scans every bin; ``'random'`` draws one random threshold per "
-        "candidate feature (Extremely Randomized Trees).",
+        "candidate feature (Extremely Randomized Trees), uniformly among the bin "
+        "boundaries inside the node's range.",
     ),
     "max_depth": (
         "int or None",

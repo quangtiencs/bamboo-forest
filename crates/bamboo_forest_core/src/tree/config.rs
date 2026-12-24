@@ -33,7 +33,8 @@ pub enum Splitter {
     /// Best threshold among all bins (exhaustive histogram scan).
     #[default]
     Best,
-    /// One random threshold per candidate feature (Extremely Randomized Trees).
+    /// One random threshold per candidate feature (Extremely Randomized Trees),
+    /// drawn uniformly among the bin boundaries inside the node's range.
     Random,
 }
 

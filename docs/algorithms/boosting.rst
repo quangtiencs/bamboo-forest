@@ -44,6 +44,10 @@ Losses
      - log
      - :math:`-y e^{(1-p)f} + e^{(2-p)f}`
      - :math:`-y(1-p) e^{(1-p)f} + (2-p) e^{(2-p)f}`
+   * - cross_entropy (``y`` in [0, 1])
+     - logit
+     - :math:`p - y`
+     - :math:`p(1-p)`
    * - log_loss (binary)
      - logit
      - :math:`p - y`

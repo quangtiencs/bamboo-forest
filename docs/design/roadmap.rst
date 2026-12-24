@@ -14,7 +14,7 @@ Implemented
   binners, per-feature ``max_bins`` and bins of their own for point masses
   (zero-inflated features).
 * Random forest (classification, multi-output regression, OOB score, MDI
-  importances); boosting (9 losses, multiclass, multi-output regression, early
+  importances); boosting (10 losses, multiclass, multi-output regression, early
   stopping, 12 metrics,
   ordered target statistics for high-cardinality categoricals, minimal variance
   sampling, split-score noise, refitted leaves for absolute-error and quantile

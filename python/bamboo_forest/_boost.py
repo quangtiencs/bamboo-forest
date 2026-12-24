@@ -20,8 +20,11 @@ from bamboo_forest._docs import document
 from bamboo_forest._metrics import accuracy_score, r2_score
 
 _LOSS_OVERRIDE_REG = (
-    "{'squared_error', 'absolute_error', 'huber', 'quantile', 'poisson', 'gamma', 'tweedie'}",
-    "Training loss. Count / positive targets use a log link (``poisson``, ``gamma``, ``tweedie``).",
+    "{'squared_error', 'absolute_error', 'huber', 'quantile', 'poisson', 'gamma', 'tweedie', "
+    "'cross_entropy'}",
+    "Training loss. Count / positive targets use a log link (``poisson``, ``gamma``, "
+    "``tweedie``); ``cross_entropy`` fits probabilities or rates in ``[0, 1]`` (logit link, "
+    "predictions in ``(0, 1)``).",
 )
 _LOSS_OVERRIDE_CLF = ("{'log_loss'}", "Training loss: binary or multinomial cross-entropy.")
 

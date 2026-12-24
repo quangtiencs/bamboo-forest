@@ -32,9 +32,16 @@ outcome per row:
    const shap = bb.load(bytesFromPython).predict(rows, "shap");
 
 ``fit`` options mirror Python: ``y``, ``sampleWeight``, ``categorical`` and, for
-``"probreg"``, ``censored`` (right-censoring flags for survival times). The
-``"target_encoder"`` kind gives ordered target statistics through the
-``"transform"`` and ``"ordered"`` views.
+``"probreg"``, ``censored`` (right-censoring flags for survival times) or
+``yUpper`` (interval-censoring upper bounds). The ``"target_encoder"`` kind
+gives ordered target statistics through the ``"transform"`` and ``"ordered"``
+views.
+
+There is no eval set in JavaScript, hence no early stopping. Defaults are the
+core's, which matters for ``"probreg"``: the Python estimator holds out 10% of
+the rows (from 500 rows on) and stops early within up to 1000 iterations, while
+a JavaScript fit runs the core's 500 iterations on every row. Set ``n_iter``
+to choose.
 
 Text columns go next to the numeric matrix as ``{ x, texts }`` (one array of
 strings or ``null`` per column) and are turned into features by a ``text``

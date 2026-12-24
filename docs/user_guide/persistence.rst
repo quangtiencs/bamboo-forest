@@ -49,6 +49,8 @@ statistics get a preprocessing graph: each statistic is a ``Gather`` from a
 lookup table indexed by the category code (missing and unseen codes take the
 prior entry), as in the native model.
 
-Models ONNX cannot represent exactly raise ``NotImplementedError``: extended
-isolation forests, density models, embeddings, probabilistic regression, and models whose features are encoded in Python
-(string categories, text). In JavaScript, use ``model.toOnnx()``.
+Models ONNX cannot represent exactly raise ``NotImplementedError``: extended,
+generalized and SCiForest isolation forests, density models, embeddings,
+probabilistic regression, encoders, boosters with categorical combinations,
+models with geographic or text features, and models whose features are encoded
+in Python (string categories). In JavaScript, use ``model.toOnnx()``.
