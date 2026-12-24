@@ -50,7 +50,12 @@ import numpy as np
 
 from bamboo_forest import _core
 from bamboo_forest._base import BambooForestEstimator, check_classification_target
-from bamboo_forest._boost import BoostClassifier, BoostRegressor
+from bamboo_forest._boost import (
+    BoostClassifier,
+    BoostRanker,
+    BoostRegressor,
+    check_group_ids,
+)
 from bamboo_forest._data import CoreColumn, Schema, to_core_columns
 from bamboo_forest._forest import RandomForestClassifier, RandomForestRegressor
 
@@ -61,6 +66,8 @@ __all__ = [
     "exchange_with",
     "fit_in_threads",
     "fit_worker",
+    "group_components",
+    "group_keys",
     "local_host",
     "parse_bytes",
     "prepare",
@@ -73,6 +80,7 @@ SUPPORTED: tuple[type[BambooForestEstimator], ...] = (
     RandomForestRegressor,
     BoostClassifier,
     BoostRegressor,
+    BoostRanker,
 )
 
 #: Prefix of a worker's message in the exchange when it cannot take part.
@@ -121,8 +129,8 @@ class Job:
     n_outputs: int
     #: Cardinality of every categorical feature, by name.
     cardinalities: dict[str, int]
-    #: Validation rows given to every worker: ``(columns, y, sample_weight)``.
-    eval_set: tuple[list[CoreColumn], np.ndarray, np.ndarray | None] | None
+    #: Validation rows given to every worker: ``(columns, y, sample_weight, group)``.
+    eval_set: tuple[list[CoreColumn], np.ndarray, np.ndarray | None, np.ndarray | None] | None
     #: Shared by the workers of this fit; connections from others are refused.
     session: int
     #: Connections between neighbours (concurrent forest trees).
@@ -162,6 +170,83 @@ def parse_bytes(value: int | str | None) -> int | None:
     if size <= 0:
         raise ValueError(f"memory limit must be positive, got {value!r}")
     return size
+
+
+def group_keys(group: Any) -> np.ndarray:
+    """Query groups as ``uint64`` keys that every process computes alike.
+
+    Integer ids are kept; other ids (strings, ...) are hashed with pandas'
+    stable hash (``pandas.util.hash_array``), so that the rows of a group get
+    the same key whatever worker reads them.
+
+    Parameters
+    ----------
+    group : array-like of shape (n_rows,)
+        Group ids.
+
+    Returns
+    -------
+    ndarray of uint64
+        One key per row.
+    """
+    g = np.asarray(group)
+    if g.ndim != 1:
+        raise ValueError(f"group must be 1-D, got shape {g.shape}")
+    # Before choosing a key: a missing id would turn integer ids into floats
+    # and their keys into hashes, unlike the same ids on another worker.
+    check_group_ids(g)
+    if g.dtype.kind == "u":
+        return np.ascontiguousarray(g, dtype=np.uint64)
+    if g.dtype.kind == "i" or (
+        g.dtype.kind == "f" and np.all(np.isfinite(g)) and np.all(g == np.round(g))
+    ):
+        return np.ascontiguousarray(g, dtype=np.int64).view(np.uint64)
+    try:
+        from pandas.util import hash_array
+    except ImportError as e:
+        raise TypeError(
+            "group ids that are not integers need pandas in distributed fits (or pass integer ids)"
+        ) from e
+    return np.ascontiguousarray(hash_array(g.astype(object)), dtype=np.uint64)
+
+
+def group_components(part_groups: Sequence[np.ndarray]) -> list[int]:
+    """Components of partitions linked by shared query groups.
+
+    A ranking worker needs every row of a group: partitions that share a
+    group must go to the same worker.
+
+    Parameters
+    ----------
+    part_groups : sequence of ndarray
+        The distinct group keys of every partition.
+
+    Returns
+    -------
+    list of int
+        For every partition, the index of the first partition of its component.
+    """
+    parent = list(range(len(part_groups)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    if part_groups:
+        keys = np.concatenate([np.asarray(g, dtype=np.uint64) for g in part_groups])
+        owner = np.concatenate(
+            [np.full(len(g), i, dtype=np.int64) for i, g in enumerate(part_groups)]
+        )
+        order = np.argsort(keys, kind="stable")
+        keys, owner = keys[order], owner[order]
+        same = np.flatnonzero(keys[1:] == keys[:-1])
+        for j in same:
+            a, b = root(int(owner[j])), root(int(owner[j + 1]))
+            if a != b:
+                parent[max(a, b)] = min(a, b)
+    return [root(i) for i in range(len(part_groups))]
 
 
 def _reject(est: BambooForestEstimator) -> None:
@@ -223,7 +308,9 @@ def prepare(
         meeting a larger code fails.
     eval_set : tuple, optional
         ``(X_val, y_val)`` or ``(X_val, y_val, sample_weight_val)``: validation
-        rows given to every worker (boosting; early stopping).
+        rows given to every worker (boosting; early stopping). Rankers take
+        ``(X_val, y_val, group_val)`` or ``(X_val, y_val, group_val,
+        sample_weight_val)``.
     memory_limit : int or str, optional
         Bytes a worker may use for training, its binned rows included (e.g.
         ``"4g"``): fewer forest trees grow at once, and a worker that cannot
@@ -328,17 +415,28 @@ def _eval_data(
     classes: list[Any] | None,
     n_outputs: int,
     eval_set: tuple[Any, ...],
-) -> tuple[list[CoreColumn], np.ndarray, np.ndarray | None]:
-    if est._kind != "boost":
+) -> tuple[list[CoreColumn], np.ndarray, np.ndarray | None, np.ndarray | None]:
+    if est._kind not in ("boost", "rank"):
         raise ValueError("eval_set is only used by boosting")
+    columns = to_core_columns(eval_set[0], schema)
+    if est._kind == "rank":
+        if not isinstance(eval_set, (tuple, list)) or len(eval_set) not in (3, 4):
+            raise ValueError(
+                "eval_set must be (X_val, y_val, group_val) or "
+                "(X_val, y_val, group_val, sample_weight_val)"
+            )
+        y = np.ascontiguousarray(eval_set[1], dtype=np.float64).ravel()
+        w = None
+        if len(eval_set) == 4 and eval_set[3] is not None:
+            w = np.ascontiguousarray(eval_set[3], dtype=np.float64)
+        return columns, y, w, group_keys(eval_set[2])
     if not isinstance(eval_set, (tuple, list)) or len(eval_set) not in (2, 3):
         raise ValueError("eval_set must be (X_val, y_val) or (X_val, y_val, sample_weight_val)")
-    columns = to_core_columns(eval_set[0], schema)
     y = _encode_target(np.asarray(eval_set[1]), classes, n_outputs, "eval_set")
     w = None
     if len(eval_set) == 3 and eval_set[2] is not None:
         w = np.ascontiguousarray(eval_set[2], dtype=np.float64)
-    return columns, y, w
+    return columns, y, w, None
 
 
 def _encode_target(
@@ -370,11 +468,21 @@ def _push(
     schema: Schema,
     chunks: Iterable[tuple[Any, ...]],
 ) -> None:
+    ranking = job.kind == "rank"
     for chunk in chunks:
-        if len(chunk) not in (3, 4):
-            raise ValueError("chunks are (X, y, sample_weight) or (X, y, sample_weight, rows)")
+        if len(chunk) not in (3, 4, 5):
+            raise ValueError(
+                "chunks are (X, y, sample_weight), (X, y, sample_weight, rows) or "
+                "(X, y, sample_weight, rows, group)"
+            )
         X, y, w = chunk[:3]
-        rows = chunk[3] if len(chunk) == 4 else None
+        rows = chunk[3] if len(chunk) >= 4 else None
+        group = chunk[4] if len(chunk) == 5 else None
+        if ranking and group is None:
+            raise ValueError("a ranker needs chunks (X, y, sample_weight, rows, group)")
+        if not ranking and group is not None:
+            raise ValueError("query groups are only used by rankers")
+        keys = None if group is None else group_keys(group)
         columns = to_core_columns(X, schema)
         for name, kind, arr, card in columns:
             if kind == "categorical" and len(arr):
@@ -388,12 +496,12 @@ def _push(
         target = _encode_target(np.asarray(y), job.classes, job.n_outputs, "y")
         weight = None if w is None else np.ascontiguousarray(w, dtype=np.float64)
         if rows is None:
-            shard.push(plan, columns, target, weight)
+            shard.push(plan, columns, target, weight, group=keys)
         elif isinstance(rows, (int, np.integer)):
-            shard.push(plan, columns, target, weight, row_start=int(rows))
+            shard.push(plan, columns, target, weight, row_start=int(rows), group=keys)
         else:
             ids = np.ascontiguousarray(rows, dtype=np.uint64)
-            shard.push(plan, columns, target, weight, row_ids=ids)
+            shard.push(plan, columns, target, weight, row_ids=ids, group=keys)
 
 
 def fit_worker(
@@ -412,8 +520,10 @@ def fit_worker(
     ----------
     job : Job
         From :func:`prepare`.
-    chunks : iterable of (X, y, sample_weight) or (X, y, sample_weight, rows)
-        This worker's rows, chunk by chunk (``sample_weight`` may be ``None``,
+    chunks : iterable of tuples
+        This worker's rows, chunk by chunk: ``(X, y, sample_weight)``, ``(X, y,
+        sample_weight, rows)`` or ``(X, y, sample_weight, rows, group)``
+        (``sample_weight`` may be ``None``,
         for every chunk of every worker or for none). Each chunk is binned and
         can be released before the next one is read. ``rows`` numbers the rows:
         the number of the first one (the others follow), or one per row; they
@@ -421,7 +531,9 @@ def fit_worker(
         set), and row sampling keys on them, so that the model does not depend
         on which worker holds a row. Without numbers (every chunk of every
         worker, or none, has them) rows are numbered by worker in rank order:
-        the model then depends on how rows are split.
+        the model then depends on how rows are split. Rankers need the query
+        ``group`` of every row (``rows`` may then be ``None``), and every row of
+        a group on the same worker.
     rank : int
         This worker's number, ``0 .. world_size - 1``.
     exchange : callable
@@ -476,6 +588,7 @@ def fit_worker(
         eval_columns=None if ev is None else ev[0],
         eval_y=None if ev is None else ev[1],
         eval_sample_weight=None if ev is None else ev[2],
+        eval_group=None if ev is None else ev[3],
     )
     return model.to_bytes(job.metadata)
 
@@ -507,8 +620,10 @@ def fit_in_threads(
     ----------
     job : Job
         From :func:`prepare`.
-    parts : sequence of (X, y, sample_weight) or (X, y, sample_weight, rows)
-        The rows of each worker (see :func:`fit_worker` for ``rows``).
+    parts : sequence of tuples
+        The rows of each worker: ``(X, y, sample_weight)``, ``(X, y,
+        sample_weight, rows)`` or ``(X, y, sample_weight, rows, group)`` (see
+        :func:`fit_worker`).
     host : str
         Loopback address the workers listen on.
 

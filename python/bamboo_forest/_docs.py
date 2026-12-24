@@ -298,6 +298,58 @@ PARAMS: dict[str, tuple[str, str]] = {
         "its rows' residuals instead of the Newton step, whose size is bounded by the "
         "learning rate whatever the scale of ``y`` (ignored with monotone constraints).",
     ),
+    # learning to rank
+    "rank_metric": (
+        "{'ndcg', 'map', 'classic'} or None",
+        "Metric whose change weights the pairs: ``'ndcg'`` or ``'map'`` (relevant: "
+        "label > 0) for ``loss='lambdarank'`` (default ``'ndcg'``) and "
+        "``loss='yetirank'`` (YetiLoss); ``'classic'`` (default of ``'yetirank'``) "
+        "weights neighbours by their label difference times ``rank_decay`` to the "
+        "power of their position.",
+    ),
+    "rank_top_k": (
+        "int or None",
+        "``'lambdarank'`` and ``'pairwise'``: only pairs with a row among the first "
+        "``rank_top_k`` of the current ranking (the NDCG of ``'lambdarank'`` is cut "
+        "there too); ``'yetirank'`` with ``rank_metric``: NDCG cut-off. ``None`` = all.",
+    ),
+    "rank_pairs_per_sample": (
+        "int or None",
+        "``'lambdarank'`` and ``'pairwise'``: instead of every pair, draw this many "
+        "partners with a different label for each row (exclusive with ``rank_top_k``).",
+    ),
+    "rank_sigma": (
+        "float",
+        "Scale of the score difference in the pair sigmoid ``1 / (1 + exp(-sigma "
+        "(s_i - s_j)))``; softmax temperature of ``'query_softmax'``.",
+    ),
+    "rank_exp_gain": (
+        "bool",
+        "NDCG gains ``2^label - 1`` (labels <= 31); ``False`` uses the label itself.",
+    ),
+    "rank_normalize": (
+        "bool",
+        "``'lambdarank'``: scale each group's gradients by ``log2(1 + L) / L``, ``L`` "
+        "the sum of its pair gradients, so that groups with many pairs do not dominate.",
+    ),
+    "rank_score_normalize": (
+        "bool",
+        "``'lambdarank'``: divide each pair's weight by ``0.01 + |s_i - s_j|``.",
+    ),
+    "rank_permutations": (
+        "int",
+        "``'yetirank'``: randomly perturbed rankings per group and iteration.",
+    ),
+    "rank_decay": (
+        "float",
+        "``'yetirank'`` (``rank_metric='classic'``): weight decay per position down "
+        "the ranking, in (0, 1].",
+    ),
+    "rank_neighbors": (
+        "int",
+        "``'yetirank'`` with ``rank_metric='ndcg'`` or ``'map'``: pairs of rows at most "
+        "this many positions apart in the perturbed ranking.",
+    ),
     "natural_gradient": (
         "bool",
         "Use natural gradients (NGBoost); ``False`` = ordinary gradients.",

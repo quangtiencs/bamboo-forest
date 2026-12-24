@@ -257,3 +257,26 @@ ADR-26 — Front ends number rows by their position in the input
    exchanges the workers' listener addresses; Spark uses its barrier stage. The
    front ends are thin: ``bamboo_forest.distributed`` holds the checks, the plan
    and the worker loop they share.
+
+ADR-27 — Ranking is a model kind over query groups, grouped by the core
+   Learning-to-rank losses compare rows of the same query group, so they need
+   one more per-row input: the group id. Rankers are the model kind ``rank``
+   (``params::rank_config``: boosting parameters plus ``rank_*`` settings, no
+   leaf refitting or ordered boosting) and fit a ``Booster`` whose loss is
+   ``Loss::Rank``; the fitted model predicts like any booster, so prediction,
+   SHAP, ONNX, JavaScript and the native format need nothing new (loss tag 11
+   with its settings, an additive change). Group ids are ``u64`` per row, in
+   any order: the core groups them (``objective::rank::Groups``) instead of
+   asking bindings for contiguous groups or group sizes. Sample weights are per
+   group.
+
+   Every random draw of a group (YetiRank's noise, XE-NDCG's gains, sampled
+   pairs) comes from a generator seeded by the iteration and the group's
+   smallest row number, and a group's rows are ordered by row number, so
+   gradients depend neither on threads nor on where rows are stored. In a
+   distributed fit (ADR-25) a group must be on one worker: gradients are then
+   local and every reduction is the one of regression, and the model is the
+   standalone one. Workers check it with one gather of their group ids. Front
+   ends place groups rather than the core moving rows: Spark partitions by
+   group, Dask and Ray give the partitions that share a group to one worker.
+

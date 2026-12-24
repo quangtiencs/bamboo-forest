@@ -1,7 +1,7 @@
 Distributed fits
 ================
 
-Random forests and boosting can be fitted on rows split across workers (Spark
+Random forests, boosting and rankers can be fitted on rows split across workers (Spark
 executors, or any framework that can start processes and exchange addresses).
 The design is in ADR-25; this page lists what is reduced and what is not
 available. :doc:`../user_guide/distributed` shows how to run it (Spark, or any
@@ -83,6 +83,15 @@ ends' ``sample_rows``, 200 000 by default): a standalone fit learns them from at
 most 200 000 of its rows, and a larger sample is subsampled the same way. Workers then bin their rows chunk by
 chunk as they arrive and keep only the bins (one byte per value, two above 256
 bins), so the raw rows are never held in full.
+
+Rankers
+-------
+
+A ranking loss reads every row of a query group, and nothing else: with each
+group on one worker, gradients stay local and the reductions above are
+unchanged, so a distributed ranker is exact too. Workers gather their group
+ids once and all stop with the same error if a group is on two of them; the
+front ends place groups (:doc:`ranking`).
 
 Not available
 -------------

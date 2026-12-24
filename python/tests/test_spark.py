@@ -13,6 +13,7 @@ import pytest
 
 from bamboo_forest import (
     BoostClassifier,
+    BoostRanker,
     BoostRegressor,
     RandomForestClassifier,
     RandomForestRegressor,
@@ -219,3 +220,97 @@ def test_float_coded_categories_with_dotted_names(spark):
     assert model.feature_names_in_.tolist() == ["x.a", "c.code"]
     out = bf_spark.transform(model, df).toPandas()
     np.testing.assert_allclose(out["prediction"], model.predict(pdf[["x.a", "c.code"]]))
+
+
+def _ranking_frame(groups: int = 60, size: int = 15, seed: int = 6) -> Any:
+    """Relevance 0..3 from a and b; string query ids, groups interleaved."""
+    rng = np.random.default_rng(seed)
+    n = groups * size
+    X = rng.normal(size=(n, 3))
+    pdf = pd.DataFrame({"a": X[:, 0], "b": X[:, 1], "c": X[:, 2]})
+    s = pdf["a"] + 0.5 * pdf["b"] + 0.3 * rng.normal(size=n)
+    pdf["rel"] = np.clip(np.floor(s + 1.5), 0, 3)
+    pdf["qid"] = [f"q{i % groups}" for i in range(n)]
+    return pdf
+
+
+def test_rankers_get_whole_groups_on_spark(spark):
+    pdf = _ranking_frame()
+    features = ["a", "b", "c"]
+    train, valid = pdf.iloc[:600], pdf.iloc[600:]
+    # Rows keep their order (row numbers follow the pandas index): the random
+    # draws of YetiRank, seeded by row numbers, are the standalone ones.
+    df, ev = spark.createDataFrame(train), spark.createDataFrame(valid)
+    kw: dict[str, Any] = {"n_estimators": 20, "subsample": 1.0, "eval_metric": "ndcg@5"}
+    model: Any = bf_spark.fit(
+        BoostRanker(**kw),
+        df,
+        label_col="rel",
+        features_col=features,
+        group_col="qid",
+        eval_df=ev,
+        num_workers=3,
+    )
+    ref = BoostRanker(**kw).fit(
+        train[features],
+        train["rel"],
+        train["qid"],
+        eval_set=(valid[features], valid["rel"], valid["qid"]),
+    )
+    np.testing.assert_allclose(model.predict(pdf[features]), ref.predict(pdf[features]), atol=1e-9)
+    np.testing.assert_allclose(model.evals_result_, ref.evals_result_, atol=1e-12)
+    # Integer ids, rows shuffled over the input partitions. Ties in the first
+    # ranking are broken by row number: the reference fit takes the rows in the
+    # order Spark numbers them.
+    from pyspark.sql import functions as F  # noqa: N812
+
+    ints = train.assign(qid=train["qid"].str[1:].astype("int64") * 1_000_003)
+    shuffled = spark.createDataFrame(ints).repartition(4).cache()
+    order = shuffled.withColumn("_row", F.monotonically_increasing_id()).orderBy("_row").toPandas()
+    lk: dict[str, Any] = {"loss": "lambdarank", "n_estimators": 20, "subsample": 1.0}
+    lam: Any = bf_spark.fit(
+        BoostRanker(**lk),
+        shuffled,
+        label_col="rel",
+        features_col=features,
+        group_col="qid",
+        num_workers=2,
+    )
+    lref = BoostRanker(**lk).fit(order[features], order["rel"], order["qid"])
+    np.testing.assert_allclose(lam.predict(pdf[features]), lref.predict(pdf[features]), atol=1e-9)
+    shuffled.unpersist()
+
+
+def test_ranking_errors_on_spark(spark):
+    pdf = _ranking_frame(20, 10)
+    df = spark.createDataFrame(pdf)
+    features = ["a", "b", "c"]
+    with pytest.raises(ValueError, match="needs group_col"):
+        bf_spark.fit(BoostRanker(), df, label_col="rel", features_col=features)
+    with pytest.raises(ValueError, match="only used by rankers"):
+        bf_spark.fit(BoostRegressor(), df, label_col="rel", features_col=features, group_col="qid")
+    with pytest.raises(ValueError, match="no group column"):
+        bf_spark.fit(BoostRanker(), df, label_col="rel", features_col=features, group_col="q")
+    with pytest.raises(ValueError, match="cannot be features"):
+        bf_spark.fit(
+            BoostRanker(),
+            spark.createDataFrame(pdf.assign(qid=pdf.index // 10)),
+            label_col="rel",
+            features_col=[*features, "qid"],
+            group_col="qid",
+        )
+    # A missing id is no group: it is rejected, not hashed into one.
+    for col in (
+        pdf["qid"].where(pdf.index != 7, None),
+        pdf["qid"].str[1:].astype(float).where(pdf.index != 7, np.nan),
+    ):
+        bad = spark.createDataFrame(pdf.assign(qid=col))
+        with pytest.raises(ValueError, match="missing values"):
+            bf_spark.fit(
+                BoostRanker(n_estimators=2),
+                bad,
+                label_col="rel",
+                features_col=features,
+                group_col="qid",
+                num_workers=2,
+            )

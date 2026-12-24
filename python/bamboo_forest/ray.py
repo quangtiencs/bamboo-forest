@@ -29,6 +29,8 @@ from bamboo_forest.distributed import (
     Rendezvous,
     exchange_with,
     fit_worker,
+    group_components,
+    group_keys,
     local_host,
     prepare,
 )
@@ -36,10 +38,14 @@ from bamboo_forest.distributed import (
 __all__ = ["fit", "transform"]
 
 
-def _block_stats(table: Any, label: str, weight: str | None, classifier: bool) -> dict[str, Any]:
-    """Rows, weight sum, labels and column maxima of one block."""
+def _block_stats(
+    table: Any, label: str, weight: str | None, classifier: bool, group: str | None
+) -> dict[str, Any]:
+    """Rows, weight sum, labels, query groups and column maxima of one block."""
     cols = arrow_columns(table)
     out: dict[str, Any] = {"n": table.num_rows}
+    if group is not None:
+        out["groups"] = np.unique(group_keys(np.asarray(cols[group])))
     out["w"] = None if weight is None else float(np.sum(cols[weight]))
     if classifier:
         labels = cols[label]
@@ -68,12 +74,13 @@ def _worker(
     rank: int,
     refs: list[Any],
     starts: list[int],
-    label: str,
-    weight: str | None,
+    columns: tuple[str, str | None, str | None],
     address: str,
     token: str,
 ) -> bytes:
     import ray
+
+    label, weight, group = columns  # label, sample weight and query group columns
 
     def chunks() -> Any:
         # One block at a time: it is binned, then released.
@@ -81,7 +88,10 @@ def _worker(
             table = ray.get(ref)
             y = column_as_array(table, label)
             w = None if weight is None else column_as_array(table, weight)
-            yield table, y, w, start
+            if group is None:
+                yield table, y, w, start
+            else:
+                yield table, y, w, start, column_as_array(table, group)
 
     return fit_worker(
         job,
@@ -90,6 +100,29 @@ def _worker(
         exchange=lambda s: exchange_with(address, token, rank, s, job.timeout),
         host=ray.util.get_node_ip_address(),
     )
+
+
+def _ranking_blocks(part_groups: list[Any], rows: list[int], workers: int) -> list[np.ndarray]:
+    """Blocks of every task when blocks sharing a query group must stay together.
+
+    Components of linked blocks, in order of their first block, are dealt to
+    the tasks balanced by rows (a task may get none when there are fewer
+    components than tasks).
+    """
+    comps = group_components(part_groups)
+    members: dict[int, list[int]] = {}
+    for i, c in enumerate(comps):
+        members.setdefault(c, []).append(i)
+    total = max(1, sum(rows))
+    out: list[list[int]] = [[] for _ in range(workers)]
+    done = 0
+    for c in sorted(members):
+        n = sum(rows[i] for i in members[c])
+        # The task whose share of the rows holds this component's middle row.
+        task = min(workers - 1, int((done + n / 2) * workers / total))
+        out[task].extend(members[c])
+        done += n
+    return [np.asarray(sorted(b), dtype=np.int64) for b in out]
 
 
 def _feature_names(ds: Any, features_col: str | Sequence[str] | None, skip: set[str]) -> list[str]:
@@ -126,6 +159,7 @@ def fit(
     label_col: str = "label",
     features_col: str | Sequence[str] | None = None,
     weight_col: str | None = None,
+    group_col: str | None = None,
     eval_ds: Any = None,
     num_workers: int | None = None,
     cpus_per_worker: int | None = None,
@@ -152,6 +186,10 @@ def fit(
         Feature column(s); default: every column but the label and the weight.
     weight_col : str, optional
         Sample weight column.
+    group_col : str, optional
+        Query group column (rankers only, required by them). Blocks sharing a
+        group go to the same task: keep the rows of a group in one block, or in
+        neighbouring ones (sorted by group).
     eval_ds : ray.data.Dataset, optional
         Validation rows (boosting, early stopping), collected on the driver and
         given to every task: keep it small.
@@ -183,11 +221,20 @@ def fit(
         raise ValueError(f"no label column {label_col!r} in the Dataset")
     if weight_col is not None and weight_col not in columns:
         raise ValueError(f"no weight column {weight_col!r} in the Dataset")
+    ranking = getattr(estimator, "_kind", None) == "rank"
+    if ranking and group_col is None:
+        raise ValueError(f"{type(estimator).__name__} needs group_col (the query groups)")
+    if not ranking and group_col is not None:
+        raise ValueError("group_col is only used by rankers")
+    if group_col is not None and group_col not in columns:
+        raise ValueError(f"no group column {group_col!r} in the Dataset")
     skip = {label_col} | ({weight_col} if weight_col else set())
+    skip |= {group_col} if group_col else set()
     names = _feature_names(dataset, features_col, skip)
-    if label_col in names or (weight_col is not None and weight_col in names):
-        raise ValueError("the label and weight columns cannot be features")
+    if any(c in names for c in skip):
+        raise ValueError("the label, weight and group columns cannot be features")
     keep = [*names, label_col, *([weight_col] if weight_col else [])]
+    keep += [group_col] if group_col else []
 
     nodes = [n for n in ray.nodes() if n.get("Alive") and n["Resources"].get("CPU", 0) > 0]
     if not nodes:
@@ -202,11 +249,15 @@ def fit(
     stats_fn = ray.remote(_block_stats)
     data = dataset.select_columns(keep)
     refs = data.to_arrow_refs()
-    stats = ray.get([stats_fn.remote(r, label_col, weight_col, classifier) for r in refs])
+    stats = ray.get(
+        [stats_fn.remote(r, label_col, weight_col, classifier, group_col) for r in refs]
+    )
     if sum(1 for s in stats if s["n"]) < workers:
         # Too few blocks for every task to get rows: split them (order kept).
         refs = data.repartition(workers).to_arrow_refs()
-        stats = ray.get([stats_fn.remote(r, label_col, weight_col, classifier) for r in refs])
+        stats = ray.get(
+            [stats_fn.remote(r, label_col, weight_col, classifier, group_col) for r in refs]
+        )
     total = sum(s["n"] for s in stats)
     if total == 0:
         raise ValueError("the Dataset has no rows")
@@ -241,11 +292,10 @@ def fit(
     eval_set = None
     if eval_ds is not None:
         ev = eval_ds.select_columns(keep).to_pandas()
-        eval_set = (
-            ev[names],
-            ev[label_col].to_numpy(),
-            None if weight_col is None else ev[weight_col].to_numpy(),
-        )
+        ev_w = None if weight_col is None else ev[weight_col].to_numpy()
+        eval_set = (ev[names], ev[label_col].to_numpy(), ev_w)
+        if group_col is not None:
+            eval_set = (ev[names], ev[label_col].to_numpy(), ev[group_col].to_numpy(), ev_w)
     job = prepare(
         est,
         sample_X,
@@ -261,8 +311,13 @@ def fit(
 
     # Consecutive blocks per task, balanced by rows; rows numbered by position.
     starts = np.concatenate([[0], np.cumsum([s["n"] for s in stats])])
-    bounds = np.searchsorted(starts[1:], np.linspace(0, total, workers + 1)[1:-1], side="left")
-    groups = np.split(np.arange(len(refs)), bounds + 1) if workers > 1 else [np.arange(len(refs))]
+    if ranking:
+        groups = _ranking_blocks([s["groups"] for s in stats], [s["n"] for s in stats], workers)
+    else:
+        bounds = np.searchsorted(starts[1:], np.linspace(0, total, workers + 1)[1:-1], side="left")
+        groups = (
+            np.split(np.arange(len(refs)), bounds + 1) if workers > 1 else [np.arange(len(refs))]
+        )
     pg = placement_group([{"CPU": cpus}] * workers, strategy="SPREAD")
     try:
         ready, _ = ray.wait([pg.ready()], timeout=timeout)
@@ -285,8 +340,7 @@ def fit(
                     rank,
                     [refs[i] for i in group],
                     [int(starts[i]) for i in group],
-                    label_col,
-                    weight_col,
+                    (label_col, weight_col, group_col),
                     rdv.address,
                     rdv.token,
                 )

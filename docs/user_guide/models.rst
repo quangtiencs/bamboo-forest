@@ -68,6 +68,29 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
    >>> reg.n_trees_ == reg.best_iteration_ + 1
    True
 
+Learning to rank
+----------------
+
+:class:`~bamboo_forest.BoostRanker` scores rows so that, within each query
+group, the more relevant rows come first. ``fit`` takes the relevance labels
+and the group of every row (any ids, rows in any order); the losses are
+YetiRank (default), LambdaMART (NDCG or MAP), RankNet, XE-NDCG, query RMSE and
+query softmax (:doc:`../algorithms/ranking`). ``score`` is NDCG@10, and
+:func:`~bamboo_forest.ranking_score` computes NDCG, MAP, MRR, ERR,
+precision@k, recall@k and query AUC:
+
+.. doctest::
+
+   >>> Xr = np.random.default_rng(0).normal(size=(2000, 4))
+   >>> group = np.repeat(np.arange(100), 20)
+   >>> relevance = np.clip(np.round(Xr[:, 0] + Xr[:, 1] + 1), 0, 4)
+   >>> ranker = bamboo_forest.BoostRanker("lambdarank", n_estimators=100, rank_top_k=10)
+   >>> ranker = ranker.fit(Xr[:1600], relevance[:1600], group[:1600],
+   ...                     eval_set=(Xr[1600:], relevance[1600:], group[1600:]))
+   >>> scores = ranker.predict(Xr[1600:])
+   >>> bamboo_forest.ranking_score(relevance[1600:], scores, group[1600:], "ndcg@5") > 0.9
+   True
+
 Every tree ensemble also gives ``apply(X)``: the leaf each sample reaches in
 each tree. ``leaf_embedding(X)`` one-hot encodes them, one block of columns per
 tree: a supervised embedding, e.g. as the input of a linear model (dense

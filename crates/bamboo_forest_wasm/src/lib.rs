@@ -188,7 +188,8 @@ fn store(model: Model, metadata: String) -> u32 {
 /// `y_len`/`w_len`/`c_len`; `c` holds censoring upper bounds as in `api::fit`;
 /// `texts`: `texts_len` bytes of UTF-8 JSON, an array of text columns (arrays of
 /// strings or nulls), or none when `texts_len == 0`; `pipeline`: `pipeline_len`
-/// bytes of UTF-8 JSON, a feature-pipeline specification, or none).
+/// bytes of UTF-8 JSON, a feature-pipeline specification, or none; `g`: `g_len`
+/// f64 query group ids (kind `rank`; non-negative integers), or none).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_fit(
     kind_ptr: *const u8,
@@ -210,6 +211,8 @@ pub unsafe extern "C" fn bb_fit(
     texts_len: usize,
     pipeline_ptr: *const u8,
     pipeline_len: usize,
+    g_ptr: *const f64,
+    g_len: usize,
 ) -> u32 {
     // The unsafe blocks below rely on the buffer contract in `# Safety`.
     let run = || -> Result<u32> {
@@ -246,7 +249,34 @@ pub unsafe extern "C" fn bb_fit(
         let pipeline = pipeline
             .map(|spec| api::fit_pipeline(spec, &ds))
             .transpose()?;
-        let model = api::fit(kind, &ds, y, w, c, None, params, pipeline.as_ref())?;
+        // SAFETY: `g` holds `g_len` f64 (caller contract).
+        let g = (g_len > 0).then(|| unsafe { slice(g_ptr, g_len) });
+        let group: Option<Vec<u64>> = g
+            .map(|g| {
+                g.iter()
+                    .map(|&v| {
+                        if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v < 2f64.powi(64) {
+                            Ok(v as u64)
+                        } else {
+                            Err(bamboo_forest_core::error::BambooForestError::InvalidData(
+                                format!("group ids must be non-negative integers, got {v}"),
+                            ))
+                        }
+                    })
+                    .collect::<Result<Vec<u64>>>()
+            })
+            .transpose()?;
+        let model = api::fit(
+            kind,
+            &ds,
+            y,
+            group.as_deref(),
+            w,
+            c,
+            None,
+            params,
+            pipeline.as_ref(),
+        )?;
         Ok(store(model, String::new()))
     };
     run().unwrap_or_else(|e| {
@@ -573,6 +603,8 @@ mod tests {
                 0,
                 std::ptr::null(),
                 0,
+                std::ptr::null(),
+                0,
             )
         };
         assert!(h > 0);
@@ -629,6 +661,8 @@ mod tests {
                 0,
                 bad.as_ptr(),
                 bad.len(),
+                std::ptr::null(),
+                0,
                 std::ptr::null(),
                 0,
                 std::ptr::null(),

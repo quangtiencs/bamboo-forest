@@ -69,8 +69,9 @@ impl PyShard {
     }
 
     /// Bin and append a chunk of rows, optionally with the rows' numbers
-    /// (`row_start`: consecutive from it; `row_ids`: one per row). Releases the GIL.
-    #[pyo3(signature = (plan, columns, y, sample_weight=None, row_start=None, row_ids=None))]
+    /// (`row_start`: consecutive from it; `row_ids`: one per row) and query
+    /// groups (`group`, uint64, ranking only). Releases the GIL.
+    #[pyo3(signature = (plan, columns, y, sample_weight=None, row_start=None, row_ids=None, group=None))]
     #[allow(clippy::too_many_arguments)]
     fn push(
         &self,
@@ -81,7 +82,9 @@ impl PyShard {
         sample_weight: Option<PyReadonlyArray1<'_, f64>>,
         row_start: Option<u64>,
         row_ids: Option<&Bound<'_, PyAny>>,
+        group: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<()> {
+        let group = crate::group_ids(group)?;
         let ids: Option<Vec<u64>> = match row_ids {
             None => None,
             Some(a) => {
@@ -104,7 +107,7 @@ impl PyShard {
         let w = opt_vec(&sample_weight)?;
         let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let shard: &mut Shard = &mut guard;
-        py.detach(|| shard.push_keyed(&plan.inner, &ds, &y, w.as_deref(), keys))
+        py.detach(|| shard.push_keyed(&plan.inner, &ds, &y, w.as_deref(), keys, group.as_deref()))
             .map_err(to_py_err)
     }
 
@@ -158,7 +161,7 @@ impl PyListener {
 /// `peers` (every worker's listener address, in rank order), then fit. Every
 /// worker returns the same model. Consumes `listener`. Releases the GIL.
 #[pyfunction]
-#[pyo3(signature = (plan, shard, listener, rank, peers, lanes, timeout, session, memory_limit=None, eval_columns=None, eval_y=None, eval_sample_weight=None))]
+#[pyo3(signature = (plan, shard, listener, rank, peers, lanes, timeout, session, memory_limit=None, eval_columns=None, eval_y=None, eval_sample_weight=None, eval_group=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn distributed_fit(
     py: Python<'_>,
@@ -174,7 +177,9 @@ pub(crate) fn distributed_fit(
     eval_columns: Option<&Bound<'_, PyList>>,
     eval_y: Option<PyReadonlyArray1<'_, f64>>,
     eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+    eval_group: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<CoreModel> {
+    let eg = crate::group_ids(eval_group)?;
     let listener = listener
         .inner
         .lock()
@@ -203,6 +208,7 @@ pub(crate) fn distributed_fit(
                 data: d,
                 y,
                 sample_weight: ew.as_deref(),
+                group: eg.as_deref(),
                 y_upper: None,
             }),
             _ => None,

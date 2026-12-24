@@ -9,7 +9,7 @@
 """
 
 from bamboo_forest._base import BambooForestEstimator, NotFittedError, load
-from bamboo_forest._boost import BoostClassifier, BoostRegressor
+from bamboo_forest._boost import BoostClassifier, BoostRanker, BoostRegressor, ranking_score
 from bamboo_forest._core import core_version, param_names
 from bamboo_forest._density import DensityForest
 from bamboo_forest._embedding import RandomTreesEmbedding
@@ -23,6 +23,7 @@ __version__ = core_version()
 __all__ = [
     "BambooForestEstimator",
     "BoostClassifier",
+    "BoostRanker",
     "BoostRegressor",
     "DensityForest",
     "FrequencyEncoder",
@@ -36,4 +37,5 @@ __all__ = [
     "__version__",
     "load",
     "param_names",
+    "ranking_score",
 ]

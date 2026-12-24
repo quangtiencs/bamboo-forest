@@ -19,6 +19,11 @@ readable from Python, Node.js and browsers.
 ``pickle`` works too (it embeds the same bytes). Corrupted or truncated files
 are rejected instead of producing a wrong model.
 
+A release reads the files of every earlier release. The reverse holds only for
+models an older release knows: a file whose model needs a newer release is
+rejected (for example, rankers need 0.3.0, and 0.2 reads their files as an
+``invalid loss``), never read as a different model.
+
 ONNX
 ----
 

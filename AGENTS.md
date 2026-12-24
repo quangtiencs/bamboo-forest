@@ -22,6 +22,7 @@ becomes wrong, fix the rule in the same change.
 |---|---|---|---|
 | Random forest | `RandomForestClassifier`, `RandomForestRegressor`, `ExtraTrees*` (via `splitter="random"`) | `models::forest` | scikit-learn RandomForest |
 | Gradient boosting | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
+| Learning to rank | `BoostRanker` | `models::boosting` + `objective::rank` | XGBoost / LightGBM / CatBoost rankers |
 | Density estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
 | Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
@@ -41,7 +42,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/json.rs              Full JSON parser for structured inputs (GeoJSON, pipeline specs)
   src/tree/                Tree config (incl. monotone constraints), histograms, split search,
                            growth policies, tree structures, TreeSHAP (tree::shap)
-  src/objective/           Losses for boosting (grad/hess, init score, link)
+  src/objective/           Losses for boosting (grad/hess, init score, link); ranking losses over query groups
   src/distribution/        Parametric distributions for probabilistic regression (natural gradients,
                            CDF / quantiles; special functions in distribution::special)
   src/metrics/             Evaluation metrics + early stopping

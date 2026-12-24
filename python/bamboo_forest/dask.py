@@ -25,6 +25,8 @@ from bamboo_forest.distributed import (
     Rendezvous,
     exchange_with,
     fit_worker,
+    group_components,
+    group_keys,
     local_host,
     prepare,
 )
@@ -42,10 +44,12 @@ def _materialize(x: Any) -> Any:
     return x.compute() if hasattr(x, "dask") and hasattr(x, "compute") else x
 
 
-def _part_stats(part: tuple[Any, Any, Any], classifier: bool) -> dict[str, Any]:
-    """Rows, weight sum, labels and column maxima of one partition."""
-    X, y, w = part
+def _part_stats(part: tuple[Any, ...], classifier: bool) -> dict[str, Any]:
+    """Rows, weight sum, labels, query groups and column maxima of one partition."""
+    X, y, w, g = part
     out: dict[str, Any] = {"n": n_rows(X), "w": None if w is None else float(np.sum(w))}
+    if g is not None:
+        out["groups"] = np.unique(group_keys(g))
     if classifier:
         out["labels"] = np.unique(np.asarray(y)).tolist()
     maxima: dict[str, float] = {}
@@ -59,8 +63,8 @@ def _part_stats(part: tuple[Any, Any, Any], classifier: bool) -> dict[str, Any]:
     return out
 
 
-def _part_sample(part: tuple[Any, Any, Any], k: int, seed: int) -> tuple[Any, Any]:
-    X, y, _ = part
+def _part_sample(part: tuple[Any, ...], k: int, seed: int) -> tuple[Any, Any]:
+    X, y = part[0], part[1]
     n = n_rows(X)
     idx = np.sort(np.random.default_rng(seed).choice(n, size=min(k, n), replace=False))
     return take_rows(X, idx), np.asarray(y)[idx]
@@ -77,7 +81,7 @@ def _concat(chunks: list[Any]) -> Any:
 def _worker_task(
     job: Any,
     rank: int,
-    parts: list[tuple[Any, Any, Any]],
+    parts: list[tuple[Any, ...]],
     starts: list[int],
     address: str,
     token: str,
@@ -89,23 +93,27 @@ def _worker_task(
         job,
         # Rows are numbered by their position in the collection, so the model
         # does not depend on which worker holds which partition.
-        ((*part, start) for part, start in zip(parts, starts, strict=True)),
+        (
+            (*part[:3], start) if part[3] is None else (*part[:3], start, part[3])
+            for part, start in zip(parts, starts, strict=True)
+        ),
         rank=rank,
         exchange=lambda s: exchange_with(address, token, rank, s, job.timeout),
         host=host,
     )
 
 
-def _split(X: Any, y: Any, w: Any) -> tuple[Any, Any, Any]:
-    """Resolve column names of ``X`` given as ``y`` / ``w``."""
-    drop = [c for c in (y, w) if isinstance(c, str)]
+def _split(X: Any, y: Any, w: Any, g: Any = None) -> tuple[Any, Any, Any, Any]:
+    """Resolve column names of ``X`` given as ``y`` / ``w`` / ``g``."""
+    drop = [c for c in (y, w, g) if isinstance(c, str)]
     if drop:
         if not hasattr(X, "columns"):
-            raise TypeError("a column name as y or sample_weight needs a Dask DataFrame")
+            raise TypeError("a column name as y, sample_weight or group needs a Dask DataFrame")
         y = X[y] if isinstance(y, str) else y
         w = X[w] if isinstance(w, str) else w
+        g = X[g] if isinstance(g, str) else g
         X = X.drop(columns=drop)
-    return X, y, w
+    return X, y, w, g
 
 
 def _blocks(x: Any) -> list[Any]:
@@ -126,6 +134,7 @@ def fit(
     y: Any,
     *,
     sample_weight: Any = None,
+    group: Any = None,
     eval_set: tuple[Any, ...] | None = None,
     client: Any = None,
     cardinalities: Mapping[str, int] | None = None,
@@ -148,9 +157,15 @@ def fit(
         Targets, aligned with the partitions of ``X``, or the name of a column of ``X``.
     sample_weight : dask Series or Array, or str, optional
         Sample weights, or the name of a column of ``X``.
+    group : dask Series or Array, or str, optional
+        Query groups (rankers only, required by them), or the name of a column
+        of ``X``. Partitions sharing a group are fitted by the same worker
+        (moved there if needed): keep the rows of a group in one partition, or
+        in neighbouring ones (sorted by group), so the work stays spread.
     eval_set : tuple, optional
-        ``(X_val, y_val)`` or ``(X_val, y_val, sample_weight_val)`` (boosting):
-        computed on the client and given to every worker; keep it small.
+        ``(X_val, y_val)`` or ``(X_val, y_val, sample_weight_val)`` (boosting;
+        rankers: ``(X_val, y_val, group_val[, sample_weight_val])``): computed
+        on the client and given to every worker; keep it small.
     client : distributed.Client, optional
         Default: the current client.
     cardinalities : mapping, optional
@@ -173,14 +188,20 @@ def fit(
     from distributed import default_client, wait
 
     client = client or default_client()
-    X, y, w = _split(X, y, sample_weight)
+    ranking = getattr(estimator, "_kind", None) == "rank"
+    if ranking and group is None:
+        raise ValueError(f"{type(estimator).__name__} needs group (the query groups)")
+    if not ranking and group is not None:
+        raise ValueError("group is only used by rankers")
+    X, y, w, g = _split(X, y, sample_weight, group)
     if getattr(X, "ndim", 2) == 2 and hasattr(X, "chunks") and len(X.chunks[1]) > 1:
         X = X.rechunk({1: -1})
     xs, ys = _blocks(X), _blocks(y)
     ws: list[Any] = [None] * len(xs) if w is None else _blocks(w)
-    if not len(xs) == len(ys) == len(ws):
-        raise ValueError("X, y and sample_weight must have the same partitions")
-    parts = [dask.delayed(tuple)([a, b, c]) for a, b, c in zip(xs, ys, ws, strict=True)]
+    gs: list[Any] = [None] * len(xs) if g is None else _blocks(g)
+    if not len(xs) == len(ys) == len(ws) == len(gs):
+        raise ValueError("X, y, sample_weight and group must have the same partitions")
+    parts = [dask.delayed(tuple)([a, b, c, d]) for a, b, c, d in zip(xs, ys, ws, gs, strict=True)]
     futures = client.compute(parts)
     wait(futures)
 
@@ -214,13 +235,28 @@ def fit(
             cards[f.name] = max(int(max(top)) + 1, f.cardinality)
 
     who = client.who_has(futures)
-    by_worker: dict[str, tuple[list[Any], list[int]]] = {}
-    start = 0
-    for f, s in zip(futures, stats, strict=True):
+    holder = []
+    for f in futures:
         holders = sorted(who[f.key])
         if not holders:
             raise RuntimeError(f"no worker holds partition {f.key}")
-        mine = by_worker.setdefault(holders[0], ([], []))
+        holder.append(holders[0])
+    if ranking:
+        # Partitions sharing a query group go to one worker: the one holding
+        # most of their rows (Dask moves the others there).
+        comps = group_components([s["groups"] for s in stats])
+        rows_at: dict[tuple[int, str], int] = {}
+        for c, h, s in zip(comps, holder, stats, strict=True):
+            rows_at[c, h] = rows_at.get((c, h), 0) + s["n"]
+        best: dict[int, tuple[int, str]] = {}
+        for (c, h), n in sorted(rows_at.items()):
+            if c not in best or n > best[c][0]:
+                best[c] = (n, h)
+        holder = [best[c][1] for c in comps]
+    by_worker: dict[str, tuple[list[Any], list[int]]] = {}
+    start = 0
+    for f, s, h in zip(futures, stats, holder, strict=True):
+        mine = by_worker.setdefault(h, ([], []))
         mine[0].append(f)
         mine[1].append(start)
         start += s["n"]

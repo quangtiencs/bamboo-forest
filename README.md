@@ -44,7 +44,7 @@ The library provides:
   right-, left- and interval-censored targets.
 - **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
   proximities.
-- **Distributed training** of forests and boosting on Spark, Dask and Ray: workers sum
+- **Distributed training** of forests, boosting and rankers on Spark, Dask and Ray: workers sum
   exact statistics, so the model is the one a single machine grows from all the rows.
 - **Portable models:** one versioned binary format shared by Python and JavaScript, and
   exact ONNX export of forests, boosters and isolation forests.
@@ -178,6 +178,7 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 |---|---|---|
 | Random forest | `RandomForestClassifier`, `RandomForestRegressor` | Bagging with out-of-bag scores, extra trees (`splitter="random"`), honest trees, quantile regression forests (`predict_quantiles`, `predict_interval`), proximities in or out of bag |
 | Gradient boosting | `BoostClassifier`, `BoostRegressor` | 10 losses (squared, absolute, Huber, quantile, Poisson, gamma, Tweedie, log loss, cross-entropy, multiclass), multi-output regression, oblivious trees by default, ordered target statistics with combinations of 2 to 4 categorical features, ordered boosting, minimal variance sampling, quantile-refitted leaves, early stopping |
+| Learning to rank | `BoostRanker` | YetiRank and YetiLoss, LambdaMART (NDCG or MAP pair weights, top-k or sampled pairs), RankNet, XE-NDCG, query RMSE and softmax; NDCG, MAP, MRR, ERR, precision@k, recall@k and query AUC; distributed with each query group on one worker |
 | Probabilistic regression | `ProbabilisticRegressor` | 20 distributions plus multivariate normal and Student-t, natural gradients, right-, left- and interval-censored targets; parameters, CDF, quantiles, intervals, variances, covariances, log-likelihood, CRPS |
 | Isolation forest | `IsolationForest` | Axis-parallel, extended, SCiForest and generalized cuts; scikit-learn-scale scores, `contamination` threshold |
 | Density estimation | `DensityForest` | Densities and log-likelihoods, constant or linear leaves, cross-validated pruning, a broad tail for new points; `n_estimators=1` for a single tree |
@@ -207,6 +208,11 @@ normal distribution beats NGBoost's held-out likelihood on all five regression d
 at 1/14 to 1/60 of its fit time:
 
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
+
+In learning to rank (MSLR-WEB10K, 723k rows,
+[`benchmarks/ranking.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/ranking.py)),
+the default ranker reaches NDCG@10 0.504, level with XGBoost (0.504), LightGBM (0.503)
+and CatBoost (0.502), in a sixth of CatBoost's fit time.
 
 Density forests beat cross-validated KDE on non-Gaussian shapes at about 200 times
 the speed. The algorithm pages of the documentation hold the details.

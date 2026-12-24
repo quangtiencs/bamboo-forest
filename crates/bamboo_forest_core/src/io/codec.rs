@@ -18,6 +18,7 @@ use crate::models::forest::{Bags, ForestTask, LeafTargets, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::objective::Loss;
+use crate::objective::rank::{PairMetric, RankLoss, RankObjective};
 use crate::tree::{Bitset, Node, ObliviousTree, Split, SplitCondition, Tree, TreeModel};
 
 #[derive(Debug, Default)]
@@ -449,9 +450,71 @@ fn encode_loss(w: &mut Writer, l: &Loss) {
         Loss::CrossEntropy => (8, 0.0),
         Loss::MultiLogLoss { n_classes } => (9, n_classes as f64),
         Loss::MultiSquaredError { n_outputs } => (10, n_outputs as f64),
+        Loss::Rank(_) => (11, 0.0),
     };
     w.u8(tag);
     w.f64(p);
+    if let Loss::Rank(r) = l {
+        encode_rank(w, r);
+    }
+}
+
+/// Settings of a ranking loss (loss tag 11, an additive change: older readers
+/// reject the tag, the layout of other losses is unchanged).
+fn encode_rank(w: &mut Writer, r: &RankLoss) {
+    w.u8(match r.objective {
+        RankObjective::Pairwise => 0,
+        RankObjective::LambdaRank => 1,
+        RankObjective::XeNdcg => 2,
+        RankObjective::YetiRank => 3,
+        RankObjective::QueryRmse => 4,
+        RankObjective::QuerySoftmax => 5,
+    });
+    w.u8(match r.metric {
+        PairMetric::Classic => 0,
+        PairMetric::Ndcg => 1,
+        PairMetric::Map => 2,
+    });
+    w.opt_usize(r.top_k);
+    w.opt_usize(r.pairs_per_sample);
+    w.f64(r.sigma);
+    w.bool(r.exp_gain);
+    w.bool(r.normalize);
+    w.bool(r.score_normalize);
+    w.u64(r.permutations as u64);
+    w.f64(r.decay);
+    w.u64(r.neighbors as u64);
+}
+
+fn decode_rank(r: &mut Reader<'_>) -> Result<RankLoss> {
+    let objective = match r.u8()? {
+        0 => RankObjective::Pairwise,
+        1 => RankObjective::LambdaRank,
+        2 => RankObjective::XeNdcg,
+        3 => RankObjective::YetiRank,
+        4 => RankObjective::QueryRmse,
+        5 => RankObjective::QuerySoftmax,
+        _ => return Err(bad("ranking objective")),
+    };
+    let metric = match r.u8()? {
+        0 => PairMetric::Classic,
+        1 => PairMetric::Ndcg,
+        2 => PairMetric::Map,
+        _ => return Err(bad("ranking metric")),
+    };
+    Ok(RankLoss {
+        objective,
+        metric,
+        top_k: r.opt_usize()?,
+        pairs_per_sample: r.opt_usize()?,
+        sigma: r.f64()?,
+        exp_gain: r.bool()?,
+        normalize: r.bool()?,
+        score_normalize: r.bool()?,
+        permutations: r.u64()? as usize,
+        decay: r.f64()?,
+        neighbors: r.u64()? as usize,
+    })
 }
 
 fn decode_loss(r: &mut Reader<'_>) -> Result<Loss> {
@@ -473,6 +536,7 @@ fn decode_loss(r: &mut Reader<'_>) -> Result<Loss> {
         10 => Loss::MultiSquaredError {
             n_outputs: p as usize,
         },
+        11 => Loss::Rank(decode_rank(r)?),
         _ => return Err(bad("loss")),
     })
 }

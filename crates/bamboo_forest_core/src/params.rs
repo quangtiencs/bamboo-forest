@@ -20,6 +20,7 @@ use crate::models::forest::{ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
 use crate::objective::Loss;
+use crate::objective::rank::{PairMetric, RankLoss};
 use crate::tree::{GrowthPolicy, LeafEstimation, MaxFeatures, Splitter, TreeConfig};
 
 /// A JSON scalar.
@@ -359,6 +360,47 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
     let loss_name = p.str("loss", "squared_error")?;
     let loss_param = p.opt_f64("loss_param")?;
     let loss = Loss::parse(&loss_name, n_classes, n_outputs, loss_param)?;
+    boost_config_for(p, loss, true)
+}
+
+/// Learning-to-rank configuration (model kind `rank`): boosting with a
+/// ranking loss and its settings.
+pub fn rank_config(p: &mut Params) -> Result<BoostConfig> {
+    let name = p.str("loss", "yetirank")?;
+    let mut r = RankLoss::parse(&name).ok_or_else(|| {
+        BambooForestError::InvalidParameter(format!(
+            "unknown ranking loss '{name}' (expected 'yetirank', 'lambdarank', 'pairwise', \
+             'xendcg', 'query_rmse' or 'query_softmax')"
+        ))
+    })?;
+    if let Some(m) = p.opt_str("rank_metric")? {
+        r.metric = match m.as_str() {
+            "ndcg" => PairMetric::Ndcg,
+            "map" => PairMetric::Map,
+            "classic" => PairMetric::Classic,
+            other => {
+                return Err(BambooForestError::InvalidParameter(format!(
+                    "rank_metric must be 'ndcg', 'map' or 'classic', got '{other}'"
+                )));
+            }
+        };
+    }
+    r.top_k = p.opt_usize("rank_top_k")?;
+    r.pairs_per_sample = p.opt_usize("rank_pairs_per_sample")?;
+    r.sigma = p.f64("rank_sigma", r.sigma)?;
+    r.exp_gain = p.bool("rank_exp_gain", r.exp_gain)?;
+    r.normalize = p.bool("rank_normalize", r.normalize)?;
+    r.score_normalize = p.bool("rank_score_normalize", r.score_normalize)?;
+    r.permutations = p.usize("rank_permutations", r.permutations)?;
+    r.decay = p.f64("rank_decay", r.decay)?;
+    r.neighbors = p.usize("rank_neighbors", r.neighbors)?;
+    r.validate_params()?;
+    boost_config_for(p, Loss::Rank(r), false)
+}
+
+/// Boosting parameters shared by every loss; `pointwise` reads those that
+/// only apply to per-row losses (leaf refitting, ordered boosting).
+fn boost_config_for(p: &mut Params, loss: Loss, pointwise: bool) -> Result<BoostConfig> {
     let d = BoostConfig::default_for(loss);
     Ok(BoostConfig {
         n_iter: p.usize("n_iter", d.n_iter)?,
@@ -395,12 +437,20 @@ pub fn boost_config(p: &mut Params) -> Result<BoostConfig> {
         },
         cat_counter: p.bool("cat_counter", d.cat_counter)?,
         random_strength: p.f64("random_strength", d.random_strength)?,
-        leaf_refit: p.bool("leaf_refit", d.leaf_refit)?,
-        boosting_type: match p.opt_str("boosting_type")? {
-            Some(v) => BoostingType::parse(&v)?,
-            None => d.boosting_type,
+        leaf_refit: if pointwise {
+            p.bool("leaf_refit", d.leaf_refit)?
+        } else {
+            false
         },
-        n_permutations: p.usize("n_permutations", d.n_permutations)?,
+        boosting_type: match pointwise.then(|| p.opt_str("boosting_type")).transpose()? {
+            Some(Some(v)) => BoostingType::parse(&v)?,
+            _ => d.boosting_type,
+        },
+        n_permutations: if pointwise {
+            p.usize("n_permutations", d.n_permutations)?
+        } else {
+            d.n_permutations
+        },
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })
@@ -534,9 +584,10 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 8] = [
+pub const MODEL_KINDS: [&str; 9] = [
     "forest",
     "boost",
+    "rank",
     "isolation",
     "embedding",
     "density",
@@ -557,6 +608,9 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "boost" => {
             boost_config(&mut p)?;
+        }
+        "rank" => {
+            rank_config(&mut p)?;
         }
         "isolation" => {
             isolation_config(&mut p)?;

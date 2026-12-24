@@ -10,6 +10,7 @@ Product                                   Estimators
 ========================================  =============================================================================================
 Random forest                             :class:`~bamboo_forest.RandomForestClassifier`, :class:`~bamboo_forest.RandomForestRegressor`
 Gradient boosting                         :class:`~bamboo_forest.BoostClassifier`, :class:`~bamboo_forest.BoostRegressor`
+Learning to rank                          :class:`~bamboo_forest.BoostRanker`
 Density estimation                        :class:`~bamboo_forest.DensityForest`
 Probabilistic regression                  :class:`~bamboo_forest.ProbabilisticRegressor`
 Isolation forest                          :class:`~bamboo_forest.IsolationForest`
@@ -36,6 +37,7 @@ Categorical encoding                      :class:`~bamboo_forest.OrderedTargetEn
    algorithms/geo
    algorithms/trees
    algorithms/boosting
+   algorithms/ranking
    algorithms/probabilistic
    algorithms/unsupervised
    algorithms/distributed

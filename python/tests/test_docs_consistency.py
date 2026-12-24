@@ -46,6 +46,7 @@ def test_public_methods_have_docstrings(cls):
 def test_all_estimators_exported():
     assert {c.__name__ for c in ESTIMATORS} == {
         "BoostClassifier",
+        "BoostRanker",
         "BoostRegressor",
         "DensityForest",
         "FrequencyEncoder",

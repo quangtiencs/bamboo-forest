@@ -394,6 +394,7 @@ fn geographic_pipeline_models_roundtrip_and_predict_from_raw_columns() {
         None,
         None,
         None,
+        None,
         params,
         Some(&pipeline),
     )
@@ -453,10 +454,34 @@ fn text_pipeline_models_roundtrip() {
     ds.push_text("title", buf.view()).unwrap();
     let params = r#"{"task": "classification", "n_outputs": 2, "n_trees": 10}"#;
     // Text columns without a pipeline are an error.
-    assert!(api::fit("forest", &ds, Some(&y), None, None, None, params, None).is_err());
+    assert!(
+        api::fit(
+            "forest",
+            &ds,
+            Some(&y),
+            None,
+            None,
+            None,
+            None,
+            params,
+            None
+        )
+        .is_err()
+    );
     let spec = r#"{"text": {"columns": [{"name": "title", "column": 0}]}}"#;
     let p = bamboo_forest_core::features::FeaturePipeline::from_json(spec).unwrap();
-    let model = api::fit("forest", &ds, Some(&y), None, None, None, params, Some(&p)).unwrap();
+    let model = api::fit(
+        "forest",
+        &ds,
+        Some(&y),
+        None,
+        None,
+        None,
+        None,
+        params,
+        Some(&p),
+    )
+    .unwrap();
     assert!(api::summary_json(&model).contains(
         r#""feature_names":["x","title:cheap","title:meeting","title:notes","title:pills","title:team","title:watches"]"#
     ));

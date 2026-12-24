@@ -139,6 +139,7 @@ def fit(
     label_col: str = "label",
     features_col: str | Sequence[str] | None = None,
     weight_col: str | None = None,
+    group_col: str | None = None,
     eval_df: Any = None,
     num_workers: int | None = None,
     sample_rows: int = 200_000,
@@ -164,6 +165,10 @@ def fit(
         Feature column(s); default: every column but the label and the weight.
     weight_col : str, optional
         Sample weight column.
+    group_col : str, optional
+        Query group column (rankers only, required by them). Rows are
+        partitioned by group, so every group is on one task; integer ids are
+        kept, others hashed (``xxhash64``).
     eval_df : pyspark.sql.DataFrame, optional
         Validation rows (boosting, early stopping), collected on the driver and
         given to every task: keep it small.
@@ -191,13 +196,23 @@ def fit(
         raise ValueError(f"no label column {label_col!r} in the DataFrame")
     if weight_col is not None and weight_col not in fields:
         raise ValueError(f"no weight column {weight_col!r} in the DataFrame")
+    ranking = getattr(estimator, "_kind", None) == "rank"
+    if ranking and group_col is None:
+        raise ValueError(f"{type(estimator).__name__} needs group_col (the query groups)")
+    if not ranking and group_col is not None:
+        raise ValueError("group_col is only used by rankers")
+    if group_col is not None and group_col not in fields:
+        raise ValueError(f"no group column {group_col!r} in the DataFrame")
     skip = {label_col} | ({weight_col} if weight_col else set())
+    skip |= {group_col} if group_col else set()
     columns, names, _ = _feature_columns(df, features_col, skip)
-    if label_col in names or (weight_col is not None and weight_col in names):
-        raise ValueError("the label and weight columns cannot be features")
+    if any(c in names for c in skip):
+        raise ValueError("the label, weight and group columns cannot be features")
     extra = [_col(label_col)]
     if weight_col is not None:
         extra.append(_col(weight_col).cast("double").alias(weight_col))
+    if group_col is not None:
+        extra.append(_group_key(_col(group_col), fields[group_col]).alias(group_col))
     data = df.select(*columns, *extra)
 
     est = type(estimator)(**estimator.get_params())
@@ -249,12 +264,13 @@ def fit(
         ev_extra = [_col(label_col)]
         if weight_col is not None:
             ev_extra.append(_col(weight_col).cast("double").alias(weight_col))
+        if group_col is not None:
+            ev_extra.append(_col(group_col))
         ev = eval_df.select(*ev_cols, *ev_extra).toPandas()
-        eval_set = (
-            ev[names],
-            ev[label_col].to_numpy(),
-            None if weight_col is None else ev[weight_col].to_numpy(),
-        )
+        ev_w = None if weight_col is None else ev[weight_col].to_numpy()
+        eval_set = (ev[names], ev[label_col].to_numpy(), ev_w)
+        if group_col is not None:
+            eval_set = (ev[names], ev[label_col].to_numpy(), ev[group_col].to_numpy(), ev_w)
 
     job = prepare(
         est,
@@ -277,11 +293,15 @@ def fit(
     # mapInArrow cannot read columns whose names hold dots: plain names inside.
     safe = [f"_bf_x{i}" for i in range(len(names))] + ["_bf_y"]
     safe += ["_bf_w"] if weight_col is not None else []
+    safe += ["_bf_g"] if group_col is not None else []
     data = data.toDF(*safe).withColumn(_ROW, F.monotonically_increasing_id())
-    if data.rdd.getNumPartitions() != workers:
+    if group_col is not None:
+        # Every row of a query group on one task (rankers need whole groups).
+        data = data.repartition(workers, "_bf_g").sortWithinPartitions(_ROW)
+    elif data.rdd.getNumPartitions() != workers:
         data = data.repartitionByRange(workers, _ROW).sortWithinPartitions(_ROW)
     out_schema = "model binary, error string, kind string"
-    task = _fit_task(job, names, weight_col is not None)
+    task = _fit_task(job, names, weight_col is not None, group_col is not None)
     rows = data.mapInArrow(task, out_schema, barrier=True).collect()
     for r in rows:
         if r["error"] is not None:
@@ -308,11 +328,28 @@ def names_of(features_col: str | Sequence[str] | None, expanded: list[str]) -> A
     return out
 
 
-def _fit_task(job: Job, names: list[str], weighted: bool) -> Any:
+def _group_key(column: Any, dtype: Any) -> Any:
+    """Query group keys: integer ids as they are, other ids hashed.
+
+    Missing ids (null, NaN) stay null, and the tasks reject them: hashing would
+    turn them into one made-up group.
+    """
+    from pyspark.sql import functions as F  # noqa: N812
+    from pyspark.sql.types import ByteType, DoubleType, FloatType, IntegerType, LongType, ShortType
+
+    if isinstance(dtype, (ByteType, ShortType, IntegerType, LongType)):
+        return column.cast("long")
+    missing = column.isNull()
+    if isinstance(dtype, (FloatType, DoubleType)):
+        missing = missing | F.isnan(column)
+    return F.when(missing, F.lit(None).cast("long")).otherwise(F.xxhash64(column))
+
+
+def _fit_task(job: Job, names: list[str], weighted: bool, grouped: bool = False) -> Any:
     """Build the function every barrier task runs on its Arrow batches.
 
     A batch holds the features (``names``, in order), the label, the weight
-    when ``weighted``, then the row numbers.
+    when ``weighted``, the query group when ``grouped``, then the row numbers.
     """
     k = len(names)
 
@@ -333,7 +370,10 @@ def _fit_task(job: Job, names: list[str], weighted: bool) -> Any:
                 X = pa.RecordBatch.from_arrays(batch.columns[:k], names=names)
                 w = column(batch, k + 1) if weighted else None
                 rows = column(batch, batch.num_columns - 1).astype(np.uint64)
-                yield X, column(batch, k), w, rows
+                if grouped:
+                    yield X, column(batch, k), w, rows, column(batch, batch.num_columns - 2)
+                else:
+                    yield X, column(batch, k), w, rows
 
         model, error, kind = None, None, None
         try:

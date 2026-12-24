@@ -32,6 +32,7 @@ export { BambooForestError, type WasmSource } from "./wasm.ts";
 export type ModelKind =
   | "forest"
   | "boost"
+  | "rank"
   | "isolation"
   | "embedding"
   | "density"
@@ -156,6 +157,8 @@ export interface FitOptions {
    * right censoring, `y[i] = -Infinity` (or 0 for durations) left censoring.
    */
   yUpper?: ArrayLike<number>;
+  /** Query group of every row (`rank` only): any ids, rows in any order. */
+  group?: ArrayLike<number | string>;
   params?: Params;
   categorical?: Categorical;
   /** Derived features, fitted and saved with the model. */
@@ -172,6 +175,26 @@ function upperBounds(options: FitOptions, arena: Arena): [number, number] {
   return arena.f64(
     Array.from(censored, (c, i) => (c ? Number.POSITIVE_INFINITY : (y[i] ?? Number.NaN))),
   );
+}
+
+/**
+ * Query groups as non-negative integer codes (ids are coded in order of
+ * appearance). A missing id (`null`, `undefined`, `NaN`) is an error: it names
+ * no group.
+ */
+function groupCodes(group: ArrayLike<number | string>): Float64Array {
+  const codes = new Map<number | string, number>();
+  return Float64Array.from(Array.from(group), (g, i) => {
+    if (g === null || g === undefined || (typeof g === "number" && Number.isNaN(g))) {
+      throw new Error(`group ids have missing values (row ${i}): every row needs a query group`);
+    }
+    let c = codes.get(g);
+    if (c === undefined) {
+      c = codes.size;
+      codes.set(g, c);
+    }
+    return c;
+  });
 }
 
 /** A row-major prediction result. */
@@ -437,6 +460,7 @@ export class BambooForest {
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));
       const [tp, tl] = texts ? arena.str(texts) : [0, 0];
       const [fp, fl] = options.pipeline ? arena.str(JSON.stringify(options.pipeline)) : [0, 0];
+      const [gp, gl] = options.group ? arena.f64(groupCodes(options.group)) : [0, 0];
       const handle = this.wasm.bb_fit(
         kp,
         kl,
@@ -457,6 +481,8 @@ export class BambooForest {
         tl,
         fp,
         fl,
+        gp,
+        gl,
       );
       if (handle === 0) raiseLastError(this.wasm);
       return new Model(this.wasm, handle, options.categorical);
@@ -627,6 +653,32 @@ export class BoostClassifier<T extends string | number = number> extends Classif
 /** Gradient boosting regressor. */
 export class BoostRegressor extends Regressor {
   protected readonly kind = "boost";
+}
+
+/**
+ * Gradient boosting for learning to rank: within each query group, rows with
+ * higher scores rank first. Parameters are the core's `rank` parameters
+ * (`loss`: `"yetirank"`, `"lambdarank"`, `"pairwise"`, `"xendcg"`,
+ * `"query_rmse"`, `"query_softmax"`; `rank_top_k`, ...).
+ */
+export class BoostRanker extends Estimator {
+  fit(
+    x: Input,
+    relevance: ArrayLike<number>,
+    group: ArrayLike<number | string>,
+    sampleWeight?: ArrayLike<number>,
+  ): this {
+    const o: FitOptions = { y: relevance, group };
+    if (sampleWeight) o.sampleWeight = sampleWeight;
+    this.model?.free();
+    this.model = this.bb.fit("rank", x, this.opts(o));
+    return this;
+  }
+
+  /** Ranking scores (raw). */
+  predict(x: Input): Float64Array {
+    return this.fitted().predict(x, "raw").values;
+  }
 }
 
 /** Isolation forest anomaly detector (scikit-learn compatible scores). */

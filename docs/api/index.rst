@@ -10,6 +10,7 @@ Supervised
 .. autoclass:: RandomForestRegressor
 .. autoclass:: BoostClassifier
 .. autoclass:: BoostRegressor
+.. autoclass:: BoostRanker
 .. autoclass:: ProbabilisticRegressor
 
 Unsupervised
@@ -45,6 +46,8 @@ Any framework (:mod:`bamboo_forest.distributed`, see :doc:`../user_guide/distrib
 .. autofunction:: bamboo_forest.distributed.exchange_with
 .. autofunction:: bamboo_forest.distributed.local_host
 .. autofunction:: bamboo_forest.distributed.parse_bytes
+.. autofunction:: bamboo_forest.distributed.group_keys
+.. autofunction:: bamboo_forest.distributed.group_components
 .. autofunction:: bamboo_forest.distributed.worker_error
 
 Utilities
@@ -52,4 +55,5 @@ Utilities
 
 .. autofunction:: load
 .. autofunction:: param_names
+.. autofunction:: ranking_score
 .. autoexception:: NotFittedError

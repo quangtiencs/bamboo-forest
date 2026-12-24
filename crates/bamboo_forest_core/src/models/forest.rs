@@ -317,6 +317,7 @@ impl RandomForest {
             specs,
             y,
             sample_weight,
+            group: _,
             keys,
             total: _,
             forced,

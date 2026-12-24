@@ -5,6 +5,7 @@ import {
   type BambooForest,
   BambooForestError,
   BoostClassifier,
+  BoostRanker,
   BoostRegressor,
   type FeaturePipeline,
   IsolationForest,
@@ -102,6 +103,41 @@ test("boosting regression and binary round trip", () => {
   assert.ok(onnx.length > 100);
   loaded.free();
   assert.throws(() => loaded.predict(x), BambooForestError);
+});
+
+test("ranker orders rows within query groups", () => {
+  const r = lcg(11);
+  const x: number[][] = [];
+  const y: number[] = [];
+  const group: string[] = [];
+  for (let i = 0; i < 1200; i++) {
+    const a = r();
+    x.push([a, r()]);
+    y.push(Math.min(3, Math.floor(4 * a)));
+    group.push(`q${i % 60}`); // rows of a group need not be contiguous
+  }
+  const ranker = new BoostRanker(bb, { loss: "lambdarank", n_iter: 30 }).fit(x, y, group);
+  const s = ranker.predict(x);
+  // Within each group, scores follow the relevance on almost every pair.
+  let agree = 0;
+  let pairs = 0;
+  for (let i = 0; i < 300; i++)
+    for (let j = i + 60; j < 300; j += 60)
+      if ((y[i] ?? 0) !== (y[j] ?? 0)) {
+        pairs++;
+        if ((s[i] ?? 0) - (s[j] ?? 0) > 0 === (y[i] ?? 0) > (y[j] ?? 0)) agree++;
+      }
+  assert.ok(agree / pairs > 0.95, `${agree} / ${pairs}`);
+  assert.equal(ranker.core.summary().kind, "rank");
+  assert.throws(() => bb.fit("rank", x, { y }), /group/);
+  for (const missing of [Number.NaN, null, undefined]) {
+    const bad: unknown[] = [...group];
+    bad[7] = missing;
+    assert.throws(
+      () => new BoostRanker(bb, { n_iter: 2 }).fit(x, y, bad as string[]),
+      /missing values \(row 7\)/,
+    );
+  }
 });
 
 test("probabilistic regression quantiles and cdf", () => {

@@ -18,6 +18,8 @@ class CoreModel:
         y_upper: np.ndarray | None = None,
         eval_y_upper: np.ndarray | None = None,
         pipeline: FeaturePipeline | None = None,
+        group: np.ndarray | None = None,
+        eval_group: np.ndarray | None = None,
     ) -> CoreModel: ...
     def predict(
         self,
@@ -73,6 +75,7 @@ class DistributedShard:
         sample_weight: np.ndarray | None = None,
         row_start: int | None = None,
         row_ids: np.ndarray | None = None,
+        group: np.ndarray | None = None,
     ) -> None: ...
     @property
     def n_rows(self) -> int: ...
@@ -97,7 +100,15 @@ def distributed_fit(
     eval_columns: list[tuple[str, str, Any, int]] | None = None,
     eval_y: np.ndarray | None = None,
     eval_sample_weight: np.ndarray | None = None,
+    eval_group: np.ndarray | None = None,
 ) -> CoreModel: ...
+def ranking_metric(
+    metric: str,
+    y: np.ndarray,
+    pred: np.ndarray,
+    group: np.ndarray,
+    sample_weight: np.ndarray | None = None,
+) -> float: ...
 def arrow_columns(obj: Any) -> list[tuple[str, np.ndarray | list[str | None]]]: ...
 def param_names(kind: str) -> list[str]: ...
 def core_version() -> str: ...

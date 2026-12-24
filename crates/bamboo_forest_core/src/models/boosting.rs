@@ -14,6 +14,7 @@ use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::distributed::ShardData;
 use crate::error::{Result, ensure_data, ensure_param};
 use crate::metrics::{EarlyStopping, Metric};
+use crate::objective::rank::{Groups, missing_groups};
 use crate::objective::{Loss, weighted_quantile};
 use crate::parallel;
 use crate::rng::Rng;
@@ -254,6 +255,8 @@ pub struct EvalSet<'a, 'b> {
     pub data: &'b Dataset<'a>,
     pub y: &'b [f64],
     pub sample_weight: Option<&'b [f64]>,
+    /// Query group of every row (ranking losses).
+    pub group: Option<&'b [u64]>,
 }
 
 /// A fitted boosting model.
@@ -303,6 +306,51 @@ pub(crate) struct EvalBinned<'a> {
     pub bins: BinnedMatrix,
     pub y: &'a [f64],
     pub sample_weight: Option<&'a [f64]>,
+    pub groups: Option<Groups>,
+}
+
+impl<'a> EvalBinned<'a> {
+    /// Bin held-out rows, grouping them for a ranking loss.
+    fn new(
+        cfg: &BoostConfig,
+        binner: &Binner,
+        data: &Dataset<'_>,
+        e: &EvalSet<'_, 'a>,
+    ) -> Result<Self> {
+        let groups = match (cfg.loss.is_ranking(), e.group) {
+            (true, Some(ids)) => {
+                ensure_data!(
+                    ids.len() == data.n_rows(),
+                    "eval group has {} values for {} rows",
+                    ids.len(),
+                    data.n_rows()
+                );
+                Some(Groups::new(ids, None, e.sample_weight)?)
+            }
+            (true, None) => {
+                return Err(crate::error::BambooForestError::InvalidData(
+                    "a ranking eval set needs the query group of every row".into(),
+                ));
+            }
+            (false, Some(_)) => {
+                return Err(crate::error::BambooForestError::InvalidData(
+                    "eval groups are only used by ranking losses".into(),
+                ));
+            }
+            (false, None) => None,
+        };
+        Ok(Self {
+            bins: binner.transform(data, cfg.n_jobs)?,
+            y: e.y,
+            sample_weight: e.sample_weight,
+            groups,
+        })
+    }
+}
+
+/// Seed of the random draws of ranking losses at iteration `it`.
+fn rank_seed(seed: u64, it: usize) -> u64 {
+    (seed ^ 0x5241_4E4B_5345_4544) ^ (it as u64 + 1).wrapping_mul(0xA24B_AED4_963E_E407)
 }
 
 /// What the boosting loop learns.
@@ -324,6 +372,7 @@ pub(crate) fn train(
     y: &[f64],
     sample_weight: Option<&[f64]>,
     eval: Option<&EvalBinned<'_>>,
+    groups: Option<&Groups>,
     ids: RowIds,
     red: &dyn Reducer,
 ) -> Result<Trained> {
@@ -346,6 +395,25 @@ pub(crate) fn train(
     let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
 
     let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
+    let rank_loss = match cfg.loss {
+        Loss::Rank(r) => Some(r),
+        _ => None,
+    };
+    if rank_loss.is_some() {
+        ensure_data!(groups.is_some(), "{}", missing_groups());
+        ensure_param!(
+            metric.is_ranking(),
+            "ranking losses are evaluated by ranking metrics (ndcg, map, mrr, err, \
+             precision@k, recall@k, query_auc), not '{}'",
+            metric.name()
+        );
+    } else {
+        ensure_param!(
+            !metric.is_ranking(),
+            "metric '{}' ranks the rows of query groups: it needs a ranking loss",
+            metric.name()
+        );
+    }
     ensure_param!(
         tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
         "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
@@ -392,6 +460,10 @@ pub(crate) fn train(
             cfg.sampling != Sampling::Mvs || cfg.subsample >= 1.0,
             "boosting_type='ordered' supports uniform sampling only"
         );
+        ensure_param!(
+            rank_loss.is_none(),
+            "boosting_type='ordered' is not available for ranking losses"
+        );
         let mut perm_rng = Rng::new(cfg.seed ^ 0x0BDE_5EED_0BDE_5EED);
         Some(OrderedState::new(
             y,
@@ -415,23 +487,36 @@ pub(crate) fn train(
     for it in 0..cfg.n_iter {
         // Element-wise, so chunking cannot change the result.
         const CHUNK: usize = 8192;
-        parallel::for_each_chunk_pair_mut(
-            &mut grad,
-            &mut hess,
-            CHUNK * k,
-            CHUNK * k,
-            if n >= 4 * CHUNK { threads } else { 1 },
-            |ci, gc, hc| {
-                let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
-                cfg.loss.gradients(
-                    &y[st * tw..en * tw],
-                    &raw[st * k..en * k],
-                    sample_weight.map(|w| &w[st..en]),
-                    gc,
-                    hc,
-                );
-            },
-        );
+        if let (Some(r), Some(groups)) = (rank_loss, groups) {
+            // Group by group (a group lives on one worker).
+            r.gradients(
+                groups,
+                y,
+                &raw,
+                rank_seed(cfg.seed, it),
+                &mut grad,
+                &mut hess,
+                threads,
+            );
+        } else {
+            parallel::for_each_chunk_pair_mut(
+                &mut grad,
+                &mut hess,
+                CHUNK * k,
+                CHUNK * k,
+                if n >= 4 * CHUNK { threads } else { 1 },
+                |ci, gc, hc| {
+                    let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
+                    cfg.loss.gradients(
+                        &y[st * tw..en * tw],
+                        &raw[st * k..en * k],
+                        sample_weight.map(|w| &w[st..en]),
+                        gc,
+                        hc,
+                    );
+                },
+            );
+        }
         // Sampled rows grow the tree; the others (`unsampled`) are scored by
         // traversal, the sampled ones from the leaf partition of the growth.
         let mut unsampled: Vec<u32> = Vec::new();
@@ -628,7 +713,9 @@ pub(crate) fn train(
             let e = eval.expect("eval state implies eval set");
             let mut pred = er.clone();
             cfg.loss.transform(&mut pred);
-            let score = if tw > 1 {
+            let score = if let Some(eg) = &e.groups {
+                metric.evaluate_ranking(e.y, &pred, eg)
+            } else if tw > 1 {
                 // Multi-output regression: the metric pools every target.
                 let w: Option<Vec<f64>> = e
                     .sample_weight
@@ -689,6 +776,7 @@ impl Booster {
             specs,
             y,
             sample_weight,
+            group,
             keys,
             total,
             forced,
@@ -715,11 +803,21 @@ impl Booster {
                     e.data.n_rows(),
                     "eval sample_weight",
                 )?;
-                Some(EvalBinned {
-                    bins: binner.transform(e.data, cfg.n_jobs)?,
-                    y: e.y,
-                    sample_weight: e.sample_weight,
-                })
+                Some(EvalBinned::new(cfg, binner, e.data, e)?)
+            }
+            None => None,
+        };
+        // Rows of a group are ordered by their numbers, which do not depend on
+        // where the rows live.
+        let groups = match group {
+            Some(ids) if cfg.loss.is_ranking() => {
+                let numbers: Vec<u64> = keys.iter().collect();
+                Some(Groups::new(ids, Some(&numbers), sample_weight)?)
+            }
+            Some(_) => {
+                return Err(crate::error::BambooForestError::InvalidData(
+                    "groups are only used by ranking losses".into(),
+                ));
             }
             None => None,
         };
@@ -740,6 +838,7 @@ impl Booster {
             y,
             sample_weight,
             eval_binned.as_ref(),
+            groups.as_ref(),
             RowIds::Shard { keys, total },
             &red,
         )?;
@@ -765,9 +864,39 @@ impl Booster {
         eval: Option<EvalSet<'_, '_>>,
         cfg: &BoostConfig,
     ) -> Result<Self> {
+        Self::fit_grouped(ds, y, None, sample_weight, eval, cfg)
+    }
+
+    /// Fit the model; `group` holds the query group of every row, which
+    /// ranking losses need (rows of a group in any order, weights per group).
+    pub fn fit_grouped(
+        ds: &Dataset<'_>,
+        y: &[f64],
+        group: Option<&[u64]>,
+        sample_weight: Option<&[f64]>,
+        eval: Option<EvalSet<'_, '_>>,
+        cfg: &BoostConfig,
+    ) -> Result<Self> {
         validate_config(cfg)?;
         let n = ds.n_rows();
         ensure_data!(n > 0, "empty dataset");
+        let groups = match group {
+            Some(ids) if cfg.loss.is_ranking() => {
+                ensure_data!(
+                    ids.len() == n,
+                    "group has {} values for {n} rows",
+                    ids.len()
+                );
+                Some(Groups::new(ids, None, sample_weight)?)
+            }
+            Some(_) => {
+                return Err(crate::error::BambooForestError::InvalidData(
+                    "groups are only used by ranking losses".into(),
+                ));
+            }
+            None if cfg.loss.is_ranking() => return Err(missing_groups()),
+            None => None,
+        };
         // Multi-output regression targets are row-major `n x target_width`.
         let tw = cfg.loss.target_width();
         ensure_data!(
@@ -881,11 +1010,7 @@ impl Booster {
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
         let bins = binner.transform(ds, cfg.n_jobs)?;
         let eval_binned = match (&eval, eval_data) {
-            (Some(e), Some(edata)) => Some(EvalBinned {
-                bins: binner.transform(edata, cfg.n_jobs)?,
-                y: e.y,
-                sample_weight: e.sample_weight,
-            }),
+            (Some(e), Some(edata)) => Some(EvalBinned::new(cfg, &binner, edata, e)?),
             _ => None,
         };
         let Trained {
@@ -901,6 +1026,7 @@ impl Booster {
             y,
             sample_weight,
             eval_binned.as_ref(),
+            groups.as_ref(),
             RowIds::Local,
             &Local,
         )?;
@@ -1120,6 +1246,7 @@ impl Booster {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::objective::rank::RankLoss;
 
     #[test]
     fn random_strength_is_deterministic_and_changes_splits() {
@@ -1188,6 +1315,7 @@ mod tests {
             data: &ds,
             y: &y,
             sample_weight: None,
+            group: None,
         };
         assert!(Booster::fit(&ds, &y, None, Some(ev), &auc).is_err());
     }
@@ -1271,6 +1399,7 @@ mod tests {
             data: &dt,
             y: &yt,
             sample_weight: None,
+            group: None,
         };
         let m = Booster::fit(&ds, &y, None, Some(eval), &cfg).unwrap();
         assert!(m.trees.len() < 2000);
@@ -1436,6 +1565,103 @@ mod tests {
         }
         cfg.tree.interactions = vec![vec![0, 7]];
         assert!(Booster::fit(&ds, &y, None, None, &cfg).is_err());
+    }
+
+    /// Groups of 20 rows whose relevance (0 to 4) grows with `x0 + x1 / 2`.
+    fn ltr_data(groups: usize, seed: u64) -> (Vec<f64>, Vec<f64>, Vec<u64>) {
+        let mut rng = Rng::new(seed);
+        let (mut x, mut y, mut g) = (Vec::new(), Vec::new(), Vec::new());
+        for q in 0..groups {
+            let shift = rng.normal();
+            for _ in 0..20 {
+                let v: Vec<f64> = (0..5).map(|_| rng.normal()).collect();
+                let s = v[0] + 0.5 * v[1] * v[2] + 0.3 * rng.normal();
+                y.push((s + 1.5).clamp(0.0, 4.0).floor());
+                // A per-group offset no model should rely on.
+                x.extend(
+                    v.iter()
+                        .enumerate()
+                        .map(|(j, a)| if j == 4 { a + shift } else { *a }),
+                );
+                g.push(1000 + q as u64);
+            }
+        }
+        (x, y, g)
+    }
+
+    #[test]
+    fn rankers_order_rows_within_groups() {
+        let (x, y, g) = ltr_data(300, 3);
+        let (xt, yt, gt) = ltr_data(100, 4);
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 5).unwrap();
+        let dt = Dataset::from_row_major_f64(&xt, yt.len(), 5).unwrap();
+        let groups_t = Groups::new(&gt, None, None).unwrap();
+        let ndcg10 = Metric::Ndcg {
+            top: Some(10),
+            exp_gain: true,
+        };
+        let random = ndcg10.evaluate_ranking(&yt, &vec![0.0; yt.len()], &groups_t);
+        let oracle: Vec<f64> = (0..yt.len())
+            .map(|i| xt[5 * i] + 0.5 * xt[5 * i + 1] * xt[5 * i + 2])
+            .collect();
+        let best = ndcg10.evaluate_ranking(&yt, &oracle, &groups_t);
+        type Tweak = fn(&mut RankLoss);
+        let variants: Vec<(&str, Tweak)> = vec![
+            ("yetirank", |_| {}),
+            ("yetirank", |r| {
+                r.metric = crate::objective::rank::PairMetric::Ndcg
+            }),
+            ("yetirank", |r| {
+                r.metric = crate::objective::rank::PairMetric::Map
+            }),
+            ("lambdarank", |_| {}),
+            ("lambdarank", |r| r.top_k = Some(5)),
+            ("lambdarank", |r| r.pairs_per_sample = Some(2)),
+            ("rank:map", |_| {}),
+            ("pairwise", |_| {}),
+            ("xendcg", |_| {}),
+            ("query_rmse", |_| {}),
+            ("query_softmax", |_| {}),
+        ];
+        for (name, tweak) in &variants {
+            let mut r = RankLoss::parse(name).unwrap();
+            tweak(&mut r);
+            let mut cfg = BoostConfig::default_for(Loss::Rank(r));
+            cfg.n_iter = 150;
+            let ev = EvalSet {
+                data: &dt,
+                y: &yt,
+                sample_weight: None,
+                group: Some(&gt),
+            };
+            let m = Booster::fit_grouped(&ds, &y, Some(&g), None, Some(ev), &cfg).unwrap();
+            let p = m.predict(&dt, None, 1).unwrap();
+            let v = ndcg10.evaluate_ranking(&yt, &p, &groups_t);
+            assert!(
+                v > random + 0.75 * (best - random),
+                "{name} {r:?}: ndcg@10 {v:.4} (random {random:.4}, oracle {best:.4})"
+            );
+            assert_eq!(m.eval_history.len(), 150);
+            if *name == "yetirank" {
+                cfg.n_jobs = 1;
+                let one = Booster::fit_grouped(&ds, &y, Some(&g), None, None, &cfg).unwrap();
+                cfg.n_jobs = 4;
+                let four = Booster::fit_grouped(&ds, &y, Some(&g), None, None, &cfg).unwrap();
+                assert_eq!(one, four);
+            }
+        }
+        let cfg = BoostConfig::default_for(Loss::Rank(RankLoss::parse("lambdarank").unwrap()));
+        assert!(Booster::fit(&ds, &y, None, None, &cfg).is_err());
+        // Ranking metrics need a ranking loss, and the other way round.
+        let mut reg = BoostConfig::default_for(Loss::SquaredError);
+        reg.eval_metric = Some(ndcg10);
+        let ev = EvalSet {
+            data: &dt,
+            y: &yt,
+            sample_weight: None,
+            group: None,
+        };
+        assert!(Booster::fit(&ds, &y, None, Some(ev), &reg).is_err());
     }
 
     #[test]

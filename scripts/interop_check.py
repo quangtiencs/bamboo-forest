@@ -33,6 +33,8 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
     X = rng.normal(size=(200, 4))
     y = X[:, 0] - 2 * X[:, 1] + rng.normal(scale=0.1, size=200)
     reg = bamboo_forest.BoostRegressor(n_estimators=50).fit(X, y)
+    rel = np.clip(np.round(X[:, 0] + 1), 0, 3)
+    ranker = bamboo_forest.BoostRanker(n_estimators=30).fit(X, rel, np.arange(200) // 10)
     # Geographic features: the geometries travel inside the model file.
     G = np.column_stack([rng.random(300), 10 + rng.random(300), 106 + rng.random(300)])
     label = (G[:, 1] - 10 > G[:, 2] - 106).astype(int)
@@ -73,6 +75,7 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
     payload = {"x": num[:, None].tolist(), "texts": [msg.tolist()]}
     return [
         ("boost regressor", reg, X.tolist(), reg.predict(X)),
+        ("boost ranker", ranker, X.tolist(), ranker.predict(X)),
         ("geographic boost classifier", geo, G.tolist(), geo.predict_proba(G)[:, 1]),
         ("text random forest", text, payload, text.predict({"num": num, "msg": msg})),
     ]

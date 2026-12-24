@@ -206,7 +206,7 @@ pub(crate) struct CoreModel {
 impl CoreModel {
     /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
     #[staticmethod]
-    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None))]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None, group=None, eval_group=None))]
     #[allow(clippy::too_many_arguments)]
     fn fit(
         py: Python<'_>,
@@ -221,7 +221,10 @@ impl CoreModel {
         y_upper: Option<PyReadonlyArray1<'_, f64>>,
         eval_y_upper: Option<PyReadonlyArray1<'_, f64>>,
         pipeline: Option<PyRef<'_, CorePipeline>>,
+        group: Option<&Bound<'_, PyAny>>,
+        eval_group: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        let (g, eg) = (group_ids(group)?, group_ids(eval_group)?);
         let pipeline = pipeline.map(|p| p.inner.clone());
         let cols = extract_columns(columns)?;
         let ds = build_dataset(&cols)?;
@@ -238,6 +241,7 @@ impl CoreModel {
                     data: d,
                     y,
                     sample_weight: ew.as_deref(),
+                    group: eg.as_deref(),
                     y_upper: ec.as_deref(),
                 }),
                 _ => None,
@@ -246,6 +250,7 @@ impl CoreModel {
                 &kind,
                 &ds,
                 y.as_deref(),
+                g.as_deref(),
                 w.as_deref(),
                 c.as_deref(),
                 eval,
@@ -429,6 +434,45 @@ fn point_coordinates<'py>(
     Ok(PyArray1::from_vec(py, out).reshape([n, 2])?.into_any())
 }
 
+/// Query group ids from a 1-D uint64 array.
+pub(crate) fn group_ids(a: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Vec<u64>>> {
+    a.map(|a| {
+        let a: PyReadonlyArray1<'_, u64> = aligned(a.clone())?.extract()?;
+        Ok(a.as_array().iter().copied().collect())
+    })
+    .transpose()
+}
+
+/// Value of a ranking metric (`"ndcg@10"`, `"map"`, ...) on predictions `pred`,
+/// averaged over the query groups `group` (weights per group).
+#[pyfunction]
+#[pyo3(signature = (metric, y, pred, group, sample_weight=None))]
+fn ranking_metric(
+    metric: &str,
+    y: PyReadonlyArray1<'_, f64>,
+    pred: PyReadonlyArray1<'_, f64>,
+    group: &Bound<'_, PyAny>,
+    sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+) -> PyResult<f64> {
+    use bamboo_forest_core::metrics::Metric;
+    use bamboo_forest_core::objective::rank::Groups;
+    let m = Metric::parse(metric).map_err(to_py_err)?;
+    if !m.is_ranking() {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "'{metric}' is not a ranking metric"
+        )));
+    }
+    let (y, pred, w) = (to_vec(&y)?, to_vec(&pred)?, opt_vec(&sample_weight)?);
+    let g = group_ids(Some(group))?.unwrap_or_default();
+    if y.len() != pred.len() || y.len() != g.len() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "y, pred and group must have one value per row",
+        ));
+    }
+    let groups = Groups::new(&g, None, w.as_deref()).map_err(to_py_err)?;
+    Ok(m.evaluate_ranking(&y, &pred, &groups))
+}
+
 /// Parameter names accepted by a model kind (single source of truth: the core).
 #[pyfunction]
 fn param_names(kind: &str) -> PyResult<Vec<&'static str>> {
@@ -452,6 +496,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(distributed::distributed_fit, m)?)?;
     m.add_function(wrap_pyfunction!(arrow::arrow_columns, m)?)?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
+    m.add_function(wrap_pyfunction!(ranking_metric, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;
     Ok(())

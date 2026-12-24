@@ -28,6 +28,8 @@ export interface BambooForestExports {
     textsLen: number,
     pipelinePtr: number,
     pipelineLen: number,
+    groupPtr: number,
+    groupLen: number,
   ): number;
   bb_predict(
     handle: number,

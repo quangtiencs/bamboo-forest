@@ -365,12 +365,17 @@ class BambooForestEstimator:
 
     # -- data -----------------------------------------------------------------------
 
-    def _prepare_fit(self, x: Any, y: Any) -> tuple[list[CoreColumn], Any]:
-        """Learn the schema, resolve a label column name, return core columns + y."""
+    def _prepare_fit(
+        self, x: Any, y: Any, exclude: tuple[str, ...] = ()
+    ) -> tuple[list[CoreColumn], Any]:
+        """Learn the schema, resolve a label column name, return core columns + y.
+
+        ``exclude`` names other columns of ``x`` that are not features (e.g. the
+        query group of a ranker).
+        """
         check_input(x)
-        exclude: tuple[str, ...] = ()
         if isinstance(y, str):
-            exclude = (y,)
+            exclude = (*exclude, y)
             y = column_as_array(x, y)
         if self._requires_y:
             y = _check_target(y, n_rows(x), type(self).__name__)
@@ -466,6 +471,8 @@ class BambooForestEstimator:
         eval_data: tuple[list[CoreColumn], np.ndarray, np.ndarray | None] | None = None,
         y_upper: np.ndarray | None = None,
         eval_y_upper: np.ndarray | None = None,
+        group: np.ndarray | None = None,
+        eval_group: np.ndarray | None = None,
     ) -> None:
         params = self._core_params()
         params.update(extra or {})
@@ -486,6 +493,8 @@ class BambooForestEstimator:
             y_upper=y_upper,
             eval_y_upper=eval_y_upper,
             pipeline=getattr(self, "_pipeline", None),
+            group=group,
+            eval_group=eval_group,
         )
         self._summary = json.loads(self._model.summary_json())
         if self._summary["feature_names"] != self._schema.feature_names:

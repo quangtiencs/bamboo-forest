@@ -16,6 +16,7 @@ use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
+use crate::objective::rank::missing_groups;
 use crate::params::{self, Params};
 
 /// Optional held-out data.
@@ -24,12 +25,15 @@ pub struct Eval<'a, 'b> {
     pub data: &'b Dataset<'a>,
     pub y: &'b [f64],
     pub sample_weight: Option<&'b [f64]>,
+    /// Query group of every row (ranking only), as `group` of [`fit`].
+    pub group: Option<&'b [u64]>,
     /// Censoring upper bounds (probabilistic regression only), as `y_upper` of
     /// [`fit`].
     pub y_upper: Option<&'b [f64]>,
 }
 
-/// Fit a model of `kind` (see [`params::MODEL_KINDS`]). `y_upper` holds
+/// Fit a model of `kind` (see [`params::MODEL_KINDS`]). `group` holds the
+/// query group of every row (ranking only: kind `rank`). `y_upper` holds
 /// censoring upper bounds (probabilistic regression only): where
 /// `y_upper[i] != y[i]` the outcome lies in `(y[i], y_upper[i]]`, so `+inf` is
 /// right censoring and `y[i] = -inf` left censoring.
@@ -43,6 +47,7 @@ pub fn fit(
     kind: &str,
     data: &Dataset<'_>,
     y: Option<&[f64]>,
+    group: Option<&[u64]>,
     sample_weight: Option<&[f64]>,
     y_upper: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
@@ -54,7 +59,16 @@ pub fn fit(
             data.texts().is_empty(),
             "text columns need a feature pipeline with a 'text' section"
         );
-        return fit_model(kind, data, y, sample_weight, y_upper, eval, params_json);
+        return fit_model(
+            kind,
+            data,
+            y,
+            group,
+            sample_weight,
+            y_upper,
+            eval,
+            params_json,
+        );
     };
     let mut pipeline = pipeline.clone();
     if !pipeline.is_fitted() {
@@ -68,9 +82,27 @@ pub fn fit(
             let ed = pipeline.transform(e.data, n_jobs)?;
             let eds = features::extend(e.data, &ed)?;
             let ev = Eval { data: &eds, ..e };
-            fit_model(kind, &ds, y, sample_weight, y_upper, Some(ev), params_json)?
+            fit_model(
+                kind,
+                &ds,
+                y,
+                group,
+                sample_weight,
+                y_upper,
+                Some(ev),
+                params_json,
+            )?
         }
-        None => fit_model(kind, &ds, y, sample_weight, y_upper, None, params_json)?,
+        None => fit_model(
+            kind,
+            &ds,
+            y,
+            group,
+            sample_weight,
+            y_upper,
+            None,
+            params_json,
+        )?,
     };
     Ok(Model::Pipeline(Box::new(Pipelined::new(pipeline, model)?)))
 }
@@ -94,10 +126,12 @@ fn n_jobs_of(params_json: &str) -> Result<i32> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fit_model(
     kind: &str,
     data: &Dataset<'_>,
     y: Option<&[f64]>,
+    group: Option<&[u64]>,
     sample_weight: Option<&[f64]>,
     y_upper: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
@@ -108,6 +142,12 @@ fn fit_model(
     if kind != "probreg" && (y_upper.is_some() || eval_censored) {
         return Err(BambooForestError::InvalidData(format!(
             "'{kind}' does not support censored targets"
+        )));
+    }
+    let eval_grouped = eval.as_ref().and_then(|e| e.group).is_some();
+    if kind != "rank" && (group.is_some() || eval_grouped) {
+        return Err(BambooForestError::InvalidData(format!(
+            "'{kind}' does not use query groups (only 'rank' does)"
         )));
     }
     let unweighted = [
@@ -143,8 +183,27 @@ fn fit_model(
                 data: e.data,
                 y: e.y,
                 sample_weight: e.sample_weight,
+                group: None,
             });
             Model::Boost(Booster::fit(data, need_y()?, sample_weight, ev, &cfg)?)
+        }
+        "rank" => {
+            let cfg = params::rank_config(&mut p)?;
+            p.finish()?;
+            let ev = eval.map(|e| EvalSet {
+                data: e.data,
+                y: e.y,
+                sample_weight: e.sample_weight,
+                group: e.group,
+            });
+            Model::Boost(Booster::fit_grouped(
+                data,
+                need_y()?,
+                Some(group.ok_or_else(missing_groups)?),
+                sample_weight,
+                ev,
+                &cfg,
+            )?)
         }
         "isolation" => {
             let cfg = params::isolation_config(&mut p)?;
@@ -197,6 +256,7 @@ fn fit_model(
 pub fn kind(model: &Model) -> &'static str {
     match model {
         Model::Forest(_) => "forest",
+        Model::Boost(m) if m.loss.is_ranking() => "rank",
         Model::Boost(_) => "boost",
         Model::Isolation(_) => "isolation",
         Model::Embedding(_) => "embedding",

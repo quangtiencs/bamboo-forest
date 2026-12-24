@@ -1,6 +1,10 @@
 //! Boosting losses: gradients, hessians, initial scores and inverse links.
 //!
 //! Raw scores (`raw`) and gradients are row-major `n x k` where `k = n_outputs()`.
+//! Ranking losses ([`rank`]) need the query group of every row: their
+//! gradients come from [`rank::RankLoss::gradients`].
+
+pub mod rank;
 
 use crate::error::{BambooForestError, Result, ensure_data};
 use crate::metrics::Metric;
@@ -32,6 +36,8 @@ pub enum Loss {
     /// `MultiRMSE`), identity link. `y` is row-major `n x n_outputs`; one tree
     /// per iteration predicts every target.
     MultiSquaredError { n_outputs: usize },
+    /// A learning-to-rank loss over query groups, identity link.
+    Rank(rank::RankLoss),
 }
 
 const HESS_FLOOR: f64 = 1e-16;
@@ -174,6 +180,7 @@ impl Loss {
                     "multi-output target length must be a multiple of n_outputs"
                 );
             }
+            Self::Rank(r) => r.validate(y)?,
             Self::MultiLogLoss { n_classes } => {
                 crate::error::ensure_param!(n_classes >= 2, "n_classes must be >= 2");
                 ensure_data!(
@@ -217,6 +224,8 @@ impl Loss {
         }
         let mean = weighted_mean(y, w);
         match *self {
+            // Ranking losses do not change when every score of a group shifts.
+            Self::Rank(_) => vec![0.0],
             Self::SquaredError => vec![mean],
             Self::AbsoluteError | Self::Huber { .. } => vec![weighted_quantile(y, w, 0.5)],
             Self::Quantile { alpha } => vec![weighted_quantile(y, w, alpha)],
@@ -269,6 +278,7 @@ impl Loss {
             crate::collective::weighted_quantiles(red, &mut groups, alpha)[0]
         };
         match *self {
+            Self::Rank(_) => vec![0.0],
             Self::MultiSquaredError { n_outputs: k } => weighted_means(k),
             Self::SquaredError => weighted_means(1),
             Self::AbsoluteError | Self::Huber { .. } => vec![quantile(0.5)],
@@ -376,6 +386,7 @@ impl Loss {
             Self::MultiLogLoss { .. } | Self::MultiSquaredError { .. } => {
                 unreachable!("handled in gradients()")
             }
+            Self::Rank(_) => unreachable!("ranking gradients need groups (RankLoss::gradients)"),
         }
     }
 
@@ -411,7 +422,19 @@ impl Loss {
             Self::Tweedie { power } => Metric::TweedieDeviance { power },
             Self::BinaryLogLoss | Self::CrossEntropy => Metric::LogLoss,
             Self::MultiLogLoss { .. } => Metric::MultiLogLoss,
+            Self::Rank(r) => match r.metric {
+                rank::PairMetric::Map => Metric::Map { top: None },
+                _ => Metric::Ndcg {
+                    top: None,
+                    exp_gain: r.exp_gain,
+                },
+            },
         }
+    }
+
+    /// True for learning-to-rank losses.
+    pub fn is_ranking(&self) -> bool {
+        matches!(self, Self::Rank(_))
     }
 
     /// True for classification losses.

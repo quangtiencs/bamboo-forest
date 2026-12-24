@@ -20,6 +20,11 @@ Implemented
   sampling, split-score noise, refitted leaves for absolute-error and quantile
   losses, CatBoost's ordered boosting, combinations of 2 to 4 categorical
   features encoded by target statistics, CatBoost's several priors and counters);
+  learning to rank (``BoostRanker``: YetiRank and YetiLoss, LambdaMART with
+  NDCG / MAP weights, top-k or sampled pairs and both normalisations, RankNet,
+  XE-NDCG, query RMSE, query softmax; NDCG, MAP, MRR, ERR, precision@k,
+  recall@k and query AUC metrics; distributed with groups kept on one worker;
+  also in JavaScript);
   NGBoost-style probabilistic regression with 20 distributions (hurdle gamma / log-normal included) (CDF, quantiles,
   prediction intervals, CRPS) and multivariate normal / Student-t outcomes
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
@@ -49,7 +54,7 @@ Implemented
   text tokenised by the pipeline, with word n-grams (text input in JavaScript,
   ADR-20); Arrow tables as input through the PyCapsule interface, zero-copy for
   primitive columns (ADR-21).
-* Distributed fits of random forests and boosting (ADR-25): exact reductions over
+* Distributed fits of random forests, boosting and rankers (ADR-25, ADR-27): exact reductions over
   workers connected by a std-only TCP ring (``collective``), counter-based row
   sampling independent of the number of workers, binning on the driver from a
   sample, a per-worker memory limit (:doc:`../algorithms/distributed`). Spark
@@ -91,6 +96,11 @@ Distributed fits
    isolation forests, embeddings and density forests (trees on samples);
    distributed versions of the rejected features where an exact form exists
    (honest leaves, quantile forests).
+Learning to rank
+   Unbiased LambdaMART (position-bias estimation from clicks, Hu et al. 2019);
+   StochasticRank; pairwise leaf estimation (YetiRankPairwise /
+   PairLogitPairwise); LambdaLoss metric-driven bounds; LambdaMART weights for
+   ERR and MRR; sampling whole groups.
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density

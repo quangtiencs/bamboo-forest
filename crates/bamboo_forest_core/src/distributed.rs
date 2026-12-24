@@ -26,7 +26,7 @@ use crate::params::{self, Params};
 use crate::tree::LeafEstimation;
 
 /// Model kinds that can be fitted on distributed rows.
-pub const KINDS: &[&str] = &["forest", "boost"];
+pub const KINDS: &[&str] = &["forest", "boost", "rank"];
 
 /// Parsed parameters of a distributed fit.
 #[derive(Debug, Clone)]
@@ -43,12 +43,14 @@ impl Config {
             )));
         }
         let mut p = Params::from_json(params_json)?;
-        let cfg = if kind == "forest" {
-            let task = params::forest_task(&mut p)?;
-            let cfg = params::forest_config(&mut p, task)?;
-            Self::Forest(task, Box::new(cfg))
-        } else {
-            Self::Boost(Box::new(params::boost_config(&mut p)?))
+        let cfg = match kind {
+            "forest" => {
+                let task = params::forest_task(&mut p)?;
+                let cfg = params::forest_config(&mut p, task)?;
+                Self::Forest(task, Box::new(cfg))
+            }
+            "rank" => Self::Boost(Box::new(params::rank_config(&mut p)?)),
+            _ => Self::Boost(Box::new(params::boost_config(&mut p)?)),
         };
         p.finish()?;
         Ok(cfg)
@@ -67,6 +69,11 @@ impl Config {
             Self::Forest(_, c) => c.n_jobs,
             Self::Boost(c) => c.n_jobs,
         }
+    }
+
+    /// Whether rows come with their query group (ranking losses).
+    fn ranking(&self) -> bool {
+        matches!(self, Self::Boost(c) if c.loss.is_ranking())
     }
 
     /// Values per row of the target.
@@ -194,6 +201,9 @@ pub struct Shard {
     bins: BinnedMatrix,
     y: Vec<f64>,
     weight: Option<Vec<f64>>,
+    /// Query group of every row (ranking).
+    group: Option<Vec<u64>>,
+    ranking: bool,
     /// Row numbers: given with the chunks, or positions in this shard.
     keys: RowKeys,
     keyed: Option<bool>,
@@ -209,6 +219,8 @@ impl Shard {
             bins: plan.binner.empty_matrix(),
             y: Vec::new(),
             weight: None,
+            group: None,
+            ranking: cfg.ranking(),
             keys: RowKeys::new(),
             keyed: None,
             target_width: cfg.target_width(),
@@ -227,13 +239,16 @@ impl Shard {
         y: &[f64],
         sample_weight: Option<&[f64]>,
     ) -> Result<()> {
-        self.push_keyed(plan, data, y, sample_weight, ChunkKeys::Position)
+        self.push_keyed(plan, data, y, sample_weight, ChunkKeys::Position, None)
     }
 
     /// [`Shard::push`] with the rows' numbers: unique over every worker and
     /// stable (positions in the original data set), so that row sampling does
     /// not depend on which worker holds a row nor on the order of the rows. Every
     /// chunk of every worker has numbers, or none does.
+    ///
+    /// Ranking losses need the query `group` of every row, and every row of a
+    /// group on the same worker (checked by [`fit`]).
     pub fn push_keyed(
         &mut self,
         plan: &Plan,
@@ -241,9 +256,20 @@ impl Shard {
         y: &[f64],
         sample_weight: Option<&[f64]>,
         keys: ChunkKeys<'_>,
+        group: Option<&[u64]>,
     ) -> Result<()> {
         data.check_schema(&plan.specs)?;
         let n = data.n_rows();
+        match group {
+            Some(g) => {
+                ensure_data!(self.ranking, "query groups are only used by ranking losses");
+                ensure_data!(g.len() == n, "group has {} values for {n} rows", g.len());
+            }
+            None => ensure_data!(
+                !self.ranking,
+                "ranking needs the query group of every row (group ids)"
+            ),
+        }
         let keyed = !matches!(keys, ChunkKeys::Position);
         ensure_data!(
             self.keyed.is_none_or(|k| k == keyed),
@@ -295,6 +321,9 @@ impl Shard {
         plan.binner
             .transform_append(data, &mut self.bins, self.n_jobs)?;
         self.y.extend_from_slice(y);
+        if let Some(g) = group {
+            self.group.get_or_insert_with(Vec::new).extend_from_slice(g);
+        }
         self.keyed = Some(keyed);
         match keys {
             ChunkKeys::Position => self.keys.push_run(self.keys.len() as u64, n),
@@ -323,7 +352,10 @@ impl Shard {
             .map(|&b| if b <= 256 { 1 } else { 2 })
             .sum::<usize>()
             * self.bins.n_rows;
-        bins + 8 * (self.y.len() + self.weight.as_ref().map_or(0, Vec::len))
+        bins + 8
+            * (self.y.len()
+                + self.weight.as_ref().map_or(0, Vec::len)
+                + self.group.as_ref().map_or(0, Vec::len))
             + self.keys.memory_bytes()
     }
 }
@@ -347,6 +379,8 @@ pub(crate) struct ShardData<'a> {
     pub specs: &'a [FeatureSpec],
     pub y: &'a [f64],
     pub sample_weight: Option<&'a [f64]>,
+    /// Query group of every row (ranking).
+    pub group: Option<&'a [u64]>,
     /// Numbers of this worker's rows, and rows over every worker.
     pub keys: &'a RowKeys,
     pub total: usize,
@@ -537,6 +571,9 @@ fn fit_inner(
         kinds.all(|&k| Some(k) == first),
         "row numbers must be given on every worker or on none"
     );
+    if cfg.ranking() {
+        check_groups_unsplit(shard, &lane0, agreed)?;
+    }
     // Without numbers, rows are numbered by worker in rank order.
     let shifted;
     let keys = if shard.keyed == Some(true) {
@@ -551,6 +588,7 @@ fn fit_inner(
         specs: &plan.specs,
         y: &shard.y,
         sample_weight: shard.weight.as_deref(),
+        group: shard.group.as_deref(),
         keys,
         total: total as usize,
         forced: opts.force_distributed,
@@ -564,6 +602,7 @@ fn fit_inner(
                 data: e.data,
                 y: e.y,
                 sample_weight: e.sample_weight,
+                group: e.group,
             });
             Model::Boost(Booster::fit_shard(
                 data,
@@ -577,6 +616,39 @@ fn fit_inner(
     };
     failure.check()?;
     Ok(model)
+}
+
+/// Ranking: every group must live on one worker (its gradients need all its
+/// rows). The workers exchange their sorted group ids and all reach the same
+/// verdict.
+fn check_groups_unsplit(shard: &Shard, red: &Lane<'_>, agreed: &mut bool) -> Result<()> {
+    let mut ids: Vec<u64> = shard.group.clone().unwrap_or_default();
+    ids.sort_unstable();
+    ids.dedup();
+    let bytes: Vec<u8> = ids.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let Some(all) = crate::collective::Reducer::gather(red, &bytes) else {
+        return Err(BambooForestError::Communication(
+            "the workers could not exchange their query groups".into(),
+        ));
+    };
+    // (id, worker) for every worker's groups; a repeated id spans workers.
+    let mut seen: Vec<(u64, usize)> = Vec::new();
+    for (rank, b) in all.iter().enumerate() {
+        seen.extend(
+            b.chunks_exact(8)
+                .map(|c| (u64::from_le_bytes(c.try_into().expect("8 bytes")), rank)),
+        );
+    }
+    seen.sort_unstable();
+    if let Some(w) = seen.windows(2).find(|w| w[0].0 == w[1].0) {
+        *agreed = true;
+        return Err(BambooForestError::InvalidData(format!(
+            "query group {} has rows on workers {} and {}: every row of a group must be \
+             on the same worker (partition the rows by group)",
+            w[0].0, w[0].1, w[1].1
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

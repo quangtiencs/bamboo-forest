@@ -162,6 +162,7 @@ fn fit_workers_with(
                         data,
                         y,
                         sample_weight: None,
+                        group: None,
                         y_upper: None,
                     });
                     fit(plan, &shard, ev, comm, &opts)
@@ -202,6 +203,7 @@ fn standalone(d: &Data, y: &[f64], weighted: bool, kind: &str, params: &str) -> 
         kind,
         &dataset(d, 0..n),
         Some(y),
+        None,
         w,
         None,
         None,
@@ -366,10 +368,12 @@ fn early_stopping_stops_where_the_standalone_fit_stops() {
         Some(&d.y_reg[..1200]),
         None,
         None,
+        None,
         Some(api::Eval {
             data: &valid,
             y: y_valid,
             sample_weight: None,
+            group: None,
             y_upper: None,
         }),
         params,
@@ -583,6 +587,7 @@ fn fit_dealt(d: &Data, y: &[f64], kind: &str, params: &str, world: usize) -> Res
                             &ys,
                             None,
                             ChunkKeys::Ids(&ids),
+                            None,
                         )?;
                     }
                     fit(plan, &shard, None, comm, &opts)
@@ -625,6 +630,7 @@ fn row_numbers_are_given_everywhere_or_nowhere() {
             &d.y_reg[..100],
             None,
             ChunkKeys::Start(0),
+            None,
         )
         .unwrap();
     let err = shard
@@ -642,7 +648,7 @@ fn repeated_or_overflowing_row_numbers_are_refused() {
     for r in [0..150, 150..300] {
         let y = &d.y_reg[r.clone()];
         shard
-            .push_keyed(&plan, &dataset(&d, r), y, None, ChunkKeys::Start(0))
+            .push_keyed(&plan, &dataset(&d, r), y, None, ChunkKeys::Start(0), None)
             .unwrap();
     }
     let err = fit(&plan, &shard, None, &Single, &FitOptions::default())
@@ -657,6 +663,7 @@ fn repeated_or_overflowing_row_numbers_are_refused() {
             &d.y_reg[..10],
             None,
             ChunkKeys::Start(u64::MAX - 3),
+            None,
         )
         .unwrap_err();
     assert!(err.to_string().contains("overflow"), "{err}");
@@ -692,4 +699,140 @@ fn split_noise_does_not_depend_on_rounding() {
             }
         }
     }
+}
+
+/// Relevance labels (0 to 4) and groups of 10 consecutive rows.
+fn ranking_targets(d: &Data) -> (Vec<f64>, Vec<u64>) {
+    let y = d
+        .y_reg
+        .iter()
+        .map(|v| (v + 2.0).clamp(0.0, 4.0).floor())
+        .collect();
+    let g = (0..d.y_reg.len()).map(|i| 7 + (i / 10) as u64).collect();
+    (y, g)
+}
+
+/// Fit `rank` on workers holding the rows between consecutive `cuts`, pushed
+/// in chunks of 23 rows numbered by position.
+fn fit_ranking(d: &Data, y: &[f64], g: &[u64], params: &str, cuts: &[usize]) -> Vec<Result<Model>> {
+    let n = y.len();
+    let plan = Plan::fit("rank", &dataset(d, 0..n), params).unwrap();
+    let world = cuts.len() - 1;
+    let comms = InProc::group(world, 4);
+    let opts = FitOptions {
+        force_distributed: true,
+        ..FitOptions::default()
+    };
+    std::thread::scope(|s| {
+        let handles: Vec<_> = comms
+            .iter()
+            .enumerate()
+            .map(|(rank, comm)| {
+                let (plan, opts) = (&plan, &opts);
+                let rows = cuts[rank]..cuts[rank + 1];
+                s.spawn(move || {
+                    let mut shard = Shard::new(plan)?;
+                    let mut at = rows.start;
+                    while at < rows.end {
+                        let end = (at + 23).min(rows.end);
+                        shard.push_keyed(
+                            plan,
+                            &dataset(d, at..end),
+                            &y[at..end],
+                            None,
+                            ChunkKeys::Start(at as u64),
+                            Some(&g[at..end]),
+                        )?;
+                        at = end;
+                    }
+                    fit(plan, &shard, None, comm, opts)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn ranking_matches_the_standalone_fit_when_groups_stay_on_one_worker() {
+    let d = data(1500, 6);
+    let all = dataset(&d, 0..1500);
+    let (y, g) = ranking_targets(&d);
+    for loss in ["yetirank", "lambdarank", "xendcg", "query_rmse"] {
+        let params = format!(
+            r#"{{"loss":"{loss}","n_iter":20,"subsample":1.0,"cat_encoding":"native","seed":3}}"#
+        );
+        let reference = api::fit(
+            "rank",
+            &all,
+            Some(&y),
+            Some(&g),
+            None,
+            None,
+            None,
+            &params,
+            None,
+        )
+        .unwrap();
+        for cuts in [&[0, 600, 1500][..], &[0, 100, 870, 1500]] {
+            let models: Vec<Model> = fit_ranking(&d, &y, &g, &params, cuts)
+                .into_iter()
+                .collect::<Result<_>>()
+                .unwrap();
+            check(
+                &models,
+                &reference,
+                &all,
+                1e-7,
+                &format!("{loss}, cuts {cuts:?}"),
+            );
+        }
+    }
+    // Sampled rows draw from their numbers: the same model on 2 or 3 workers.
+    let params = r#"{"loss":"lambdarank","n_iter":20,"subsample":0.7,"cat_encoding":"native"}"#;
+    let fitted = |cuts: &[usize]| -> Vec<Model> {
+        fit_ranking(&d, &y, &g, params, cuts)
+            .into_iter()
+            .collect::<Result<_>>()
+            .unwrap()
+    };
+    let (two, three) = (fitted(&[0, 700, 1500]), fitted(&[0, 300, 1000, 1500]));
+    check(&three, &two[0], &all, 1e-7, "sampled ranking");
+}
+
+#[test]
+fn a_group_split_across_workers_is_refused_by_every_worker() {
+    let d = data(400, 7);
+    let (y, g) = ranking_targets(&d);
+    let params = r#"{"n_iter":5,"cat_encoding":"native"}"#;
+    let out = fit_ranking(&d, &y, &g, params, &[0, 205, 400]);
+    let errs: Vec<String> = out
+        .into_iter()
+        .map(|r| r.unwrap_err().to_string())
+        .collect();
+    assert!(errs[0].contains("query group 27"), "{errs:?}");
+    assert_eq!(errs[0], errs[1]);
+    // Groups are required by ranking losses and refused by the others.
+    let plan = Plan::fit("rank", &dataset(&d, 0..10), params).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    assert!(
+        shard
+            .push(&plan, &dataset(&d, 0..10), &y[..10], None)
+            .is_err()
+    );
+    let plan = Plan::fit("boost", &dataset(&d, 0..10), params).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    let keys = ChunkKeys::Position;
+    assert!(
+        shard
+            .push_keyed(
+                &plan,
+                &dataset(&d, 0..10),
+                &y[..10],
+                None,
+                keys,
+                Some(&g[..10])
+            )
+            .is_err()
+    );
 }

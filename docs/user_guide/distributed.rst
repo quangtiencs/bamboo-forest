@@ -1,7 +1,7 @@
 Distributed training (Spark, Dask, Ray)
 =======================================
 
-Random forests and boosting can be trained on rows spread over a cluster. The
+Random forests, boosting and rankers can be trained on rows spread over a cluster. The
 workers grow one model together, summing the statistics behind every split, so
 the result is the model a single machine would grow from all the rows (see
 :doc:`../algorithms/distributed` for what is exact and what is rejected). The
@@ -35,6 +35,12 @@ The three front ends share their behaviour:
   Labels of a classifier may be of any type.
 * ``eval_set`` / ``eval_df`` / ``eval_ds`` (boosting) is collected on the driver
   and given to every worker; ``validation_fraction`` is not supported.
+* **Rankers** (:class:`~bamboo_forest.BoostRanker`) need every row of a query
+  group on one worker: pass the groups (``group_col`` for Spark and Ray,
+  ``group`` for Dask). Spark partitions the rows by group; Dask and Ray give
+  partitions (blocks) that share a group to the same worker, so keep the rows
+  of a group together, or sorted by group, to keep the work spread. The model
+  is the one a single machine grows (:doc:`../algorithms/ranking`).
 
 Spark
 -----
@@ -127,12 +133,15 @@ split between tasks reserved at once by a placement group:
 .. code-block:: python
 
    import ray
-   from bamboo_forest import BoostRegressor
+   from bamboo_forest import BoostRanker, BoostRegressor
    from bamboo_forest import ray as bf_ray
 
    ds = ray.data.read_parquet("s3://bucket/train/")
    model = bf_ray.fit(BoostRegressor(), ds, label_col="y", eval_ds=valid_ds)
    scored = bf_ray.transform(model, test_ds)  # adds "prediction"
+
+   # A ranker: rows sorted by query id keep every query in one or two blocks.
+   ranker = bf_ray.fit(BoostRanker(), ds.sort("qid"), label_col="relevance", group_col="qid")
 
 Defaults: one task per node, reserving the CPUs of the smallest node
 (``num_workers``, ``cpus_per_worker``); a Dataset with fewer blocks than tasks is

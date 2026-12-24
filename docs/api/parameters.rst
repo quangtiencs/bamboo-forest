@@ -13,6 +13,9 @@ forest
 boost
    .. bamboo-forest-params:: boost
 
+rank
+   .. bamboo-forest-params:: rank
+
 probreg
    .. bamboo-forest-params:: probreg
 
