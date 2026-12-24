@@ -15,7 +15,7 @@
 //! error naming them rather than silently approximated.
 
 use crate::binning::{BinnedMatrix, Binner, BinningConfig, BinningMethod, FeatureBins};
-use crate::collective::{Communicator, Failure, Lane};
+use crate::collective::{Communicator, Failure, Lane, RowKeys};
 use crate::data::{Dataset, FeatureKind, FeatureSpec, check_sample_weight};
 use crate::error::{BambooForestError, Result, ensure_data};
 use crate::io::Model;
@@ -194,6 +194,9 @@ pub struct Shard {
     bins: BinnedMatrix,
     y: Vec<f64>,
     weight: Option<Vec<f64>>,
+    /// Row numbers: given with the chunks, or positions in this shard.
+    keys: RowKeys,
+    keyed: Option<bool>,
     target_width: usize,
     n_jobs: i32,
 }
@@ -206,6 +209,8 @@ impl Shard {
             bins: plan.binner.empty_matrix(),
             y: Vec::new(),
             weight: None,
+            keys: RowKeys::new(),
+            keyed: None,
             target_width: cfg.target_width(),
             n_jobs: cfg.n_jobs(),
         })
@@ -213,7 +218,8 @@ impl Shard {
 
     /// Bin and append a chunk of rows: features `data` (the plan's schema),
     /// targets `y` (row-major, as the standalone fit takes them) and optional
-    /// sample weights (every chunk of a shard has them, or none does).
+    /// sample weights (every chunk of a shard has them, or none does). Rows
+    /// are numbered by worker, in rank order (see [`Shard::push_keyed`]).
     pub fn push(
         &mut self,
         plan: &Plan,
@@ -221,8 +227,42 @@ impl Shard {
         y: &[f64],
         sample_weight: Option<&[f64]>,
     ) -> Result<()> {
+        self.push_keyed(plan, data, y, sample_weight, ChunkKeys::Position)
+    }
+
+    /// [`Shard::push`] with the rows' numbers: unique over every worker and
+    /// stable (positions in the original data set), so that row sampling does
+    /// not depend on which worker holds a row nor on the order of the rows. Every
+    /// chunk of every worker has numbers, or none does.
+    pub fn push_keyed(
+        &mut self,
+        plan: &Plan,
+        data: &Dataset<'_>,
+        y: &[f64],
+        sample_weight: Option<&[f64]>,
+        keys: ChunkKeys<'_>,
+    ) -> Result<()> {
         data.check_schema(&plan.specs)?;
         let n = data.n_rows();
+        let keyed = !matches!(keys, ChunkKeys::Position);
+        ensure_data!(
+            self.keyed.is_none_or(|k| k == keyed),
+            "row numbers must be given for every chunk of rows or for none"
+        );
+        match keys {
+            ChunkKeys::Position => {}
+            ChunkKeys::Start(first) => ensure_data!(
+                first.checked_add(n as u64).is_some(),
+                "row numbers overflow: {first} + {n} rows"
+            ),
+            ChunkKeys::Ids(ids) => {
+                ensure_data!(ids.len() == n, "{} row numbers for {n} rows", ids.len());
+                ensure_data!(
+                    ids.iter().all(|&i| i < u64::MAX),
+                    "row numbers must be below 2^64 - 1"
+                );
+            }
+        }
         ensure_data!(
             y.len() == n * self.target_width,
             "target length {} != {} rows x {} outputs",
@@ -255,6 +295,12 @@ impl Shard {
         plan.binner
             .transform_append(data, &mut self.bins, self.n_jobs)?;
         self.y.extend_from_slice(y);
+        self.keyed = Some(keyed);
+        match keys {
+            ChunkKeys::Position => self.keys.push_run(self.keys.len() as u64, n),
+            ChunkKeys::Start(first) => self.keys.push_run(first, n),
+            ChunkKeys::Ids(ids) => self.keys.push_ids(ids),
+        }
         match (&mut self.weight, sample_weight) {
             (Some(all), Some(w)) => all.extend_from_slice(w),
             (None, Some(w)) => self.weight = Some(w.to_vec()),
@@ -278,7 +324,19 @@ impl Shard {
             .sum::<usize>()
             * self.bins.n_rows;
         bins + 8 * (self.y.len() + self.weight.as_ref().map_or(0, Vec::len))
+            + self.keys.memory_bytes()
     }
+}
+
+/// Numbers of the rows of a chunk (see [`Shard::push_keyed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChunkKeys<'a> {
+    /// None: rows are numbered by worker in rank order, then by position.
+    Position,
+    /// Consecutive numbers from this one.
+    Start(u64),
+    /// One number per row.
+    Ids(&'a [u64]),
 }
 
 /// A worker's rows as the models see them.
@@ -289,8 +347,8 @@ pub(crate) struct ShardData<'a> {
     pub specs: &'a [FeatureSpec],
     pub y: &'a [f64],
     pub sample_weight: Option<&'a [f64]>,
-    /// Global number of this worker's first row, and rows over every worker.
-    pub offset: u64,
+    /// Numbers of this worker's rows, and rows over every worker.
+    pub keys: &'a RowKeys,
     pub total: usize,
     /// Reduce even with one worker (tests).
     pub forced: bool,
@@ -357,8 +415,9 @@ pub fn fit(
 }
 
 /// Bytes of a worker's status before its error message: rows, weight sum,
-/// concurrent trees it can afford, whether it has sample weights.
-const STATUS: usize = 25;
+/// concurrent trees it can afford, whether it has sample weights, whether its
+/// rows are numbered (0: no rows, 1: no, 2: yes).
+const STATUS: usize = 26;
 
 fn fit_inner(
     plan: &Plan,
@@ -389,6 +448,11 @@ fn fit_inner(
     {
         problem = e.to_string();
     }
+    if problem.is_empty() && shard.keyed == Some(true) && shard.keys.has_repeats() {
+        problem = "row numbers repeat: each row needs its own number (e.g. its position \
+                   in the data set)"
+            .into();
+    }
     let (fixed, per_tree) = memory_estimate(&cfg, shard);
     let mut lanes = usize::MAX;
     if let Some(limit) = opts.memory_limit
@@ -415,6 +479,11 @@ fn fit_inner(
     mine.extend_from_slice(&weight_sum.to_le_bytes());
     mine.extend_from_slice(&(lanes as u64).to_le_bytes());
     mine.push(u8::from(shard.weight.is_some()));
+    mine.push(match shard.keyed {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    });
     mine.extend_from_slice(problem.as_bytes());
     let lane0 = Lane::new(comm, 0, failure);
     let Some(all) = crate::collective::Reducer::gather(&lane0, &mine) else {
@@ -425,6 +494,7 @@ fn fit_inner(
     };
     let mut counts = Vec::with_capacity(all.len());
     let (mut total_weight, mut weighted) = (0.0, Vec::with_capacity(all.len()));
+    let mut keyed = Vec::with_capacity(all.len());
     for (rank, b) in all.iter().enumerate() {
         ensure_data!(b.len() >= STATUS, "worker {rank} sent a malformed status");
         let msg = String::from_utf8_lossy(&b[STATUS..]);
@@ -443,6 +513,7 @@ fn fit_inner(
         let theirs = u64::from_le_bytes(b[16..24].try_into().expect("8 bytes"));
         lanes = lanes.min(usize::try_from(theirs).unwrap_or(usize::MAX));
         weighted.push(b[24] == 1);
+        keyed.push(b[25]);
     }
     let total: u64 = counts.iter().sum();
     ensure_data!(total > 0, "empty dataset: no worker holds rows");
@@ -460,14 +531,27 @@ fn fit_inner(
         total_weight > 0.0,
         "sample_weight must have a positive value"
     );
-    let offset: u64 = counts[..comm.rank()].iter().sum();
+    let mut kinds = keyed.iter().filter(|&&k| k != 0);
+    let first = kinds.next().copied();
+    ensure_data!(
+        kinds.all(|&k| Some(k) == first),
+        "row numbers must be given on every worker or on none"
+    );
+    // Without numbers, rows are numbered by worker in rank order.
+    let shifted;
+    let keys = if shard.keyed == Some(true) {
+        &shard.keys
+    } else {
+        shifted = shard.keys.shifted(counts[..comm.rank()].iter().sum());
+        &shifted
+    };
     let data = ShardData {
         bins: &shard.bins,
         feature_bins: &plan.binner.features,
         specs: &plan.specs,
         y: &shard.y,
         sample_weight: shard.weight.as_deref(),
-        offset,
+        keys,
         total: total as usize,
         forced: opts.force_distributed,
     };

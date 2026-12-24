@@ -226,18 +226,87 @@ impl Reducer for Lane<'_> {
     }
 }
 
-/// Where a worker's rows sit in the whole data set: rows are numbered by worker
-/// (rank order), so row `i` of this worker is row `offset + i` of `total`.
-/// Counter-based sampling ([`uniform_at`]) keys on these numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RowIds {
-    /// Every row is here (standalone fit: sequential generators, as always).
-    Local,
-    /// A shard of a distributed fit.
-    Shard { offset: u64, total: usize },
+/// Stable numbers of a worker's rows, unique over every worker, kept as runs
+/// of consecutive numbers `(first, length)`. Counter-based sampling
+/// ([`uniform_at`]) keys on them, so a row draws the same values whatever
+/// worker holds it and whatever its position there.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RowKeys {
+    runs: Vec<(u64, u64)>,
+    len: usize,
 }
 
-impl RowIds {
+impl RowKeys {
+    /// No rows.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Append rows `first, first + 1, ..., first + len - 1`.
+    pub fn push_run(&mut self, first: u64, len: usize) {
+        if len == 0 {
+            return;
+        }
+        match self.runs.last_mut() {
+            Some((a, l)) if a.checked_add(*l) == Some(first) => *l += len as u64,
+            _ => self.runs.push((first, len as u64)),
+        }
+        self.len += len;
+    }
+
+    /// Append rows with these numbers.
+    pub fn push_ids(&mut self, ids: &[u64]) {
+        for &id in ids {
+            self.push_run(id, 1);
+        }
+    }
+
+    /// Rows held.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether no row is held.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The numbers of the rows, in order.
+    pub fn iter(&self) -> impl Iterator<Item = u64> + '_ {
+        self.runs.iter().flat_map(|&(a, l)| a..a + l)
+    }
+
+    /// The same rows with every number increased by `by`.
+    pub fn shifted(&self, by: u64) -> Self {
+        Self {
+            runs: self.runs.iter().map(|&(a, l)| (a + by, l)).collect(),
+            len: self.len,
+        }
+    }
+
+    /// Bytes held.
+    pub fn memory_bytes(&self) -> usize {
+        self.runs.capacity() * 16
+    }
+
+    /// Whether a number appears twice.
+    pub fn has_repeats(&self) -> bool {
+        let mut runs = self.runs.clone();
+        runs.sort_unstable();
+        runs.windows(2).any(|w| w[0].0 + w[0].1 > w[1].0)
+    }
+}
+
+/// Which rows a fit sees: all of them, or a worker's shard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowIds<'a> {
+    /// Every row is here (standalone fit: sequential generators, as always).
+    Local,
+    /// A shard of a distributed fit: its rows' numbers and the rows over every worker.
+    Shard { keys: &'a RowKeys, total: usize },
+}
+
+impl RowIds<'_> {
     /// Rows over every worker (`n_local` when standalone).
     pub fn total(&self, n_local: usize) -> usize {
         match *self {

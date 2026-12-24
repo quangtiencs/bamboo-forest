@@ -8,7 +8,7 @@ use super::cat_encoding::{CatEncoding, StatsConfig, TargetEncoding};
 use super::ordered::OrderedState;
 use crate::binning::{BinnedMatrix, Binner, BinningConfig, FeatureBins};
 use crate::collective::{
-    Communicator, Failure, Lane, Local, Reducer, RowIds, uniform_at, weighted_quantiles,
+    Communicator, Failure, Lane, Local, Reducer, RowIds, RowKeys, uniform_at, weighted_quantiles,
 };
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::distributed::ShardData;
@@ -103,26 +103,29 @@ fn mvs_probabilities(grad: &[f64], hess: &[f64], k: usize, subsample: f64) -> Ve
     mvs_keep(&score, sorted, subsample)
 }
 
+/// Seed of the rows that set the MVS threshold of a distributed fit.
+const MVS_SUBSET_SEED: u64 = 0x4D56_535F_5355_4253;
+
 /// [`mvs_probabilities`] of a worker's rows: the sums are reduced and μ is
-/// solved on the same strided subset of the global row numbers, gathered from
-/// every worker (so one worker holding all rows gives the standalone result).
+/// solved on a subset of about 2^14 rows drawn from their numbers (so the same
+/// rows whatever worker holds them), gathered from every worker.
 fn mvs_probabilities_shard(
     grad: &[f64],
     hess: &[f64],
     k: usize,
     subsample: f64,
     red: &dyn Reducer,
-    offset: u64,
+    keys: &RowKeys,
     total: usize,
 ) -> Vec<f64> {
     let (sg, sh) = mvs_sums(grad, hess);
     let mut sums = [sg, sh];
     red.sum(&mut sums);
     let score = mvs_scores(grad, hess, k, sums[0], sums[1]);
-    let stride = total.div_ceil(1 << 14).max(1) as u64;
+    let share = ((1u64 << 14) as f64 / total.max(1) as f64).min(1.0);
     let mut mine = Vec::new();
-    for (i, v) in score.iter().enumerate() {
-        if (offset + i as u64) % stride == 0 {
+    for (v, id) in score.iter().zip(keys.iter()) {
+        if uniform_at(MVS_SUBSET_SEED, id) < share {
             mine.extend_from_slice(&v.to_le_bytes());
         }
     }
@@ -435,8 +438,8 @@ pub(crate) fn train(
         let keep = match cfg.sampling {
             Sampling::Mvs if cfg.subsample < 1.0 => Some(match ids {
                 RowIds::Local => mvs_probabilities(&grad, &hess, k, cfg.subsample),
-                RowIds::Shard { offset, total } => {
-                    mvs_probabilities_shard(&grad, &hess, k, cfg.subsample, red, offset, total)
+                RowIds::Shard { keys, total } => {
+                    mvs_probabilities_shard(&grad, &hess, k, cfg.subsample, red, keys, total)
                 }
             }),
             _ => None,
@@ -445,15 +448,15 @@ pub(crate) fn train(
             let mut r = Vec::with_capacity(n);
             // Standalone rows draw in sequence; a shard's rows draw from
             // their global numbers, whatever worker holds them.
-            let shard_seed = match ids {
+            let mut shard_ids = match ids {
                 RowIds::Local => None,
-                RowIds::Shard { offset, .. } => Some((rng.next_u64(), offset)),
+                RowIds::Shard { keys, .. } => Some((rng.next_u64(), keys.iter())),
             };
             for i in 0..n as u32 {
                 let p = keep.as_ref().map_or(cfg.subsample, |q| q[i as usize]);
-                let u = match shard_seed {
+                let u = match &mut shard_ids {
                     None => rng.next_f64(),
-                    Some((seed, offset)) => uniform_at(seed, offset + u64::from(i)),
+                    Some((seed, ids)) => uniform_at(*seed, ids.next().expect("one key per row")),
                 };
                 if u < p {
                     r.push(i);
@@ -686,7 +689,7 @@ impl Booster {
             specs,
             y,
             sample_weight,
-            offset,
+            keys,
             total,
             forced,
         } = shard;
@@ -737,7 +740,7 @@ impl Booster {
             y,
             sample_weight,
             eval_binned.as_ref(),
-            RowIds::Shard { offset, total },
+            RowIds::Shard { keys, total },
             &red,
         )?;
         failure.check()?;

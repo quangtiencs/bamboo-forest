@@ -541,3 +541,125 @@ fn workers_connected_by_tcp_grow_the_same_model() {
         "tcp vs in-process",
     );
 }
+
+/// Fit with chunks of 97 rows dealt to workers round-robin (chunk `j` to worker
+/// `j % world`), each worker's rows reversed, rows numbered by their position
+/// in the data set.
+fn fit_dealt(d: &Data, y: &[f64], kind: &str, params: &str, world: usize) -> Result<Vec<Model>> {
+    let n = d.c.len();
+    let plan = Plan::fit(kind, &dataset(d, 0..n), params)?;
+    let comms = InProc::group(world, 4);
+    let opts = FitOptions {
+        force_distributed: true,
+        ..FitOptions::default()
+    };
+    let chunks: Vec<std::ops::Range<usize>> =
+        (0..n).step_by(97).map(|a| a..(a + 97).min(n)).collect();
+    std::thread::scope(|s| {
+        let handles: Vec<_> = comms
+            .iter()
+            .enumerate()
+            .map(|(rank, comm)| {
+                let (plan, chunks) = (&plan, &chunks);
+                s.spawn(move || {
+                    let mut shard = Shard::new(plan)?;
+                    for r in chunks.iter().skip(rank).step_by(world).rev() {
+                        // Rows of the chunk in reverse order, with their numbers.
+                        let rows: Vec<usize> = r.clone().rev().collect();
+                        let ids: Vec<u64> = rows.iter().map(|&i| i as u64).collect();
+                        let ys: Vec<f64> = rows.iter().map(|&i| y[i]).collect();
+                        let sub = Data {
+                            x: d.x
+                                .iter()
+                                .map(|col| rows.iter().map(|&i| col[i]).collect())
+                                .collect(),
+                            c: rows.iter().map(|&i| d.c[i]).collect(),
+                            y_reg: Vec::new(),
+                            y_cls: Vec::new(),
+                            y_multi: Vec::new(),
+                            w: Vec::new(),
+                        };
+                        shard.push_keyed(
+                            plan,
+                            &dataset(&sub, 0..rows.len()),
+                            &ys,
+                            None,
+                            ChunkKeys::Ids(&ids),
+                        )?;
+                    }
+                    fit(plan, &shard, None, comm, &opts)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn numbered_rows_sample_alike_whatever_worker_holds_them() {
+    let d = data(1000, 21);
+    let all = dataset(&d, 0..1000);
+    let forest = r#"{"task":"classification","n_outputs":2,"n_trees":8,"oob_score":true,
+                     "min_samples_leaf":10,"seed":7}"#;
+    let mvs = r#"{"loss":"squared_error","n_iter":15,"subsample":0.6,"sampling":"mvs","seed":7}"#;
+    let uniform = r#"{"loss":"squared_error","n_iter":15,"subsample":0.6,"seed":7}"#;
+    for (kind, params, y) in [
+        ("forest", forest, &d.y_cls),
+        ("boost", mvs, &d.y_reg),
+        ("boost", uniform, &d.y_reg),
+    ] {
+        // One worker in data order, rows numbered by position (the default).
+        let one = fit_workers(&d, y, 1, false, kind, params, 1, None).unwrap();
+        let dealt = fit_dealt(&d, y, kind, params, 3).unwrap();
+        check(&dealt, &one[0], &all, 1e-9, &format!("{kind} {params}"));
+    }
+}
+
+#[test]
+fn row_numbers_are_given_everywhere_or_nowhere() {
+    let d = data(300, 22);
+    let plan = Plan::fit("forest", &dataset(&d, 0..300), r#"{"n_trees":2}"#).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    shard
+        .push_keyed(
+            &plan,
+            &dataset(&d, 0..100),
+            &d.y_reg[..100],
+            None,
+            ChunkKeys::Start(0),
+        )
+        .unwrap();
+    let err = shard
+        .push(&plan, &dataset(&d, 100..200), &d.y_reg[100..200], None)
+        .unwrap_err();
+    assert!(err.to_string().contains("row numbers"), "{err}");
+}
+
+#[test]
+fn repeated_or_overflowing_row_numbers_are_refused() {
+    let d = data(300, 23);
+    let plan = Plan::fit("forest", &dataset(&d, 0..300), r#"{"n_trees":2}"#).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    // Two chunks both numbered from 0: a common mistake (chunk-local numbers).
+    for r in [0..150, 150..300] {
+        let y = &d.y_reg[r.clone()];
+        shard
+            .push_keyed(&plan, &dataset(&d, r), y, None, ChunkKeys::Start(0))
+            .unwrap();
+    }
+    let err = fit(&plan, &shard, None, &Single, &FitOptions::default())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("row numbers repeat"), "{err}");
+    let err = Shard::new(&plan)
+        .unwrap()
+        .push_keyed(
+            &plan,
+            &dataset(&d, 0..10),
+            &d.y_reg[..10],
+            None,
+            ChunkKeys::Start(u64::MAX - 3),
+        )
+        .unwrap_err();
+    assert!(err.to_string().contains("overflow"), "{err}");
+}

@@ -27,8 +27,9 @@ initial score                   weighted sums, or an exact weighted quantile
 refitted leaves (quantile and   an exact weighted quantile per leaf: a bisection
 absolute-error losses)          on the bit patterns of the values, one reduction
                                 of every leaf's cumulative weight per step
-MVS sampling                    :math:`\sum |g|, \sum h` and the strided subset of
-                                scores that sets the threshold
+MVS sampling                    :math:`\sum |g|, \sum h` and the scores of
+                                about :math:`2^{14}` rows, chosen from their
+                                numbers, that set the threshold
 split-score noise               :math:`\sum g^2, \sum h` and the row count
 out-of-bag score                hits and counts, or the sums behind :math:`R^2`
 ==============================  ==================================================
@@ -47,10 +48,10 @@ fixed by the number of workers, so the workers agree bit for bit.
 Row sampling
 ------------
 
-A standalone fit draws its rows from one generator, in row order. Distributed
-rows are numbered by worker (worker 0's rows first), and every row draws from
-its own number and the seed (a counter-based generator), so the sample does
-not depend on the number of workers:
+A standalone fit draws its rows from one generator, in row order. In a
+distributed fit every row has a number, and draws from its number and the seed
+alone (a counter-based generator), so the sample does not depend on which
+worker holds the row, nor on the number of workers:
 
 * forests with ``bootstrap=True`` give each row a Poisson(``max_samples``)
   weight, the limit of the multinomial draw of a standalone bootstrap (Oza &
@@ -59,10 +60,17 @@ not depend on the number of workers:
 * boosting keeps a row with probability ``subsample`` (or its MVS
   probability).
 
+Rows are numbered as they are pushed into a shard (``Shard::push_keyed``): by
+their position in the input, unique over every worker. Each worker keeps its
+numbers as runs of consecutive values (16 bytes a run), and the MVS threshold
+is solved on rows chosen from their numbers as well; repeated numbers stop the
+fit with an error. Without numbers, rows are numbered by worker in rank order,
+so the sample then depends on how the rows are split.
+
 Models with row sampling therefore match standalone models statistically
 (same out-of-bag scores up to noise), not bit for bit; without sampling they
-match up to rounding. The same seed, data and order of rows across workers
-give the same model on 1, 2 or 100 workers.
+match up to rounding. The same seed and the same input give the same model on
+1, 2 or 100 workers.
 
 Bins
 ----

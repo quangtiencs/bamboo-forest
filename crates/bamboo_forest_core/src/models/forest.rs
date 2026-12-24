@@ -6,7 +6,7 @@
 //! frequencies; regression uses squared error (variance reduction, leaf mean).
 
 use crate::binning::{Binner, BinningConfig};
-use crate::collective::{Communicator, Failure, Lane, Reducer, poisson_count, uniform_at};
+use crate::collective::{Communicator, Failure, Lane, Reducer, RowKeys, poisson_count, uniform_at};
 use crate::data::{Dataset, FeatureSpec};
 use crate::distributed::ShardData;
 use crate::error::{Result, ensure_data, ensure_param};
@@ -274,20 +274,23 @@ fn forest_gradients(
 
 /// Rows of tree `seed` on a worker's shard: Poisson(`max_samples`) copies of each
 /// row with bootstrap, Bernoulli(`max_samples`) without, all rows otherwise. The
-/// draws key on global row numbers, so they do not depend on the split of the
+/// draws key on the rows' numbers, so they do not depend on the split of the
 /// rows across workers.
-fn shard_rows(n: usize, offset: u64, cfg: &ForestConfig, seed: u64) -> Vec<u32> {
+fn shard_rows(n: usize, keys: &RowKeys, cfg: &ForestConfig, seed: u64) -> Vec<u32> {
     let seed = seed ^ 0xB007_5EED_B007_5EED;
     if cfg.bootstrap {
         let mut rows = Vec::with_capacity(n + n / 8);
-        for i in 0..n {
-            let c = poisson_count(cfg.max_samples, uniform_at(seed, offset + i as u64));
+        for (i, id) in keys.iter().enumerate().take(n) {
+            let c = poisson_count(cfg.max_samples, uniform_at(seed, id));
             rows.extend(std::iter::repeat_n(i as u32, c as usize));
         }
         rows
     } else if cfg.max_samples < 1.0 {
-        (0..n as u32)
-            .filter(|&i| uniform_at(seed, offset + u64::from(i)) < cfg.max_samples)
+        keys.iter()
+            .take(n)
+            .enumerate()
+            .filter(|&(_, id)| uniform_at(seed, id) < cfg.max_samples)
+            .map(|(i, _)| i as u32)
             .collect()
     } else {
         (0..n as u32).collect()
@@ -314,7 +317,7 @@ impl RandomForest {
             specs,
             y,
             sample_weight,
-            offset,
+            keys,
             total: _,
             forced,
         } = shard;
@@ -360,7 +363,7 @@ impl RandomForest {
             (lane..cfg.n_trees)
                 .step_by(lanes)
                 .map(|t| {
-                    let rows = shard_rows(n, offset, cfg, seeds[t]);
+                    let rows = shard_rows(n, keys, cfg, seeds[t]);
                     let mut rng = Rng::new(seeds[t]);
                     (
                         t,
@@ -399,7 +402,7 @@ impl RandomForest {
             let mut cnt = vec![0u32; n];
             for (t, tree) in trees.iter().enumerate() {
                 let mut in_bag = vec![false; n];
-                for r in shard_rows(n, offset, cfg, seeds[t]) {
+                for r in shard_rows(n, keys, cfg, seeds[t]) {
                     in_bag[r as usize] = true;
                 }
                 for i in (0..n).filter(|&i| !in_bag[i]) {
