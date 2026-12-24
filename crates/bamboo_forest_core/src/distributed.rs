@@ -356,6 +356,10 @@ pub fn fit(
     out
 }
 
+/// Bytes of a worker's status before its error message: rows, weight sum,
+/// concurrent trees it can afford, whether it has sample weights.
+const STATUS: usize = 25;
+
 fn fit_inner(
     plan: &Plan,
     shard: &Shard,
@@ -402,10 +406,14 @@ fn fit_inner(
             lanes = (limit - fixed) / per_tree.max(1);
         }
     }
+    // Concurrent trees: as many as threads (and memory) allow on the most
+    // constrained worker, since every worker must assign trees to lanes alike.
+    lanes = lanes.min(crate::parallel::resolve_threads(cfg.n_jobs()));
     let weight_sum: f64 = shard.weight.as_ref().map_or(n as f64, |w| w.iter().sum());
-    let mut mine = Vec::with_capacity(17 + problem.len());
+    let mut mine = Vec::with_capacity(STATUS + problem.len());
     mine.extend_from_slice(&(n as u64).to_le_bytes());
     mine.extend_from_slice(&weight_sum.to_le_bytes());
+    mine.extend_from_slice(&(lanes as u64).to_le_bytes());
     mine.push(u8::from(shard.weight.is_some()));
     mine.extend_from_slice(problem.as_bytes());
     let lane0 = Lane::new(comm, 0, failure);
@@ -418,8 +426,8 @@ fn fit_inner(
     let mut counts = Vec::with_capacity(all.len());
     let (mut total_weight, mut weighted) = (0.0, Vec::with_capacity(all.len()));
     for (rank, b) in all.iter().enumerate() {
-        ensure_data!(b.len() >= 17, "worker {rank} sent a malformed status");
-        let msg = String::from_utf8_lossy(&b[17..]);
+        ensure_data!(b.len() >= STATUS, "worker {rank} sent a malformed status");
+        let msg = String::from_utf8_lossy(&b[STATUS..]);
         if !msg.is_empty() {
             *agreed = true;
             let text = format!("worker {rank}: {msg}");
@@ -432,7 +440,9 @@ fn fit_inner(
         }
         counts.push(u64::from_le_bytes(b[0..8].try_into().expect("8 bytes")));
         total_weight += f64::from_le_bytes(b[8..16].try_into().expect("8 bytes"));
-        weighted.push(b[16] == 1);
+        let theirs = u64::from_le_bytes(b[16..24].try_into().expect("8 bytes"));
+        lanes = lanes.min(usize::try_from(theirs).unwrap_or(usize::MAX));
+        weighted.push(b[24] == 1);
     }
     let total: u64 = counts.iter().sum();
     ensure_data!(total > 0, "empty dataset: no worker holds rows");

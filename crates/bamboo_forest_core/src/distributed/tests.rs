@@ -100,6 +100,7 @@ fn shards(n: usize, world: usize) -> Vec<std::ops::Range<usize>> {
 }
 
 /// Fit `kind` on `world` in-process workers, each pushing its rows in chunks.
+#[allow(clippy::too_many_arguments)]
 fn fit_workers(
     d: &Data,
     y: &[f64],
@@ -110,20 +111,38 @@ fn fit_workers(
     world: usize,
     eval: Option<(&Dataset<'_>, &[f64])>,
 ) -> Result<Vec<Model>> {
+    let opts = |_: usize| FitOptions {
+        force_distributed: true,
+        ..FitOptions::default()
+    };
+    fit_workers_with(d, y, y_width, weighted, kind, params, world, eval, &opts)
+}
+
+/// [`fit_workers`] with options chosen per worker (by rank).
+#[allow(clippy::too_many_arguments)]
+fn fit_workers_with(
+    d: &Data,
+    y: &[f64],
+    y_width: usize,
+    weighted: bool,
+    kind: &str,
+    params: &str,
+    world: usize,
+    eval: Option<(&Dataset<'_>, &[f64])>,
+    opts: &(dyn Fn(usize) -> FitOptions + Sync),
+) -> Result<Vec<Model>> {
     let n = d.c.len();
     let plan = Plan::fit(kind, &dataset(d, 0..n), params)?;
     let plan = Plan::from_bytes(&plan.to_bytes())?;
     let comms = InProc::group(world, 4);
-    let opts = FitOptions {
-        force_distributed: true,
-        ..FitOptions::default()
-    };
     std::thread::scope(|s| {
         let handles: Vec<_> = comms
             .iter()
             .zip(shards(n, world))
-            .map(|(comm, rows)| {
+            .enumerate()
+            .map(|(rank, (comm, rows))| {
                 let plan = &plan;
+                let opts = opts(rank);
                 s.spawn(move || {
                     let mut shard = Shard::new(plan)?;
                     // Chunks of 97 rows, as a framework streams batches.
@@ -450,6 +469,32 @@ fn a_memory_limit_too_small_for_one_tree_fails_on_every_worker() {
         ..FitOptions::default()
     };
     assert!(fit(&plan, &shard, None, &Single, &opts).is_ok());
+}
+
+#[test]
+fn workers_with_different_memory_limits_grow_trees_alike() {
+    // Trees are assigned to lanes by their number: a worker that can afford
+    // fewer concurrent trees must lower the count everywhere, or the workers
+    // would reduce different trees together.
+    let d = data(900, 12);
+    let all = dataset(&d, 0..900);
+    let params = r#"{"task":"classification","n_outputs":2,"n_trees":12,"max_samples":0.8,
+                     "min_samples_leaf":10,"seed":5,"n_jobs":4}"#;
+    let one = fit_workers(&d, &d.y_cls, 1, false, "forest", params, 1, None).unwrap();
+    let plan = Plan::fit("forest", &all, params).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    shard
+        .push(&plan, &dataset(&d, 0..300), &d.y_cls[..300], None)
+        .unwrap();
+    let cfg = Config::parse("forest", params).unwrap();
+    let (fixed, per_tree) = memory_estimate(&cfg, &shard);
+    // Rank 1 can grow a single tree at a time, the others four.
+    let tight = |rank: usize| FitOptions {
+        force_distributed: true,
+        memory_limit: (rank == 1).then_some(fixed + per_tree + per_tree / 2),
+    };
+    let many = fit_workers_with(&d, &d.y_cls, 1, false, "forest", params, 3, None, &tight).unwrap();
+    check(&many, &one[0], &all, 1e-9, "uneven memory limits");
 }
 
 #[test]

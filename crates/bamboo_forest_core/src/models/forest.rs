@@ -342,7 +342,8 @@ impl RandomForest {
         tree_cfg.check_monotone(bins.n_features(), &bins.is_categorical, k)?;
         tree_cfg.check_interactions(bins.n_features())?;
         let threads = parallel::resolve_threads(cfg.n_jobs);
-        let lanes = lanes.min(threads).min(cfg.n_trees).min(comm.lanes()).max(1);
+        // `lanes` is agreed by every worker (threads differ between machines).
+        let lanes = lanes.min(cfg.n_trees).min(comm.lanes()).max(1);
         let ctx = GrowContext {
             bins,
             feature_bins,
