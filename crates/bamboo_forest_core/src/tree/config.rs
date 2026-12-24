@@ -190,6 +190,12 @@ impl TreeConfig {
         Ok(())
     }
 
+    /// Whether some feature has a monotone constraint (`0` entries do not count).
+    #[inline]
+    pub fn has_monotone(&self) -> bool {
+        self.monotone.iter().any(|&c| c != 0)
+    }
+
     /// Monotone constraint of feature `f` (0 when unconstrained).
     #[inline]
     pub fn monotone_of(&self, f: usize) -> i8 {
@@ -258,7 +264,7 @@ impl TreeConfig {
         is_categorical: &[bool],
         k: usize,
     ) -> Result<()> {
-        if self.monotone.iter().all(|&c| c == 0) {
+        if !self.has_monotone() {
             return Ok(());
         }
         ensure_param!(

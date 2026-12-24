@@ -396,10 +396,8 @@ impl Booster {
         // Leaf refitting: absolute error and quantile losses without monotone
         // constraints (refitted values would ignore the constraints' bounds).
         let refit_alpha = match cfg.loss {
-            Loss::AbsoluteError if cfg.leaf_refit && tree_cfg.monotone.is_empty() => Some(0.5),
-            Loss::Quantile { alpha } if cfg.leaf_refit && tree_cfg.monotone.is_empty() => {
-                Some(alpha)
-            }
+            Loss::AbsoluteError if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(0.5),
+            Loss::Quantile { alpha } if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(alpha),
             _ => None,
         };
         let mut grad = vec![0.0; n * k];
@@ -412,7 +410,7 @@ impl Booster {
                 "boosting_type='ordered' does not support honest trees"
             );
             ensure_param!(
-                tree_cfg.monotone.is_empty(),
+                !tree_cfg.has_monotone(),
                 "boosting_type='ordered' does not support monotone constraints"
             );
             ensure_param!(

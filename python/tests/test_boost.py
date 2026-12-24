@@ -294,3 +294,13 @@ def test_leaf_size_limits_hold_for_every_growth(growth: str) -> None:
     # A huge minimum hessian leaves only the root: the prediction is constant.
     flat = BoostRegressor(**params, min_child_weight=1e6).fit(X, y)
     assert np.ptp(flat.predict(X)) == 0.0
+
+
+def test_all_zero_monotone_constraints_are_no_constraints() -> None:
+    X, y = make_friedman1(n_samples=600, noise=1.0, random_state=0)
+    zeros = [0] * X.shape[1]
+    cases: list[dict[str, Any]] = [{"loss": "absolute_error"}, {"boosting_type": "ordered"}]
+    for params in cases:
+        free = BoostRegressor(n_estimators=20, **params).fit(X, y).predict(X)
+        zero = BoostRegressor(n_estimators=20, monotone_constraints=zeros, **params).fit(X, y)
+        np.testing.assert_array_equal(zero.predict(X), free)
