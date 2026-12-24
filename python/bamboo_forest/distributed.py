@@ -44,7 +44,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -202,11 +202,13 @@ def group_keys(group: Any) -> np.ndarray:
     ):
         return np.ascontiguousarray(g, dtype=np.int64).view(np.uint64)
     try:
-        from pandas.util import hash_array
+        import pandas.util
     except ImportError as e:
         raise TypeError(
             "group ids that are not integers need pandas in distributed fits (or pass integer ids)"
         ) from e
+    # pandas >= 3 exports it through a module ``__getattr__`` (typed ``object``).
+    hash_array = cast("Callable[[np.ndarray], np.ndarray]", pandas.util.hash_array)
     return np.ascontiguousarray(hash_array(g.astype(object)), dtype=np.uint64)
 
 
