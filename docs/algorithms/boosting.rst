@@ -263,22 +263,25 @@ Models store the combinations seen in training and their statistics (format
 version 8); ONNX export is not offered, since no ONNX operator looks up a tuple
 of categories.
 
-Mean of three 70/30 splits, early stopping on 15 % of the training rows:
+Mean of three stratified 70/30 splits, early stopping on 15 % of the training
+rows (``benchmarks/catboost_gap.py``, results in
+``benchmarks/results/catboost_gap.json``; CatBoost 1.2.10, 8-core arm64):
 
 ============================================  ==================  ===============  ========
 Model                                         Log-loss            AUC              Time
 ============================================  ==================  ===============  ========
-Amazon (9 categorical), Bamboo Forest         0.1612              0.8553           0.2 s
-Amazon, Bamboo Forest ``cat_combinations=2``  0.1468              0.8763           0.3 s
-Amazon, Bamboo Forest ``cat_combinations=3``  0.1465              0.8787           0.6 s
-Amazon, Bamboo Forest ``cat_combinations=4``  0.1466              0.8793           1.1 s
-Amazon, CatBoost without combinations         0.1573              0.8584           3.1 s
-Amazon, CatBoost default                      **0.1429**          **0.8818**       5.1 s
-Adult (8 categorical), Bamboo Forest          0.2779              0.9281           0.8 s
-Adult, Bamboo Forest ``cat_combinations=2``   0.2816              0.9263           1.0 s
-Adult, Bamboo Forest ``cat_combinations=3``   0.2836              0.9251           2.0 s
-Adult, CatBoost without combinations          0.2758              0.9293           4.1 s
-Adult, CatBoost default                       **0.2746**          **0.9300**       7.7 s
+Amazon (9 categorical), Bamboo Forest         0.1628              0.8521           0.2 s
+Amazon, Bamboo Forest ``cat_combinations=2``  0.1486              0.8751           0.3 s
+Amazon, Bamboo Forest ``cat_combinations=3``  0.1485              0.8777           0.6 s
+Amazon, Bamboo Forest ``cat_combinations=4``  0.1480              0.8801           1.0 s
+Amazon, CatBoost without combinations         0.1587              0.8565           2.7 s
+Amazon, CatBoost default                      **0.1435**          **0.8804**       3.9 s
+Adult (8 categorical), Bamboo Forest          0.2780              0.9281           0.7 s
+Adult, Bamboo Forest ``cat_combinations=2``   0.2825              0.9260           0.9 s
+Adult, Bamboo Forest ``cat_combinations=3``   0.2832              0.9253           2.1 s
+Adult, Bamboo Forest ``cat_combinations=4``   0.2842              0.9248           2.5 s
+Adult, CatBoost without combinations          0.2759              0.9293           3.5 s
+Adult, CatBoost default                       **0.2755**          **0.9294**       5.4 s
 ============================================  ==================  ===============  ========
 
 On a synthetic task whose target depends on the pair of a 30- and a 20-category
@@ -309,19 +312,21 @@ version 9) and exported to ONNX as lookup tables.
 
 Several priors matter for CatBoost because its single prior is a fixed 0.5:
 with priors 0 and 1 its Amazon AUC (pairs only, ``max_ctr_complexity=2``) is
-0.883, with the prior 0.5 alone 0.868 (Amazon's positive rate is 0.94, so rare
+0.878, with the prior 0.5 alone 0.869 (Amazon's positive rate is 0.94, so rare
 categories are pulled far from it). Two priors differ by :math:`1 / (n + 1)`,
 which also tells a tree how many rows a statistic rests on. Bamboo Forest's single
 statistic already uses the target mean as prior, and the extra columns add
-little: Amazon AUC 0.8763 → 0.8794 with pairs and priors (0, 0.5, 1), 0.8553 →
-0.8606 without pairs and with frequencies, and no change on Adult (±0.0005). They
-are therefore off by default.
+little: Amazon AUC 0.8751 → 0.8768 with pairs and priors (0, 0.5, 1), 0.8521 →
+0.8571 without pairs and with frequencies (but 0.8751 → 0.8720 with pairs and
+frequencies), and no change on Adult (±0.0006). They are therefore off by
+default. The prior weight barely matters either: ``cat_prior_weight`` 0.3, 1 and
+5 give Amazon AUC 0.8503, 0.8521 and 0.8525, Adult 0.9284, 0.9281 and 0.9283.
 
-The rest of the gap to CatBoost on Amazon (0.876 against 0.881 with pairs) does
+The rest of the gap to CatBoost on Amazon with pairs (0.875 against 0.879) does
 not come from the CatBoost options we could isolate. Measured on CatBoost with
-pairs: no permutations (``has_time``) 0.881, plain boosting 0.881, L2 instead of
-Cosine split scores 0.881, no bootstrap 0.881, ``random_strength=0`` 0.879,
-statistics in 255 bins 0.879, ``model_size_reg=0`` 0.885; only a learning rate
+pairs: no permutations (``has_time``) 0.879, plain boosting 0.879, L2 instead of
+Cosine split scores 0.880, no bootstrap 0.880, ``random_strength=0`` 0.878,
+statistics in 255 bins 0.878, ``model_size_reg=0`` 0.880; only a learning rate
 of 0.08 with almost no ``l2_leaf_reg`` brought it down, to 0.868 (Bamboo Forest already
 uses ``l2_reg=3``). The corresponding changes to Bamboo Forest did not close the gap:
 several permutations of the statistics (one per tree, 4 or 16), first-order split

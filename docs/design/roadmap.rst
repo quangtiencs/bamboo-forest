@@ -62,8 +62,9 @@ Data
 Trees / boosting
    Greedy (in-tree) categorical combinations, as CatBoost's
    ``max_ctr_complexity``, including the numerical and one-hot splits of the
-   tree (CatBoost's default still leads static combinations on Amazon: AUC 0.882
-   against 0.879, see :doc:`../algorithms/boosting`);
+   tree (CatBoost's default and 4-way static combinations are level on
+   Amazon, AUC 0.8804 against 0.8801, but with pairs only CatBoost leads, 0.879
+   against 0.875, and it is 3 to 4 times slower; see :doc:`../algorithms/boosting`);
    a size-dependent
    default learning rate
    (CatBoost's log-linear rule was tried: no consistent gain, so the default

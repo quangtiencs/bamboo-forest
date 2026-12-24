@@ -1,0 +1,518 @@
+{
+ "protocol": {
+  "splits": "70/30, stratified, seeds 0, 1, 2",
+  "early_stopping": "15% of the training rows, 50 rounds"
+ },
+ "versions": {
+  "bamboo_forest": "0.1.0",
+  "commit": "56e177d",
+  "catboost": "1.2.10",
+  "machine": "Darwin arm64"
+ },
+ "results": [
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "default",
+   "log_loss": 0.1627844742752405,
+   "auc": 0.8521003231198222,
+   "fit_seconds": 0.18944172196400663,
+   "trees": 85.66666666666667,
+   "auc_per_split": [
+    0.8573782019924563,
+    0.8612560383356754,
+    0.8376667290313351
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "pairs",
+   "log_loss": 0.1485676001394346,
+   "auc": 0.875076232268289,
+   "fit_seconds": 0.27818869465651613,
+   "trees": 33.0,
+   "auc_per_split": [
+    0.8781289385090695,
+    0.8814453030865957,
+    0.8656544552092019
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "triples",
+   "log_loss": 0.1485051281428351,
+   "auc": 0.8777447253468861,
+   "fit_seconds": 0.5496223052808394,
+   "trees": 28.0,
+   "auc_per_split": [
+    0.8838547550909115,
+    0.8829294367180145,
+    0.8664499842317325
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "4-way",
+   "log_loss": 0.1479560443027227,
+   "auc": 0.8801028498376432,
+   "fit_seconds": 0.9875262359855697,
+   "trees": 27.666666666666668,
+   "auc_per_split": [
+    0.886655093150424,
+    0.8841695511907035,
+    0.8694839051718021
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "priors (0, 0.5, 1)",
+   "log_loss": 0.16204183114837145,
+   "auc": 0.8515417608619834,
+   "fit_seconds": 0.354868069368725,
+   "trees": 96.0,
+   "auc_per_split": [
+    0.8565423509860766,
+    0.8591830139895462,
+    0.8388999176103276
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "pairs + priors (0, 0.5, 1)",
+   "log_loss": 0.14826578702114016,
+   "auc": 0.8767627980711735,
+   "fit_seconds": 0.9962447499856353,
+   "trees": 91.33333333333333,
+   "auc_per_split": [
+    0.8851483792080498,
+    0.8782298857815767,
+    0.8669101292238939
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "counter",
+   "log_loss": 0.15876005156991327,
+   "auc": 0.8571366495903856,
+   "fit_seconds": 0.4164031386608258,
+   "trees": 189.33333333333334,
+   "auc_per_split": [
+    0.8643465998036461,
+    0.8650010493203325,
+    0.8420622996471779
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "pairs + counter",
+   "log_loss": 0.15094160689409888,
+   "auc": 0.8719689727552419,
+   "fit_seconds": 0.369099500705488,
+   "trees": 29.0,
+   "auc_per_split": [
+    0.8782660332541568,
+    0.8798557630456323,
+    0.8577851219659367
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "prior weight 0.3",
+   "log_loss": 0.16317841896276872,
+   "auc": 0.8502574661450298,
+   "fit_seconds": 0.20671474968548864,
+   "trees": 100.0,
+   "auc_per_split": [
+    0.8570393075776108,
+    0.8607165776294012,
+    0.8330165132280773
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "Bamboo Forest",
+   "variant": "prior weight 5",
+   "log_loss": 0.16174431980699158,
+   "auc": 0.8524522786949263,
+   "fit_seconds": 0.2050572083098814,
+   "trees": 98.0,
+   "auc_per_split": [
+    0.8564981391167265,
+    0.8607829903086824,
+    0.8400757066593701
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "default",
+   "log_loss": 0.1434789891922705,
+   "auc": 0.8803672988015231,
+   "fit_seconds": 3.8856358053550744,
+   "trees": 326.0,
+   "auc_per_split": [
+    0.8875733907543684,
+    0.8848092001674358,
+    0.8687193054827651
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "no combinations",
+   "log_loss": 0.15872854334882067,
+   "auc": 0.8565249888142074,
+   "fit_seconds": 2.7377242079625526,
+   "trees": 401.6666666666667,
+   "auc_per_split": [
+    0.863398131868257,
+    0.8622576364144895,
+    0.8439191981598755
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs",
+   "log_loss": 0.14414239479305738,
+   "auc": 0.8794086792137294,
+   "fit_seconds": 2.8080838889970132,
+   "trees": 342.3333333333333,
+   "auc_per_split": [
+    0.8867700819608362,
+    0.883811776599891,
+    0.8676441790804614
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, priors 0 and 1",
+   "log_loss": 0.14449217225054325,
+   "auc": 0.8784314957008227,
+   "fit_seconds": 1.8053276943198096,
+   "trees": 233.33333333333334,
+   "auc_per_split": [
+    0.8889554386102065,
+    0.8802502543605616,
+    0.8660887941316998
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, prior 0.5",
+   "log_loss": 0.15083554287290363,
+   "auc": 0.8686295218653942,
+   "fit_seconds": 2.321912861041104,
+   "trees": 387.0,
+   "auc_per_split": [
+    0.8771632032770672,
+    0.8714121498770986,
+    0.8573132124420171
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, has_time",
+   "log_loss": 0.14517085078050343,
+   "auc": 0.8792359746225135,
+   "fit_seconds": 1.198534333651575,
+   "trees": 213.66666666666666,
+   "auc_per_split": [
+    0.8866531007700456,
+    0.8816134220404328,
+    0.8694414010570621
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, plain boosting",
+   "log_loss": 0.14414239479305738,
+   "auc": 0.8794086792137294,
+   "fit_seconds": 2.804662264029806,
+   "trees": 342.3333333333333,
+   "auc_per_split": [
+    0.8867700819608362,
+    0.883811776599891,
+    0.8676441790804614
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, L2 scores",
+   "log_loss": 0.14439358338596675,
+   "auc": 0.8797342594676335,
+   "fit_seconds": 2.038713722024113,
+   "trees": 234.66666666666666,
+   "auc_per_split": [
+    0.8865389658369383,
+    0.883202772330884,
+    0.8694610402350782
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, no bootstrap",
+   "log_loss": 0.14404157462951991,
+   "auc": 0.8799808718833638,
+   "fit_seconds": 2.6074375696480274,
+   "trees": 308.0,
+   "auc_per_split": [
+    0.8888006021922257,
+    0.883115961471538,
+    0.8680260519863274
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, random_strength=0",
+   "log_loss": 0.1451523352116757,
+   "auc": 0.8782947804567599,
+   "fit_seconds": 2.784685166630273,
+   "trees": 336.0,
+   "auc_per_split": [
+    0.8846020874833352,
+    0.8838928000686137,
+    0.8663894538183308
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, CTR in 255 bins",
+   "log_loss": 0.14404368462814532,
+   "auc": 0.8775698386247793,
+   "fit_seconds": 5.105066722026095,
+   "trees": 449.0,
+   "auc_per_split": [
+    0.8876070714702895,
+    0.8803682791791695,
+    0.8647341652248791
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, model_size_reg=0",
+   "log_loss": 0.14353996687317672,
+   "auc": 0.8800204664902492,
+   "fit_seconds": 2.6538996666592234,
+   "trees": 326.0,
+   "auc_per_split": [
+    0.8889414919475576,
+    0.8840924176074814,
+    0.867027489915709
+   ]
+  },
+  {
+   "dataset": "amazon",
+   "library": "CatBoost",
+   "variant": "pairs, lr 0.08, l2 ~0",
+   "log_loss": 0.15008293572694717,
+   "auc": 0.8677503128669697,
+   "fit_seconds": 1.5432413883584861,
+   "trees": 168.33333333333334,
+   "auc_per_split": [
+    0.8728580487803027,
+    0.8709292348234694,
+    0.8594636549971366
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "default",
+   "log_loss": 0.2780000547534676,
+   "auc": 0.9281494574577737,
+   "fit_seconds": 0.721079666283913,
+   "trees": 344.3333333333333,
+   "auc_per_split": [
+    0.9266018151558714,
+    0.9289837549757068,
+    0.9288628022417426
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "pairs",
+   "log_loss": 0.2824550812313848,
+   "auc": 0.9260050433562799,
+   "fit_seconds": 0.8550544995814562,
+   "trees": 218.66666666666666,
+   "auc_per_split": [
+    0.9241940318282502,
+    0.9270629938316921,
+    0.9267581044088973
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "triples",
+   "log_loss": 0.2831903799319979,
+   "auc": 0.9253457140623463,
+   "fit_seconds": 2.076838264047789,
+   "trees": 308.3333333333333,
+   "auc_per_split": [
+    0.9235119679237545,
+    0.9263808659581179,
+    0.9261443083051669
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "4-way",
+   "log_loss": 0.28424337658500903,
+   "auc": 0.9247844109845792,
+   "fit_seconds": 2.466351860978951,
+   "trees": 223.66666666666666,
+   "auc_per_split": [
+    0.9234154769654769,
+    0.925900253476195,
+    0.9250375025120657
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "priors (0, 0.5, 1)",
+   "log_loss": 0.27791171087806643,
+   "auc": 0.9281903379636541,
+   "fit_seconds": 0.7781454723638793,
+   "trees": 353.6666666666667,
+   "auc_per_split": [
+    0.9264617484611982,
+    0.929093525914718,
+    0.9290157395150459
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "pairs + priors (0, 0.5, 1)",
+   "log_loss": 0.28314046088576833,
+   "auc": 0.9253648578752921,
+   "fit_seconds": 1.6438127083238214,
+   "trees": 231.66666666666666,
+   "auc_per_split": [
+    0.9243949203229302,
+    0.9260686584727224,
+    0.9256309948302236
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "counter",
+   "log_loss": 0.2783548336637087,
+   "auc": 0.9279593029744956,
+   "fit_seconds": 0.7572052500133092,
+   "trees": 346.0,
+   "auc_per_split": [
+    0.926277607071316,
+    0.9288820697282404,
+    0.9287182321239303
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "pairs + counter",
+   "log_loss": 0.2822446715319142,
+   "auc": 0.9258589422451845,
+   "fit_seconds": 1.3773220830286543,
+   "trees": 297.0,
+   "auc_per_split": [
+    0.9244532089474216,
+    0.9263617136159616,
+    0.9267619041721706
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "prior weight 0.3",
+   "log_loss": 0.27765865110240595,
+   "auc": 0.9283552033378281,
+   "fit_seconds": 0.7243545693345368,
+   "trees": 346.6666666666667,
+   "auc_per_split": [
+    0.9264504899033509,
+    0.9290791328720155,
+    0.9295359872381177
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "Bamboo Forest",
+   "variant": "prior weight 5",
+   "log_loss": 0.2779192628292067,
+   "auc": 0.9282803509865644,
+   "fit_seconds": 0.6493685416256388,
+   "trees": 305.3333333333333,
+   "auc_per_split": [
+    0.9264545711305706,
+    0.9292126619268478,
+    0.9291738199022748
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "CatBoost",
+   "variant": "default",
+   "log_loss": 0.2755455533273417,
+   "auc": 0.9294289285880423,
+   "fit_seconds": 5.368109791656025,
+   "trees": 421.3333333333333,
+   "auc_per_split": [
+    0.9275544298817273,
+    0.9305945347582643,
+    0.9301378211241352
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "CatBoost",
+   "variant": "no combinations",
+   "log_loss": 0.2759383122142202,
+   "auc": 0.9292583486428395,
+   "fit_seconds": 3.530436277661162,
+   "trees": 411.0,
+   "auc_per_split": [
+    0.927946317251524,
+    0.9298219162259922,
+    0.9300068124510028
+   ]
+  },
+  {
+   "dataset": "adult",
+   "library": "CatBoost",
+   "variant": "pairs",
+   "log_loss": 0.275247332571718,
+   "auc": 0.9296304994195617,
+   "fit_seconds": 5.410885208674396,
+   "trees": 467.3333333333333,
+   "auc_per_split": [
+    0.9287445106214514,
+    0.9302700452097625,
+    0.9298769424274711
+   ]
+  }
+ ]
+}
