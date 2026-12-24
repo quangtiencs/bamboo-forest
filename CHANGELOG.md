@@ -6,6 +6,46 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- Sparse oblique splits (Tomita et al., *Sparse Projection Oblique Randomer
+  Forests*, JMLR 2020) for random forests, boosters, rankers and probabilistic
+  regression, with every growth policy: `oblique=True` adds random sparse
+  directions `±x_i ± x_j ...` to the axis-aligned candidates of every node.
+  `oblique_space` (`"bin"` by default, `"raw"`, `"standardized"`),
+  `oblique_features` and `oblique_projections` tune them. Oblique forests
+  reach AUC 0.89 instead of 0.72 on sparse parity, and gain 0.002 on average
+  over 11 real datasets (10 wins), at 1.6 to 2 times the fit time (boosters
+  about 4 times); `benchmarks/oblique.py`.
+- `RandomTreesEmbedding(oblique=True)`: random cuts along sparse combinations
+  of features. Off by default: with a linear model on the leaves it lost on 10
+  of 11 real datasets.
+- `DensityForest(rotation=True)`: each tree is grown on standardized features
+  turned by a random rotation of its own, which helps smooth, correlated
+  densities (10-D Gaussian held-out log-likelihood -23.94 to -23.20). Off by
+  default: it loses on real datasets with integer or bounded features;
+  `benchmarks/unsupervised_oblique.py`.
+
+### Fixed
+
+- `DensityForest.score_samples` (and the core's `log_density`) is computed in
+  log space: points far from the data scored `-inf` because the density
+  underflowed to 0 (all of california's held-out log-likelihood was `-inf`;
+  it is now -17.48).
+
+### Compatibility
+
+- No breaking change: new parameters are off by default, and existing
+  estimators and defaults are unchanged.
+- The native format moves to version 10: every model saved by 0.3 loads in
+  0.4.0. A model saved by 0.4.0 cannot be loaded by 0.3 (`unsupported format
+  version`), even without oblique splits.
+- Oblique models have no SHAP values or ONNX export, cannot be fitted with
+  monotone or interaction constraints, and are not available in distributed
+  fits; these raise an error.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
