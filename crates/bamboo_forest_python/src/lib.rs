@@ -14,7 +14,7 @@ use bamboo_forest_core::data::{
 };
 use bamboo_forest_core::features::FeaturePipeline;
 use bamboo_forest_core::io::Model;
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyConnectionError, PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
@@ -56,7 +56,7 @@ fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec
         let t = item.cast::<PyTuple>()?;
         let name: String = t.get_item(0)?.extract()?;
         let kind: String = t.get_item(1)?.extract()?;
-        let arr = t.get_item(2)?;
+        let arr = aligned(t.get_item(2)?)?;
         let cardinality: u32 = t.get_item(3)?.extract()?;
         if kind == "text" {
             let list = arr.cast::<PyList>().map_err(|_| {
@@ -118,6 +118,15 @@ fn extract_columns<'py>(columns: &Bound<'py, PyList>) -> PyResult<Vec<ColumnSpec
     Ok(out)
 }
 
+/// `obj` itself, or an aligned copy when it is a numpy array whose data is not
+/// aligned for its type (as unpickled buffers may be): slices need alignment.
+fn aligned(obj: Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+    match obj.cast::<PyUntypedArray>() {
+        Ok(a) if !a.is_aligned() => obj.call_method0("copy"),
+        _ => Ok(obj),
+    }
+}
+
 /// Strided slice over a numpy array without copying.
 ///
 /// Returns `(buffer, stride, len)` where element `i` is `buffer[i * stride]`.
@@ -130,15 +139,16 @@ fn strided<'a, T: numpy::Element>(
     }
     let stride_bytes = a.strides()[0];
     let size = std::mem::size_of::<T>() as isize;
-    if stride_bytes <= 0 || stride_bytes % size != 0 {
+    if stride_bytes <= 0 || stride_bytes % size != 0 || !a.is_aligned() {
         return Err(PyValueError::new_err(
-            "arrays must have positive, element-aligned strides",
+            "arrays must be aligned, with positive, element-aligned strides",
         ));
     }
     let stride = (stride_bytes / size) as usize;
     let span = (len - 1) * stride + 1;
     // SAFETY: `a` is a live read-only borrow of a numpy array whose `len` elements
-    // are located at `data + i * stride` (checked positive and aligned above); the
+    // are located at `data + i * stride` (data aligned, stride positive and a
+    // multiple of the element size: checked above); the
     // span covers exactly the addressed elements and lives as long as the borrow.
     // Concurrent mutation from Python while the GIL is released is the caller's
     // responsibility, as for any numpy-consuming extension.
@@ -173,9 +183,16 @@ fn build_dataset<'a>(cols: &'a [ColumnSpec<'_>]) -> PyResult<Dataset<'a>> {
 }
 
 fn opt_vec(a: &Option<PyReadonlyArray1<'_, f64>>) -> PyResult<Option<Vec<f64>>> {
-    a.as_ref()
-        .map(|a| Ok(a.as_array().iter().copied().collect()))
-        .transpose()
+    a.as_ref().map(|a| to_vec(a)).transpose()
+}
+
+/// The values of a 1-D array (copied once more first when not aligned).
+fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> PyResult<Vec<f64>> {
+    if a.is_aligned() {
+        return Ok(a.as_array().iter().copied().collect());
+    }
+    let copy: PyReadonlyArray1<'_, f64> = a.as_any().call_method0("copy")?.extract()?;
+    Ok(copy.as_array().iter().copied().collect())
 }
 
 /// A fitted core model (any family).

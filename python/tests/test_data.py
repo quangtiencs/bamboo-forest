@@ -3,7 +3,12 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from bamboo_forest import BoostClassifier, RandomForestClassifier, RandomForestRegressor
+from bamboo_forest import (
+    BoostClassifier,
+    BoostRegressor,
+    RandomForestClassifier,
+    RandomForestRegressor,
+)
 from bamboo_forest._data import infer_schema, to_core_columns
 
 
@@ -172,3 +177,25 @@ def test_text_ngrams_capture_word_order() -> None:
     # Case and punctuation are normalised: both bigrams of class 1, none of class 0.
     new = {"t": np.array(["MAN bites, DOG!"], dtype=object)}
     assert pairs.predict(new).tolist() == [1]
+
+
+def _unaligned(a: np.ndarray) -> np.ndarray:
+    """A copy of ``a`` whose data starts one byte past an aligned address."""
+    buf = np.zeros(a.nbytes + 1, dtype=np.uint8)
+    out = np.frombuffer(buf[1:].data, dtype=a.dtype).reshape(a.shape)
+    out[...] = a
+    assert not out.flags.aligned
+    return out
+
+
+def test_unaligned_arrays_give_the_same_model(rng):
+    # Unpickled buffers (e.g. Dask partitions) can be unaligned: the binding
+    # copies them instead of reading misaligned memory.
+    X = rng.normal(size=(300, 3))
+    y = X[:, 0] + rng.normal(size=300)
+    w = rng.uniform(0.5, 2.0, size=300)
+    ref = BoostRegressor(n_estimators=10).fit(X, y, sample_weight=w)
+    got = BoostRegressor(n_estimators=10).fit(
+        _unaligned(X), _unaligned(y), sample_weight=_unaligned(w)
+    )
+    np.testing.assert_array_equal(got.predict(_unaligned(X)), ref.predict(X))
