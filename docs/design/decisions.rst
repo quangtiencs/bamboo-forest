@@ -280,3 +280,12 @@ ADR-27 — Ranking is a model kind over query groups, grouped by the core
    ends place groups rather than the core moving rows: Spark partitions by
    group, Dask and Ray give the partitions that share a group to one worker.
 
+ADR-28 — CI creates the GitHub release of a tag
+   A tag alone shows no release on GitHub. Once ``publish-pypi`` succeeds, the
+   release workflow creates the GitHub release of the tag with every artifact
+   (wheels, sdist, npm tarball) and notes generated from the Conventional
+   Commits since the previous ``v*`` tag (``scripts/release_notes.py``:
+   breaking changes, features, fixes, performance; other types left out). It
+   does not wait for npm, whose token is a separate secret, so a failed npm
+   publish still leaves the PyPI release documented. Notes stay editable on
+   GitHub: a re-run on an existing release replaces only the files.

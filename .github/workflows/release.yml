@@ -8,6 +8,10 @@
 #   (configure the `pypi` environment and the publisher on PyPI first) and npm
 #   with provenance (needs the `NPM_TOKEN` secret in the `npm` environment).
 #   The tag must equal the Cargo workspace and js/package.json versions.
+# - Once PyPI has the release, a GitHub release for the tag carries every
+#   artifact, with notes from the Conventional Commits since the previous tag
+#   (scripts/release_notes.py). It does not wait for npm. Re-running it on an
+#   existing release only replaces the files, never notes edited on GitHub.
 name: release
 
 on:
@@ -132,3 +136,32 @@ jobs:
       - run: npm publish ./dist/*.tgz --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  github-release:
+    needs: [publish-pypi]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # the previous tag and the commits since
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release, or replace the files of an existing one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls dist
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            python3 scripts/release_notes.py "$TAG" > "$RUNNER_TEMP/notes.md"
+            cat "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" dist/* --verify-tag \
+              --title "Bamboo Forest ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

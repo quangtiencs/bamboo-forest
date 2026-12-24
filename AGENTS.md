@@ -102,6 +102,9 @@ Versions follow SemVer; before 1.0 a minor version may break the API.
    against both versions (`scripts/check_version.py`), builds, then publishes to
    PyPI (trusted publishing, environment `pypi`) and npm (environment `npm`,
    secret `NPM_TOKEN`).
+   CI then creates the GitHub release with every artifact and notes from the
+   commits since the previous tag (`scripts/release_notes.py vX.Y.Z HEAD` previews
+   them; ADR-28). A job that failed for want of a runner: `gh run rerun <id> --failed`.
 5. Check `pip install bamboo_forest==X.Y.Z` and `npm view bamboo_forest version`.
    A published version cannot be replaced: fix forward with X.Y.Z+1.
 
