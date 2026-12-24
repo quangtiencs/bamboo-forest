@@ -32,6 +32,10 @@ pub fn lgamma(x: f64) -> f64 {
 
 /// Digamma `ψ(x)` for `x > 0`.
 pub fn digamma(mut x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        // Outside the domain (where `x + 1 == x` for huge negative `x`).
+        return f64::NAN;
+    }
     let mut r = 0.0;
     while x < 10.0 {
         r -= 1.0 / x;
@@ -45,6 +49,10 @@ pub fn digamma(mut x: f64) -> f64 {
 
 /// Trigamma `ψ'(x)` for `x > 0`.
 pub fn trigamma(mut x: f64) -> f64 {
+    if x.is_nan() || x < 0.0 {
+        // Outside the domain (where `x + 1 == x` for huge negative `x`).
+        return f64::NAN;
+    }
     let mut r = 0.0;
     while x < 10.0 {
         r += 1.0 / (x * x);
@@ -60,7 +68,9 @@ const MAX_ITER: usize = 10_000;
 
 /// Regularized lower incomplete gamma `P(a, x)` (`a > 0`, `x >= 0`).
 pub fn gamma_p(a: f64, x: f64) -> f64 {
-    if x <= 0.0 {
+    if a.is_nan() || x.is_nan() {
+        f64::NAN
+    } else if x <= 0.0 {
         0.0
     } else if x < a + 1.0 {
         gamma_series(a, x)
@@ -71,7 +81,9 @@ pub fn gamma_p(a: f64, x: f64) -> f64 {
 
 /// Regularized upper incomplete gamma `Q(a, x) = 1 - P(a, x)`, accurate in the tail.
 pub fn gamma_q(a: f64, x: f64) -> f64 {
-    if x <= 0.0 {
+    if a.is_nan() || x.is_nan() {
+        f64::NAN
+    } else if x <= 0.0 {
         1.0
     } else if x < a + 1.0 {
         1.0 - gamma_series(a, x)
@@ -125,6 +137,9 @@ fn gamma_cf(a: f64, x: f64) -> f64 {
 
 /// Regularized incomplete beta `I_x(a, b)` (`a, b > 0`, `0 <= x <= 1`).
 pub fn beta_inc(a: f64, b: f64, x: f64) -> f64 {
+    if a.is_nan() || b.is_nan() || x.is_nan() {
+        return f64::NAN;
+    }
     if x <= 0.0 {
         return 0.0;
     }
@@ -267,6 +282,15 @@ pub fn norm_ppf(p: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outside_the_domain_is_nan_without_looping() {
+        for x in [f64::NAN, f64::NEG_INFINITY, -1e300] {
+            assert!(digamma(x).is_nan() && trigamma(x).is_nan(), "{x}");
+        }
+        assert!(gamma_p(f64::NAN, 1.0).is_nan() && gamma_q(1.0, f64::NAN).is_nan());
+        assert!(beta_inc(f64::NAN, 1.0, 0.5).is_nan());
+    }
 
     #[test]
     fn incomplete_functions_match_reference_values() {

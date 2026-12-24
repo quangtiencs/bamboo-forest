@@ -19,6 +19,9 @@ use special::{beta_inc, digamma, gamma_p, gamma_q, lgamma, norm_cdf, norm_ppf, t
 const LN_2PI: f64 = 1.837_877_066_409_345_5;
 const EULER: f64 = 0.577_215_664_901_532_9;
 const CLAMP: f64 = 30.0;
+/// Counts a Tweedie claims sum visits: every count when the window around the
+/// mean is no wider, evenly spaced midpoints otherwise.
+const CLAIM_TERMS: f64 = 2_000.0;
 
 /// Student-t CDF of a standardized value.
 fn student_t_cdf(z: f64, df: f64) -> f64 {
@@ -42,14 +45,45 @@ fn poisson_cdf(y: f64, lambda: f64) -> f64 {
     }
 }
 
+/// `log P(N = λ + d)` of a Poisson rate `λ`, for real `d` and `λ` above ~1 000,
+/// in Loader's saddle-point form `-½ log 2πn - λ φ(n/λ - 1) - 1/12n` with
+/// `φ(x) = (1 + x) log(1 + x) - x`: the textbook `-λ + n log λ - log n!` loses
+/// every digit by cancellation once `λ` passes ~1e16.
+fn poisson_log_pmf_large(lam: f64, d: f64) -> f64 {
+    let (n, x) = (lam + d, d / lam);
+    let phi = if x.abs() < 0.5 {
+        // φ(x) = Σ_{k ≥ 2} (-1)^k x^k / (k (k - 1)), without the cancellation of
+        // the closed form near x = 0.
+        let (mut sum, mut pow) = (0.0, x * x);
+        for k in 2..80 {
+            let term = pow / (k * (k - 1)) as f64;
+            sum += term;
+            if term.abs() <= 1e-17 * sum.abs() {
+                break;
+            }
+            pow *= -x;
+        }
+        sum
+    } else {
+        (1.0 + x) * x.ln_1p() - x
+    };
+    -0.5 * (2.0 * std::f64::consts::PI * n).ln() - lam * phi - 1.0 / (12.0 * n)
+}
+
 /// Solve `f(u) = p` for an increasing `f` on the real line: bracket around
 /// `start` by doubling, then bisect to machine precision.
+/// Returns NaN at once when `f` does (no bracket can be found then, and each
+/// evaluation of a special function on NaN runs to its iteration limit).
 fn invert(f: impl Fn(f64) -> f64, p: f64, start: f64) -> f64 {
     let start = if start.is_finite() { start } else { 0.0 };
     let (mut lo, mut hi) = (start - 1.0, start + 1.0);
     let mut width = 1.0;
     for _ in 0..1100 {
-        if f(lo) < p {
+        let v = f(lo);
+        if v.is_nan() {
+            return f64::NAN;
+        }
+        if v < p {
             break;
         }
         width *= 2.0;
@@ -57,7 +91,11 @@ fn invert(f: impl Fn(f64) -> f64, p: f64, start: f64) -> f64 {
     }
     width = 1.0;
     for _ in 0..1100 {
-        if f(hi) >= p {
+        let v = f(hi);
+        if v.is_nan() {
+            return f64::NAN;
+        }
+        if v >= p {
             break;
         }
         width *= 2.0;
@@ -181,30 +219,51 @@ impl Tweedie {
         let top = log_term(j_max);
         let (mut sum, mut sum_j) = (1.0, j_max);
         for dir in [1.0, -1.0] {
-            let mut j = j_max + dir;
-            while j >= 1.0 && (j - j_max).abs() < 1e6 {
+            // An integer step count bounds the loop: beyond 2^53, `j + 1 == j`.
+            for step in 1..1_000_000u32 {
+                let j = j_max + dir * f64::from(step);
+                if j < 1.0 {
+                    break;
+                }
                 let w = (log_term(j) - top).exp();
                 sum += w;
                 sum_j += w * j;
                 if w < 1e-16 {
                     break;
                 }
-                j += dir;
             }
         }
         (top + sum.ln(), sum_j / sum)
     }
 
     /// `sum_{n >= 1} P(N = n) h(n)` over the Poisson claim count `N`, for
-    /// `0 <= h <= 1`: counts with probability below 1e-17 are skipped.
+    /// `0 <= h <= 1`, on the window `λ ± (12 √λ + 30)`: counts with probability
+    /// below 1e-17 are skipped. A window wider than [`CLAIM_TERMS`] counts
+    /// (`λ` above ~6 500) is summed as an integral over `n` by the midpoint
+    /// rule on that many points: the weights vary on the scale `√λ`, and `h`
+    /// is a smooth function of `n`, so the rule is accurate far below 1e-10.
     fn claims_sum(&self, h: impl Fn(f64) -> f64) -> f64 {
         let lam = self.lambda;
         let spread = 12.0 * lam.sqrt() + 30.0;
         let (lo, hi) = ((lam - spread).max(1.0).floor(), (lam + spread).ceil());
         let ln_lam = lam.ln();
         let mut total = 0.0;
+        if hi - lo > CLAIM_TERMS {
+            let step = (hi - lo) / CLAIM_TERMS;
+            // Offsets from λ, exact even where `n` itself is rounded to thousands.
+            let d_lo = lo - lam;
+            for k in 0..CLAIM_TERMS as usize {
+                let d = d_lo + (k as f64 + 0.5) * step;
+                let n = lam + d;
+                let log_w = poisson_log_pmf_large(lam, d) + step.ln();
+                if log_w > -39.0 {
+                    total += log_w.exp() * h(n);
+                }
+            }
+            return total;
+        }
+        let mut log_w = -lam + lo * ln_lam - lgamma(lo + 1.0);
         let mut n = lo;
-        let mut log_w = -lam + n * ln_lam - lgamma(n + 1.0);
         while n <= hi {
             if log_w > -39.0 {
                 total += log_w.exp() * h(n);
@@ -1441,6 +1500,10 @@ impl Distribution {
                 let mut lo = 0.0; // cdf(lo) < p <= cdf(hi)
                 while hi - lo > 1.0 {
                     let mid = ((lo + hi) / 2.0).floor();
+                    if mid <= lo || mid >= hi {
+                        // Beyond 2^53 no integer lies between adjacent floats.
+                        break;
+                    }
                     if self.cdf(mid, t) >= p {
                         hi = mid;
                     } else {
@@ -1606,6 +1669,50 @@ impl Distribution {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claims_sum_midpoint_rule_matches_the_exact_sum() {
+        // λ ≈ 16 000: the window is wider than CLAIM_TERMS, so the midpoint rule runs.
+        let tw = Tweedie::new(1.5, &[10.0, -4.0]);
+        assert!(24.0 * tw.lambda.sqrt() > CLAIM_TERMS, "{}", tw.lambda);
+        let y = tw.mu * 1.01;
+        let h = |n: f64| gamma_q(n * tw.shape, y / tw.scale);
+        let exact: f64 = (1..100_000)
+            .map(|n| {
+                let n = n as f64;
+                (-tw.lambda + n * tw.lambda.ln() - lgamma(n + 1.0)).exp() * h(n)
+            })
+            .sum();
+        let approx = tw.claims_sum(h);
+        assert!((approx - exact).abs() < 1e-10, "{approx} vs {exact}");
+        // Total mass at the largest λ the clamps allow (~6e19).
+        let big = Tweedie::new(1.5, &[CLAMP, -CLAMP]);
+        let mass = big.claims_sum(|_| 1.0);
+        assert!((mass - 1.0).abs() < 1e-10, "{mass} at λ = {}", big.lambda);
+    }
+
+    #[test]
+    fn extreme_parameters_end_every_search() {
+        // NaN parameters used to cost a full series per evaluation, thousands of
+        // times per quantile; huge counts made `n + 1 == n` loops spin forever.
+        let nan = [f64::NAN, f64::NAN, f64::NAN];
+        for d in [
+            Distribution::Gamma,
+            Distribution::Tweedie { power: 1.5 },
+            Distribution::Beta,
+            Distribution::StudentT { df: 3.0 },
+        ] {
+            assert!(d.quantile(0.5, &nan).is_nan(), "{d:?}");
+        }
+        for d in ALL {
+            let _ = d.quantile(0.5, &nan); // returns
+        }
+        // The largest Tweedie mean and smallest dispersion: λ ≈ 1e19.
+        let tw = Distribution::Tweedie { power: 1.5 };
+        assert!(tw.cdf(1e13, &[CLAMP, -CLAMP, 0.0]).is_finite());
+        let q = Distribution::Poisson.quantile(0.5, &[CLAMP, 0.0, 0.0]);
+        assert!((q / CLAMP.exp() - 1.0).abs() < 1e-6, "{q}");
+    }
 
     /// Distributions with a point mass at zero.
     fn has_atom(d: &Distribution) -> bool {
