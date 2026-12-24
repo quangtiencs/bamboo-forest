@@ -26,7 +26,7 @@ becomes wrong, fix the rule in the same change.
 | Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Random tree embedding | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
-| Categorical encoding | `OrderedTargetEncoder` | `encoding` + `models::encoder` | CatBoost target statistics |
+| Categorical encoding | `OrderedTargetEncoder`, `FrequencyEncoder` | `encoding` + `models::encoder` | CatBoost target statistics |
 
 ## Repository layout
 
@@ -36,7 +36,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/data/                Column views (zero-copy, strided), Dataset, feature types
   src/binning/             Discretizers: quantile (sklearn HGB-like, default), greedy log-sum (CatBoost-like)
   src/encoding/            Standalone categorical encoders (ordered target statistics, ...)
-  src/features/            Feature pipelines fitted and stored with a model (geographic features)
+  src/features/            Feature pipelines fitted and stored with a model (geographic, text)
   src/geo/                 WKT / WKB / GeoJSON readers, containment and distance indexes
   src/json.rs              Full JSON parser for structured inputs (GeoJSON, pipeline specs)
   src/tree/                Tree config (incl. monotone constraints), histograms, split search,
@@ -45,7 +45,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/distribution/        Parametric distributions for probabilistic regression (natural gradients,
                            CDF / quantiles; special functions in distribution::special)
   src/metrics/             Evaluation metrics + early stopping
-  src/models/              The six products (+ the standalone target encoder), built from the pieces above
+  src/models/              The model families and standalone encoders, built from the pieces above
   src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
@@ -182,6 +182,9 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   `unsafe` is forbidden in `bamboo_forest_core` (`#![forbid(unsafe_code)]`); it is allowed only
   at FFI boundaries (`bamboo_forest_python` numpy buffers, `bamboo_forest_wasm` exports), each block
   with a `// SAFETY:` comment.
+- The core validates everything the bindings pass (lengths, weights, eval sets) and returns
+  an error: a panic is a `PanicException` in Python and aborts the wasm instance. Sample
+  weights go through `data::check_sample_weight`.
 - Adding a model parameter: add it in `params.rs` (name + default), use it in the
   model config, then expose it in Python (`__init__` + `_docs.PARAMS`) and mention it
   in the docs page of the algorithm. Tests will fail if a step is missing.
@@ -220,4 +223,4 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
 
 ## Status
 
-See `docs/design/roadmap.md`.
+See `docs/design/roadmap.rst`.
