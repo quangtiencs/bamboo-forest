@@ -204,3 +204,36 @@ ADR-24 — The library is named Bamboo Forest
    shorter ``bamboo`` and the earlier ``bamboo-ml`` were dropped before the first
    release, so the name stays one and the same everywhere. The native format keeps
    its ``BAMBOOML`` magic bytes, so files saved before the rename still load.
+
+ADR-25 — Distributed fits reduce exact statistics; frameworks only start workers
+   Fitting on rows split across machines (Spark first, then Dask or Ray) follows
+   the design of XGBoost and LightGBM rather than Spark MLlib's: every worker
+   runs the same learner on its shard (SPMD) and the statistics a decision
+   depends on (node totals, gradient histograms, bin ranges, row counts, MVS
+   thresholds, initial scores, quantiles of refitted leaves, out-of-bag sums)
+   are summed across workers (allreduce), so every worker takes the same
+   decisions and ends with the model one machine would grow from all the rows,
+   up to floating-point summation order. Nothing is averaged across workers
+   (no per-partition models, no voting on features, no approximate sketches):
+   approximation changes the model, exact sums only change rounding. The
+   learner takes a ``collective::Reducer``; the standalone one does nothing,
+   so standalone models stay bit-for-bit the same.
+
+   The transport (``collective::Communicator``) is in the core, std only: one
+   TCP ring per *lane* (bandwidth-optimal ring allreduce; reductions in an order
+   fixed by the number of workers, so workers agree bit for bit), several lanes
+   so that a forest grows several trees at once, and an in-process group for
+   tests. A framework binding only starts the workers, exchanges the addresses
+   of their listeners and streams their rows (``distributed::Shard`` bins each
+   chunk as it arrives, keeping one byte per value). Bins are learned on the
+   driver from a sample, as a standalone fit learns them from a subsample.
+
+   Row sampling cannot draw from a sequential generator whose position depends
+   on where a row lives, so distributed fits draw each row's sample from its
+   global number (counter-based): Poisson(``max_samples``) bootstrap weights for
+   forests (the Poisson bootstrap) and Bernoulli draws for boosting. Results
+   then do not depend on the number of workers, and match the standalone ones
+   statistically, not bit for bit. Features whose result would change with the
+   split of the rows (ordered boosting, ordered target statistics, honest
+   leaves, quantile forests, exact binning, feature pipelines) are rejected by
+   name before any work instead of being approximated (``distributed::Plan``).

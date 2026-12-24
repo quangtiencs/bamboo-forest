@@ -6,13 +6,17 @@
 //! frequencies; regression uses squared error (variance reduction, leaf mean).
 
 use crate::binning::{Binner, BinningConfig};
+use crate::collective::{Communicator, Failure, Lane, Reducer, poisson_count, uniform_at};
 use crate::data::{Dataset, FeatureSpec};
+use crate::distributed::ShardData;
 use crate::error::{Result, ensure_data, ensure_param};
 use crate::metrics::{Metric, argmax};
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
-use crate::tree::{Gradients, MaxFeatures, TreeConfig, TreeModel, grow_tree};
+use crate::tree::{
+    Gradients, LeafEstimation, MaxFeatures, TreeConfig, TreeModel, grow_tree, grow_tree_reduced,
+};
 
 /// What the forest predicts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,7 +205,276 @@ impl Bags {
     }
 }
 
+/// Validate the configuration of a forest.
+fn validate_config(cfg: &ForestConfig) -> Result<()> {
+    cfg.tree.validate()?;
+    ensure_param!(cfg.n_trees >= 1, "n_trees must be >= 1");
+    ensure_param!(
+        cfg.max_samples > 0.0 && cfg.max_samples <= 1.0,
+        "max_samples must be in (0, 1]"
+    );
+    ensure_param!(
+        !cfg.oob_score || cfg.bootstrap,
+        "oob_score requires bootstrap=True"
+    );
+    Ok(())
+}
+
+/// Validate forest targets: `n x n_targets` finite values, or class codes.
+fn check_targets(y: &[f64], n: usize, task: ForestTask) -> Result<()> {
+    ensure_data!(task.n_outputs() >= 1, "need at least one output");
+    let y_len_ok = match task {
+        ForestTask::Regression { n_targets } => y.len() == n * n_targets,
+        ForestTask::Classification { .. } => y.len() == n,
+    };
+    ensure_data!(
+        y_len_ok,
+        "target length {} does not match {} rows",
+        y.len(),
+        n
+    );
+    ensure_data!(
+        y.iter().all(|v| v.is_finite()),
+        "target contains NaN or infinite values"
+    );
+    if let ForestTask::Classification { n_classes } = task {
+        ensure_data!(
+            y.iter()
+                .all(|&v| v >= 0.0 && v.fract() == 0.0 && (v as usize) < n_classes),
+            "class codes must be integers in [0, n_classes)"
+        );
+    }
+    Ok(())
+}
+
+/// Forest gradients: `g = -w·y` (one-hot classes), `h = w`, row-major `n x k`.
+fn forest_gradients(
+    y: &[f64],
+    sample_weight: Option<&[f64]>,
+    task: ForestTask,
+    n: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let k = task.n_outputs();
+    let mut grad = vec![0.0; n * k];
+    let mut hess = vec![0.0; n * k];
+    for i in 0..n {
+        let w = sample_weight.map_or(1.0, |w| w[i]);
+        match task {
+            ForestTask::Regression { .. } => {
+                for j in 0..k {
+                    grad[i * k + j] = -w * y[i * k + j];
+                }
+            }
+            ForestTask::Classification { .. } => grad[i * k + y[i] as usize] = -w,
+        }
+        hess[i * k..(i + 1) * k].iter_mut().for_each(|h| *h = w);
+    }
+    (grad, hess)
+}
+
+/// Rows of tree `seed` on a worker's shard: Poisson(`max_samples`) copies of each
+/// row with bootstrap, Bernoulli(`max_samples`) without, all rows otherwise. The
+/// draws key on global row numbers, so they do not depend on the split of the
+/// rows across workers.
+fn shard_rows(n: usize, offset: u64, cfg: &ForestConfig, seed: u64) -> Vec<u32> {
+    let seed = seed ^ 0xB007_5EED_B007_5EED;
+    if cfg.bootstrap {
+        let mut rows = Vec::with_capacity(n + n / 8);
+        for i in 0..n {
+            let c = poisson_count(cfg.max_samples, uniform_at(seed, offset + i as u64));
+            rows.extend(std::iter::repeat_n(i as u32, c as usize));
+        }
+        rows
+    } else if cfg.max_samples < 1.0 {
+        (0..n as u32)
+            .filter(|&i| uniform_at(seed, offset + u64::from(i)) < cfg.max_samples)
+            .collect()
+    } else {
+        (0..n as u32).collect()
+    }
+}
+
 impl RandomForest {
+    /// Fit a forest on a worker's shard of binned rows (see
+    /// [`crate::distributed`]): trees are spread over `lanes` lanes of `comm`,
+    /// grown concurrently, and every statistic is reduced across workers, so
+    /// every worker returns the same forest.
+    pub(crate) fn fit_shard(
+        shard: ShardData<'_>,
+        task: ForestTask,
+        cfg: &ForestConfig,
+        comm: &dyn Communicator,
+        failure: &Failure,
+        lanes: usize,
+    ) -> Result<Self> {
+        validate_config(cfg)?;
+        let ShardData {
+            bins,
+            feature_bins,
+            specs,
+            y,
+            sample_weight,
+            offset,
+            total: _,
+            forced,
+        } = shard;
+        ensure_param!(
+            !matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_)),
+            "honest leaves are not available in distributed fits"
+        );
+        ensure_param!(
+            !cfg.store_leaf_targets,
+            "store_leaf_targets (quantile forests) is not available in distributed fits"
+        );
+        let n = bins.n_rows;
+        check_targets(y, n, task)?;
+        let k = task.n_outputs();
+        let (grad, hess) = forest_gradients(y, sample_weight, task, n);
+        let g = Gradients {
+            k,
+            grad: &grad,
+            hess: &hess,
+        };
+        let tree_cfg = TreeConfig {
+            l2: cfg.tree.l2.max(0.0),
+            ..cfg.tree.clone()
+        };
+        tree_cfg.check_monotone(bins.n_features(), &bins.is_categorical, k)?;
+        tree_cfg.check_interactions(bins.n_features())?;
+        let threads = parallel::resolve_threads(cfg.n_jobs);
+        let lanes = lanes.min(threads).min(cfg.n_trees).min(comm.lanes()).max(1);
+        let ctx = GrowContext {
+            bins,
+            feature_bins,
+            threads: (threads / lanes).max(1),
+        };
+        let mut master = Rng::new(cfg.seed);
+        let seeds: Vec<u64> = (0..cfg.n_trees).map(|_| master.next_u64()).collect();
+        // Lane `l` grows trees `l, l + lanes, ...` in order on every worker.
+        let grow_lane = |lane: usize| -> Vec<(usize, TreeModel)> {
+            let red = Lane {
+                forced,
+                ..Lane::new(comm, lane, failure)
+            };
+            (lane..cfg.n_trees)
+                .step_by(lanes)
+                .map(|t| {
+                    let rows = shard_rows(n, offset, cfg, seeds[t]);
+                    let mut rng = Rng::new(seeds[t]);
+                    (
+                        t,
+                        grow_tree_reduced(&tree_cfg, &ctx, &g, rows, &mut rng, &red).0,
+                    )
+                })
+                .collect()
+        };
+        let grown: Vec<(usize, TreeModel)> = if lanes == 1 {
+            grow_lane(0)
+        } else {
+            std::thread::scope(|s| {
+                let handles: Vec<_> = (0..lanes).map(|l| s.spawn(move || grow_lane(l))).collect();
+                handles
+                    .into_iter()
+                    .flat_map(|h| h.join().expect("tree lane panicked"))
+                    .collect()
+            })
+        };
+        failure.check()?;
+        let mut slots: Vec<Option<TreeModel>> = (0..cfg.n_trees).map(|_| None).collect();
+        for (t, tree) in grown {
+            slots[t] = Some(tree);
+        }
+        let trees: Vec<TreeModel> = slots
+            .into_iter()
+            .map(|t| t.expect("every tree is grown"))
+            .collect();
+
+        let red = Lane {
+            forced,
+            ..Lane::new(comm, 0, failure)
+        };
+        let oob_score = if cfg.oob_score {
+            let mut acc = vec![0.0; n * k];
+            let mut cnt = vec![0u32; n];
+            for (t, tree) in trees.iter().enumerate() {
+                let mut in_bag = vec![false; n];
+                for r in shard_rows(n, offset, cfg, seeds[t]) {
+                    in_bag[r as usize] = true;
+                }
+                for i in (0..n).filter(|&i| !in_bag[i]) {
+                    let v = tree.leaf_value(tree.leaf_index_binned(bins, i));
+                    for j in 0..k {
+                        acc[i * k + j] += v[j];
+                    }
+                    cnt[i] += 1;
+                }
+            }
+            let idx: Vec<usize> = (0..n).filter(|&i| cnt[i] > 0).collect();
+            let pred = |i: usize, j: usize| acc[i * k + j] / f64::from(cnt[i]);
+            match task {
+                ForestTask::Classification { .. } => {
+                    let hits = idx
+                        .iter()
+                        .filter(|&&i| {
+                            let p: Vec<f64> = (0..k).map(|j| pred(i, j)).collect();
+                            argmax(&p) == y[i] as usize
+                        })
+                        .count();
+                    let mut s = [hits as f64, idx.len() as f64];
+                    red.sum(&mut s);
+                    (s[1] > 0.0).then(|| s[0] / s[1])
+                }
+                ForestTask::Regression { .. } => {
+                    // Mean R² over targets, from reduced sums (two passes, as the
+                    // standalone metric: means first, then squared deviations).
+                    let mut s = vec![0.0; k + 1];
+                    for &i in &idx {
+                        for j in 0..k {
+                            s[j] += y[i * k + j];
+                        }
+                    }
+                    s[k] = idx.len() as f64;
+                    red.sum(&mut s);
+                    let count = s[k];
+                    let means: Vec<f64> = s[..k].iter().map(|v| v / count).collect();
+                    let mut d = vec![0.0; 2 * k];
+                    for &i in &idx {
+                        for j in 0..k {
+                            d[j] += (y[i * k + j] - pred(i, j)).powi(2);
+                            d[k + j] += (y[i * k + j] - means[j]).powi(2);
+                        }
+                    }
+                    red.sum(&mut d);
+                    (count > 0.0).then(|| {
+                        (0..k)
+                            .map(|j| {
+                                if d[k + j] > 0.0 {
+                                    1.0 - d[j] / d[k + j]
+                                } else {
+                                    0.0
+                                }
+                            })
+                            .sum::<f64>()
+                            / k as f64
+                    })
+                }
+            }
+        } else {
+            None
+        };
+        failure.check()?;
+        let feature_importances = super::gain_importances(&trees, bins.n_features());
+        Ok(Self {
+            task,
+            specs: specs.to_vec(),
+            trees,
+            feature_importances,
+            oob_score,
+            leaf_targets: Vec::new(),
+            bags: None,
+        })
+    }
+
     /// Fit a forest. `y` is row-major `n x n_targets` for regression, class codes
     /// for classification.
     pub fn fit(
@@ -211,42 +484,12 @@ impl RandomForest {
         task: ForestTask,
         cfg: &ForestConfig,
     ) -> Result<Self> {
-        cfg.tree.validate()?;
-        ensure_param!(cfg.n_trees >= 1, "n_trees must be >= 1");
-        ensure_param!(
-            cfg.max_samples > 0.0 && cfg.max_samples <= 1.0,
-            "max_samples must be in (0, 1]"
-        );
-        ensure_param!(
-            !cfg.oob_score || cfg.bootstrap,
-            "oob_score requires bootstrap=True"
-        );
+        validate_config(cfg)?;
         let n = ds.n_rows();
         ensure_data!(n > 0, "empty dataset");
-        let k = task.n_outputs();
-        ensure_data!(k >= 1, "need at least one output");
-        let y_len_ok = match task {
-            ForestTask::Regression { n_targets } => y.len() == n * n_targets,
-            ForestTask::Classification { .. } => y.len() == n,
-        };
-        ensure_data!(
-            y_len_ok,
-            "target length {} does not match {} rows",
-            y.len(),
-            n
-        );
-        ensure_data!(
-            y.iter().all(|v| v.is_finite()),
-            "target contains NaN or infinite values"
-        );
-        if let ForestTask::Classification { n_classes } = task {
-            ensure_data!(
-                y.iter()
-                    .all(|&v| v >= 0.0 && v.fract() == 0.0 && (v as usize) < n_classes),
-                "class codes must be integers in [0, n_classes)"
-            );
-        }
+        check_targets(y, n, task)?;
         crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
+        let k = task.n_outputs();
 
         let binning = BinningConfig {
             seed: cfg.seed,
@@ -255,20 +498,7 @@ impl RandomForest {
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
         let bins = binner.transform(ds, cfg.n_jobs)?;
 
-        let mut grad = vec![0.0; n * k];
-        let mut hess = vec![0.0; n * k];
-        for i in 0..n {
-            let w = sample_weight.map_or(1.0, |w| w[i]);
-            match task {
-                ForestTask::Regression { .. } => {
-                    for j in 0..k {
-                        grad[i * k + j] = -w * y[i * k + j];
-                    }
-                }
-                ForestTask::Classification { .. } => grad[i * k + y[i] as usize] = -w,
-            }
-            hess[i * k..(i + 1) * k].iter_mut().for_each(|h| *h = w);
-        }
+        let (grad, hess) = forest_gradients(y, sample_weight, task, n);
         let g = Gradients {
             k,
             grad: &grad,

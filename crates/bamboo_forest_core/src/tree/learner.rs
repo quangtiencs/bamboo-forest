@@ -15,6 +15,7 @@ use super::split::{
     leaf_values, score,
 };
 use crate::binning::{BinColumn, BinnedMatrix, FeatureBins};
+use crate::collective::{Local, Reducer};
 use crate::rng::Rng;
 
 /// Per-sample gradients and hessians, row-major `n_rows x k`.
@@ -197,6 +198,45 @@ fn totals_from_histogram(h: &Histogram, feature: usize, k: usize) -> Vec<f64> {
     t
 }
 
+/// Whether the rows of a node fall in more than one bin of each feature of `fs`,
+/// over every worker's rows: the bin range of this worker's `rows` is reduced
+/// (one reduction for all of `fs`).
+fn varies_everywhere(
+    bins: &BinnedMatrix,
+    fs: &[usize],
+    rows: &[u32],
+    red: &dyn Reducer,
+    threads: usize,
+) -> Vec<bool> {
+    let m = fs.len();
+    let threads = if rows.len().saturating_mul(m) < 1 << 16 {
+        1
+    } else {
+        threads
+    };
+    let ranges = crate::parallel::map_indexed(m, threads, |i| {
+        let col = &bins.columns[fs[i]];
+        let (mut lo, mut hi) = (usize::MAX, 0usize);
+        for &r in rows {
+            let b = col.get(r as usize);
+            lo = lo.min(b);
+            hi = hi.max(b);
+        }
+        (lo, hi)
+    });
+    // Minima, then negated maxima: one element-wise minimum.
+    let mut buf = vec![f64::INFINITY; 2 * m];
+    if !rows.is_empty() {
+        for (i, &(lo, hi)) in ranges.iter().enumerate() {
+            buf[i] = lo as f64;
+            buf[m + i] = -(hi as f64);
+        }
+    }
+    red.min(&mut buf);
+    // NaN (a failed reduction) compares false: nothing varies.
+    (0..m).map(|i| buf[i] < -buf[m + i]).collect()
+}
+
 /// Whether `rows` fall in more than one bin of `column` (a split can separate them).
 fn varies(column: &BinColumn, rows: &[u32]) -> bool {
     let Some((&first, rest)) = rows.split_first() else {
@@ -271,11 +311,27 @@ pub fn grow_tree_partitioned(
     cfg: &TreeConfig,
     ctx: &GrowContext<'_>,
     g: &Gradients<'_>,
+    rows: Vec<u32>,
+    rng: &mut Rng,
+) -> (TreeModel, LeafPartition) {
+    grow_tree_reduced(cfg, ctx, g, rows, rng, &Local)
+}
+
+/// [`grow_tree_partitioned`] on a shard of the rows: every statistic a decision
+/// depends on is reduced across workers with `red` (see [`crate::collective`]),
+/// so every worker grows the same tree. Honest leaves are not available when
+/// `red` is distributed (the caller rejects them).
+pub fn grow_tree_reduced(
+    cfg: &TreeConfig,
+    ctx: &GrowContext<'_>,
+    g: &Gradients<'_>,
     mut rows: Vec<u32>,
     rng: &mut Rng,
+    red: &dyn Reducer,
 ) -> (TreeModel, LeafPartition) {
     let estimate_rows = match cfg.leaf_estimation {
         LeafEstimation::Shared => None,
+        LeafEstimation::Honest(_) if red.is_distributed() => None,
         LeafEstimation::Honest(frac) if rows.len() >= 4 => {
             rng.shuffle(&mut rows);
             let n_est = ((rows.len() as f64) * frac).round() as usize;
@@ -297,6 +353,7 @@ pub fn grow_tree_partitioned(
             rng,
             &mut leaf_bounds,
             &mut part,
+            red,
         )),
         _ => TreeModel::Standard(grow_standard(
             cfg,
@@ -306,6 +363,7 @@ pub fn grow_tree_partitioned(
             rng,
             &mut leaf_bounds,
             &mut part,
+            red,
         )),
     };
     if let Some(est) = estimate_rows {
@@ -379,6 +437,7 @@ fn grow_standard(
     rng: &mut Rng,
     leaf_bounds: &mut Vec<Bounds>,
     leaf_rows: &mut LeafPartition,
+    red: &dyn Reducer,
 ) -> Tree {
     let k = g.k;
     let bins = ctx.bins;
@@ -408,8 +467,10 @@ fn grow_standard(
     };
 
     // Evaluate the best split of an open node (fills hist + best).
+    let dist = red.is_distributed();
     let evaluate = |open: &mut Open, rows: &[u32], rng: &mut Rng| {
-        let count = open.end - open.start;
+        // Rows in the node over every worker (this worker's count when alone).
+        let count = open.total[2 * k] as usize;
         if open.depth >= max_depth
             || count < cfg.min_samples_split
             || count < 2 * cfg.min_samples_leaf
@@ -425,12 +486,35 @@ fn grow_standard(
             // Features constant in the node do not count towards `max_features`:
             // skip them and draw others (in random order) until that many varying
             // ones are found, so sparse or one-hot columns do not stop a tree early.
+            // Distributed, whether a feature varies comes from the reduced bin
+            // ranges (one reduction for the drawn features, one for the others if
+            // needed), so every worker draws the same features.
             let target = features.len();
-            let varies = |f: &usize| varies(&bins.columns[*f], node_rows);
-            let mut chosen: Vec<usize> = features.iter().copied().filter(varies).collect();
+            let mut known = vec![false; if dist { n_features } else { 0 }];
+            if dist {
+                let v = varies_everywhere(bins, &features, node_rows, red, ctx.threads);
+                features.iter().zip(v).for_each(|(&f, b)| known[f] = b);
+            }
+            let varies = |known: &[bool], f: &usize| {
+                if dist {
+                    known[*f]
+                } else {
+                    varies(&bins.columns[*f], node_rows)
+                }
+            };
+            let mut chosen: Vec<usize> = features
+                .iter()
+                .copied()
+                .filter(|f| varies(&known, f))
+                .collect();
             if chosen.len() < target {
                 let mut rest: Vec<usize> =
                     pool.into_iter().filter(|f| !features.contains(f)).collect();
+                if dist {
+                    let v = varies_everywhere(bins, &rest, node_rows, red, ctx.threads);
+                    rest.iter().zip(v).for_each(|(&f, b)| known[f] = b);
+                }
+                let varies = |f: &usize| varies(&known, f);
                 while chosen.len() < target && !rest.is_empty() {
                     let picks = rng.sample_indices(rest.len(), target - chosen.len());
                     let batch: Vec<usize> = picks.iter().map(|&p| rest[p]).collect();
@@ -448,7 +532,9 @@ fn grow_standard(
         let hist_ok = open.hist.as_ref().is_some_and(|h| h.has_all(&features));
         if !hist_ok {
             let fs = if full_hist { &all_features } else { &features };
-            open.hist = Some(histogram::build(bins, fs, node_rows, g, ctx.threads));
+            let mut h = histogram::build(bins, fs, node_rows, g, ctx.threads);
+            histogram::reduce(std::slice::from_mut(&mut h), red);
+            open.hist = Some(h);
         }
         let hist = open.hist.as_ref().expect("histogram was just built");
         // Per-feature generators keep the result independent of the thread count.
@@ -488,7 +574,8 @@ fn grow_standard(
         }
     };
 
-    let root_total = totals(&rows, g);
+    let mut root_total = totals(&rows, g);
+    red.sum(&mut root_total);
     let root = new_node(&mut tree, &root_total);
     let mut root_open = Open {
         node: root,
@@ -544,17 +631,27 @@ fn grow_standard(
         let mid = open.start + nl;
         let left_rows = &rows[open.start..mid];
         let right_rows = &rows[mid..open.end];
-        let lt = totals(left_rows, g);
-        let rt = totals(right_rows, g);
+        let mut lt = totals(left_rows, g);
+        let mut rt = totals(right_rows, g);
+        if dist {
+            let mut both = [lt, rt].concat();
+            red.sum(&mut both);
+            rt = both.split_off(2 * k + 1);
+            lt = both;
+        }
         // Subtraction trick: build the smaller child, derive the larger one.
         let (lh, rh) = match open.hist.take() {
             Some(parent) if full_hist => {
-                if left_rows.len() <= right_rows.len() {
-                    let small = histogram::build(bins, &all_features, left_rows, g, ctx.threads);
+                if lt[2 * k] <= rt[2 * k] {
+                    let mut small =
+                        histogram::build(bins, &all_features, left_rows, g, ctx.threads);
+                    histogram::reduce(std::slice::from_mut(&mut small), red);
                     let big = parent.subtract(&small);
                     (Some(small), Some(big))
                 } else {
-                    let small = histogram::build(bins, &all_features, right_rows, g, ctx.threads);
+                    let mut small =
+                        histogram::build(bins, &all_features, right_rows, g, ctx.threads);
+                    histogram::reduce(std::slice::from_mut(&mut small), red);
                     let big = parent.subtract(&small);
                     (Some(big), Some(small))
                 }
@@ -726,6 +823,7 @@ fn grow_oblivious(
     rng: &mut Rng,
     leaf_bounds: &mut Vec<Bounds>,
     leaf_rows: &mut LeafPartition,
+    red: &dyn Reducer,
 ) -> ObliviousTree {
     let k = g.k;
     let s = 2 * k + 1;
@@ -738,7 +836,9 @@ fn grow_oblivious(
 
     // Segments of `rows`, indexed by leaf id.
     let mut segs: Vec<(usize, usize)> = vec![(0, rows.len())];
-    let root_hist = histogram::build(bins, &all_features, &rows, g, ctx.threads);
+    let dist = red.is_distributed();
+    let mut root_hist = histogram::build(bins, &all_features, &rows, g, ctx.threads);
+    histogram::reduce(std::slice::from_mut(&mut root_hist), red);
     let mut hists: Vec<Histogram> = vec![root_hist.clone()];
     let mut seg_totals: Vec<Vec<f64>> = vec![totals_from_histogram(&root_hist, 0, k)];
     let mut seg_bounds: Vec<Bounds> = vec![Bounds::NONE];
@@ -797,7 +897,7 @@ fn grow_oblivious(
                     .iter()
                     .zip(&segs)
                     .map(|(h, &(st, en))| {
-                        if (en - st) * 4 < m {
+                        if !dist && (en - st) * 4 < m {
                             let mut v: Vec<usize> = rows[st..en]
                                 .iter()
                                 .map(|&r| bins.get(r as usize, f))
@@ -1049,25 +1149,36 @@ fn grow_oblivious(
             new_segs[i] = (st, mid);
             new_segs[i + n_old] = (mid, en);
         }
+        // Rows of every new segment, over every worker when distributed.
+        let mut counts: Vec<f64> = new_segs.iter().map(|&(a, b)| (b - a) as f64).collect();
+        if dist {
+            red.sum(&mut counts);
+        }
+        let small_is_left: Vec<bool> = (0..n_old).map(|i| counts[i] <= counts[i + n_old]).collect();
         if splits.len() + 1 == depth {
             // Last level: children are leaves, only their totals are needed.
             segs = new_segs;
             // The smaller child is summed, its sibling is the parent minus it.
+            let small_of = |i: usize| if small_is_left[i] { i } else { i + n_old };
+            let mut smalls: Vec<f64> = (0..n_old)
+                .flat_map(|i| {
+                    let (st, en) = segs[small_of(i)];
+                    totals(&rows[st..en], g)
+                })
+                .collect();
+            if dist {
+                red.sum(&mut smalls);
+            }
             let mut child_totals = vec![Vec::new(); n_old * 2];
-            for i in 0..n_old {
-                let (l, r) = (segs[i], segs[i + n_old]);
-                let (small, big) = if l.1 - l.0 <= r.1 - r.0 {
-                    (i, i + n_old)
-                } else {
-                    (i + n_old, i)
-                };
-                let t = totals(&rows[segs[small].0..segs[small].1], g);
-                child_totals[big] = if segs[big].0 == segs[big].1 {
+            for (i, t) in smalls.chunks_exact(s).enumerate() {
+                let small = small_of(i);
+                let big = if small == i { i + n_old } else { i };
+                child_totals[big] = if counts[big] == 0.0 {
                     vec![0.0; 2 * k + 1]
                 } else {
-                    seg_totals[i].iter().zip(&t).map(|(p, c)| p - c).collect()
+                    seg_totals[i].iter().zip(t).map(|(p, c)| p - c).collect()
                 };
-                child_totals[small] = t;
+                child_totals[small] = t.to_vec();
             }
             let parent_totals = std::mem::replace(&mut seg_totals, child_totals);
             seg_bounds = child_bounds(cfg, cand.feature, &seg_bounds, &seg_totals, &parent_totals);
@@ -1077,9 +1188,6 @@ fn grow_oblivious(
         }
         // Build the smaller child of every segment in one parallel pass, derive the
         // larger ones by subtraction.
-        let small_is_left: Vec<bool> = (0..n_old)
-            .map(|i| new_segs[i].1 - new_segs[i].0 <= new_segs[i + n_old].1 - new_segs[i + n_old].0)
-            .collect();
         let small_sets: Vec<&[u32]> = (0..n_old)
             .map(|i| {
                 let (st, en) = if small_is_left[i] {
@@ -1091,8 +1199,23 @@ fn grow_oblivious(
             })
             .collect();
         let parents = std::mem::take(&mut hists);
-        let children =
-            histogram::build_children(bins, &all_features, &small_sets, &parents, g, ctx.threads);
+        let children = if dist {
+            // The smaller children are reduced (one reduction for the level)
+            // before their siblings are derived from them.
+            let mut smalls =
+                histogram::build_many(bins, &all_features, &small_sets, g, ctx.threads);
+            histogram::reduce(&mut smalls, red);
+            smalls
+                .into_iter()
+                .zip(&parents)
+                .map(|(small, parent)| {
+                    let big = parent.subtract(&small);
+                    (small, big)
+                })
+                .collect()
+        } else {
+            histogram::build_children(bins, &all_features, &small_sets, &parents, g, ctx.threads)
+        };
         drop(parents);
         let mut new_hists: Vec<Option<Histogram>> = vec![None; n_old * 2];
         for (i, (small, big)) in children.into_iter().enumerate() {
@@ -1113,10 +1236,10 @@ fn grow_oblivious(
             &mut seg_totals,
             hists
                 .iter()
-                .zip(&segs)
-                .map(|(h, &(st, en))| {
+                .zip(&counts)
+                .map(|(h, &count)| {
                     // Empty segments get exact zeros, not subtraction round-off.
-                    if st == en {
+                    if count == 0.0 {
                         vec![0.0; 2 * k + 1]
                     } else {
                         totals_from_histogram(h, 0, k)

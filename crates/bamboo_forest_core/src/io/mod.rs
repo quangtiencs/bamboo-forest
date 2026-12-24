@@ -60,6 +60,56 @@ pub enum Model {
     Pipeline(Box<Pipelined>),
 }
 
+const PLAN_MAGIC: &[u8; 8] = b"BFPLAN01";
+
+/// Serialise the plan of a distributed fit (`crate::distributed::Plan`): the
+/// model kind, its parameters, the features and their bins. Plans only travel
+/// between the workers of one fit, so their layout is not versioned like models.
+pub(crate) fn encode_plan(
+    kind: &str,
+    params: &str,
+    specs: &[crate::data::FeatureSpec],
+    binner: &crate::binning::Binner,
+) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.bytes(PLAN_MAGIC);
+    w.str(kind);
+    w.str(params);
+    codec::encode_specs(&mut w, specs);
+    codec::encode_binner(&mut w, binner);
+    let sum = fnv1a(&w.buf);
+    w.u64(sum);
+    w.buf
+}
+
+/// Inverse of [`encode_plan`].
+pub(crate) fn decode_plan(
+    bytes: &[u8],
+) -> Result<(
+    String,
+    String,
+    Vec<crate::data::FeatureSpec>,
+    crate::binning::Binner,
+)> {
+    let bad = |m: &str| BambooForestError::Format(format!("distributed plan: {m}"));
+    if bytes.len() < PLAN_MAGIC.len() + 8 || &bytes[..PLAN_MAGIC.len()] != PLAN_MAGIC {
+        return Err(bad("not a plan"));
+    }
+    let (body, sum) = bytes.split_at(bytes.len() - 8);
+    if fnv1a(body) != u64::from_le_bytes(sum.try_into().expect("8 bytes")) {
+        return Err(bad("checksum mismatch"));
+    }
+    let mut r = Reader::new(&body[PLAN_MAGIC.len()..]);
+    let kind = r.str()?;
+    let params = r.str()?;
+    let specs = codec::decode_specs(&mut r)?;
+    let binner = codec::decode_binner(&mut r)?;
+    if !r.is_empty() || binner.features.len() != specs.len() {
+        return Err(bad("inconsistent layout"));
+    }
+    Ok((kind, params, specs, binner))
+}
+
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {

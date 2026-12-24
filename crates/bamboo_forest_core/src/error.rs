@@ -15,6 +15,8 @@ pub enum BambooForestError {
     Format(String),
     /// The feature is designed but not implemented yet.
     Unsupported(String),
+    /// Workers of a distributed fit could not exchange data (see `collective`).
+    Communication(String),
 }
 
 impl fmt::Display for BambooForestError {
@@ -25,6 +27,7 @@ impl fmt::Display for BambooForestError {
             Self::NotFitted(m) => write!(f, "not fitted: {m}"),
             Self::Format(m) => write!(f, "model format error: {m}"),
             Self::Unsupported(m) => write!(f, "unsupported: {m}"),
+            Self::Communication(m) => write!(f, "communication error: {m}"),
         }
     }
 }
@@ -40,6 +43,7 @@ impl BambooForestError {
             Self::NotFitted(m) => Self::NotFitted(format!("{context}: {m}")),
             Self::Format(m) => Self::Format(format!("{context}: {m}")),
             Self::Unsupported(m) => Self::Unsupported(format!("{context}: {m}")),
+            Self::Communication(m) => Self::Communication(format!("{context}: {m}")),
         }
     }
 }

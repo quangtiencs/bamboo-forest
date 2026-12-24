@@ -19,6 +19,10 @@ Architecture
                            ▼
           binning · encoding · data (strided views) · rng · parallel · io
 
+   distributed (plan · shard · fit) ── collective (allreduce over lanes:
+   in-process / TCP ring) ── reached from every model through tree::learner's
+   Reducer; framework bindings (Spark, ...) only start workers (ADR-25)
+
 Rules
 -----
 

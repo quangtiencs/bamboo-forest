@@ -1,0 +1,498 @@
+//! Distributed fits grow the model a single machine grows from all the rows.
+
+use super::*;
+use crate::api;
+use crate::collective::{InProc, Listener, Single, Tcp, TcpOptions};
+use crate::data::{CategoricalView, ColumnData, NumericView};
+use crate::rng::Rng;
+
+/// Rows of a regression / classification problem: three numerical features
+/// (one with missing values) and a 5-category feature.
+struct Data {
+    x: Vec<Vec<f64>>,
+    c: Vec<i32>,
+    y_reg: Vec<f64>,
+    y_cls: Vec<f64>,
+    y_multi: Vec<f64>,
+    w: Vec<f64>,
+}
+
+fn data(n: usize, seed: u64) -> Data {
+    let mut rng = Rng::new(seed);
+    let x: Vec<Vec<f64>> = (0..3)
+        .map(|j| {
+            (0..n)
+                .map(|_| {
+                    let v = rng.normal();
+                    if j == 2 && rng.next_f64() < 0.1 {
+                        f64::NAN
+                    } else {
+                        v
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let c: Vec<i32> = (0..n).map(|_| rng.below(5) as i32).collect();
+    let y_reg: Vec<f64> = (0..n)
+        .map(|i| {
+            let x2 = if x[2][i].is_nan() { 0.5 } else { x[2][i] };
+            x[0][i] * 2.0
+                + (x[1][i] * 3.0).sin()
+                + 0.5 * x2
+                + 0.3 * f64::from(c[i])
+                + 0.1 * rng.normal()
+        })
+        .collect();
+    let y_cls = y_reg
+        .iter()
+        .map(|&v| f64::from(u8::from(v > 0.5)))
+        .collect();
+    let y_multi = y_reg
+        .iter()
+        .map(|&v| {
+            if v < -0.5 {
+                0.0
+            } else if v < 1.0 {
+                1.0
+            } else {
+                2.0
+            }
+        })
+        .collect();
+    let w = (0..n).map(|_| 0.5 + rng.next_f64()).collect();
+    Data {
+        x,
+        c,
+        y_reg,
+        y_cls,
+        y_multi,
+        w,
+    }
+}
+
+fn dataset(d: &Data, rows: std::ops::Range<usize>) -> Dataset<'_> {
+    let mut ds = Dataset::new();
+    for (j, col) in d.x.iter().enumerate() {
+        ds.push(
+            format!("x{j}"),
+            ColumnData::Numerical(NumericView::from_f64(&col[rows.clone()])),
+        )
+        .unwrap();
+    }
+    ds.push(
+        "c",
+        ColumnData::Categorical(CategoricalView::from_i32(&d.c[rows], 5)),
+    )
+    .unwrap();
+    ds
+}
+
+/// Contiguous shards of `0..n` for `world` workers (sizes deliberately uneven,
+/// one may be empty).
+fn shards(n: usize, world: usize) -> Vec<std::ops::Range<usize>> {
+    let mut cuts = vec![0];
+    for r in 1..world {
+        cuts.push((n * r * r / (world * world)).min(n));
+    }
+    cuts.push(n);
+    cuts.windows(2).map(|w| w[0]..w[1]).collect()
+}
+
+/// Fit `kind` on `world` in-process workers, each pushing its rows in chunks.
+fn fit_workers(
+    d: &Data,
+    y: &[f64],
+    y_width: usize,
+    weighted: bool,
+    kind: &str,
+    params: &str,
+    world: usize,
+    eval: Option<(&Dataset<'_>, &[f64])>,
+) -> Result<Vec<Model>> {
+    let n = d.c.len();
+    let plan = Plan::fit(kind, &dataset(d, 0..n), params)?;
+    let plan = Plan::from_bytes(&plan.to_bytes())?;
+    let comms = InProc::group(world, 4);
+    let opts = FitOptions {
+        force_distributed: true,
+        ..FitOptions::default()
+    };
+    std::thread::scope(|s| {
+        let handles: Vec<_> = comms
+            .iter()
+            .zip(shards(n, world))
+            .map(|(comm, rows)| {
+                let plan = &plan;
+                s.spawn(move || {
+                    let mut shard = Shard::new(plan)?;
+                    // Chunks of 97 rows, as a framework streams batches.
+                    let mut at = rows.start;
+                    while at < rows.end {
+                        let end = (at + 97).min(rows.end);
+                        let w = weighted.then(|| &d.w[at..end]);
+                        shard.push(
+                            plan,
+                            &dataset(d, at..end),
+                            &y[at * y_width..end * y_width],
+                            w,
+                        )?;
+                        at = end;
+                    }
+                    let ev = eval.map(|(data, y)| api::Eval {
+                        data,
+                        y,
+                        sample_weight: None,
+                        y_upper: None,
+                    });
+                    fit(plan, &shard, ev, comm, &opts)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+fn predict(m: &Model, ds: &Dataset<'_>) -> Vec<f64> {
+    api::predict(m, ds, "predict", None, 1).unwrap().0
+}
+
+fn assert_close(a: &[f64], b: &[f64], tol: f64, what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}");
+    let worst = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs() / (1.0 + y.abs()))
+        .fold(0.0, f64::max);
+    assert!(worst <= tol, "{what}: max relative difference {worst}");
+}
+
+/// Every worker holds the same model; it predicts like `reference`.
+fn check(models: &[Model], reference: &Model, ds: &Dataset<'_>, tol: f64, what: &str) {
+    let first = &models[0];
+    for m in models {
+        assert_eq!(m, first, "{what}: workers disagree");
+    }
+    assert_close(&predict(first, ds), &predict(reference, ds), tol, what);
+}
+
+fn standalone(d: &Data, y: &[f64], weighted: bool, kind: &str, params: &str) -> Model {
+    let n = d.c.len();
+    let w = weighted.then_some(&d.w[..]);
+    api::fit(
+        kind,
+        &dataset(d, 0..n),
+        Some(y),
+        w,
+        None,
+        None,
+        params,
+        None,
+    )
+    .unwrap()
+}
+
+#[test]
+fn forests_without_row_sampling_match_the_standalone_fit() {
+    let d = data(1500, 1);
+    let all = dataset(&d, 0..1500);
+    for (task, y, extra) in [
+        ("regression", &d.y_reg, ""),
+        ("classification", &d.y_multi, r#","n_outputs":3"#),
+    ] {
+        // max_features < all: features are drawn at every node, so the draws
+        // (and the "does this feature vary" checks) must agree across workers.
+        // Leaves of at least 25 rows: in tiny nodes several splits often tie
+        // exactly, and summation order (different with workers) picks among them.
+        let params = format!(
+            r#"{{"task":"{task}","n_trees":12,"bootstrap":false,"max_features":"sqrt",
+                "min_samples_leaf":25,"max_depth":8,"seed":5{extra}}}"#
+        );
+        let reference = standalone(&d, y, true, "forest", &params);
+        for world in [1, 3, 4] {
+            let models = fit_workers(&d, y, 1, true, "forest", &params, world, None).unwrap();
+            check(
+                &models,
+                &reference,
+                &all,
+                1e-9,
+                &format!("{task}, {world} workers"),
+            );
+        }
+    }
+}
+
+#[test]
+fn bootstrap_forests_do_not_depend_on_the_number_of_workers() {
+    let d = data(1200, 2);
+    let all = dataset(&d, 0..1200);
+    let params = r#"{"task":"classification","n_outputs":2,"n_trees":16,"oob_score":true,
+                     "max_samples":0.7,"min_samples_leaf":10,"seed":3}"#;
+    let one = fit_workers(&d, &d.y_cls, 1, false, "forest", params, 1, None).unwrap();
+    for world in [2, 5] {
+        let many = fit_workers(&d, &d.y_cls, 1, false, "forest", params, world, None).unwrap();
+        check(&many, &one[0], &all, 1e-9, &format!("{world} workers"));
+        let (Model::Forest(a), Model::Forest(b)) = (&many[0], &one[0]) else {
+            panic!("forests expected");
+        };
+        assert!((a.oob_score.unwrap() - b.oob_score.unwrap()).abs() < 1e-12);
+        assert!(a.oob_score.unwrap() > 0.8, "oob {:?}", a.oob_score);
+    }
+    // Statistically the Poisson bootstrap matches the standalone one.
+    let reference = standalone(&d, &d.y_cls, false, "forest", params);
+    let (Model::Forest(a), Model::Forest(b)) = (&one[0], &reference) else {
+        panic!("forests expected");
+    };
+    assert!((a.oob_score.unwrap() - b.oob_score.unwrap()).abs() < 0.03);
+}
+
+#[test]
+fn regression_forest_oob_score_is_reduced_exactly() {
+    let d = data(900, 3);
+    let params =
+        r#"{"task":"regression","n_trees":10,"oob_score":true,"min_samples_leaf":20,"seed":1}"#;
+    let one = fit_workers(&d, &d.y_reg, 1, true, "forest", params, 1, None).unwrap();
+    let many = fit_workers(&d, &d.y_reg, 1, true, "forest", params, 3, None).unwrap();
+    let (Model::Forest(a), Model::Forest(b)) = (&one[0], &many[0]) else {
+        panic!("forests expected");
+    };
+    assert!((a.oob_score.unwrap() - b.oob_score.unwrap()).abs() < 1e-9);
+    assert!(a.oob_score.unwrap() > 0.5);
+}
+
+#[test]
+fn boosting_without_row_sampling_matches_the_standalone_fit() {
+    let d = data(1500, 4);
+    let all = dataset(&d, 0..1500);
+    // `random_strength` draws noise only for candidates with a positive gain:
+    // with monotone constraints too, gains within rounding of zero decide the
+    // draws, so that combination is left out (its model is equally valid).
+    let cases: [(&str, &[f64], &str); 8] = [
+        ("noise", &d.y_reg, r#""random_strength":0.5"#),
+        ("oblivious", &d.y_reg, r#""growth":"oblivious""#),
+        (
+            "depthwise",
+            &d.y_reg,
+            r#""growth":"depthwise","max_depth":5"#,
+        ),
+        (
+            "leafwise",
+            &d.y_reg,
+            r#""growth":"leafwise","max_leaves":20,"max_depth":null"#,
+        ),
+        ("binary", &d.y_cls, r#""loss":"log_loss""#),
+        (
+            "multiclass",
+            &d.y_multi,
+            r#""loss":"log_loss","n_classes":3"#,
+        ),
+        // Quantile losses: exact reduced quantiles for the initial score and
+        // the refitted leaves.
+        (
+            "quantile",
+            &d.y_reg,
+            r#""loss":"quantile","loss_param":0.7"#,
+        ),
+        ("monotone", &d.y_reg, r#""monotone_constraints":"1,0,0,0""#),
+    ];
+    for (what, y, extra) in cases {
+        let params =
+            format!(r#"{{"n_iter":25,"subsample":1.0,"cat_encoding":"native","seed":2,{extra}}}"#);
+        let reference = standalone(&d, y, true, "boost", &params);
+        for world in [2, 3] {
+            let models = fit_workers(&d, y, 1, true, "boost", &params, world, None).unwrap();
+            check(
+                &models,
+                &reference,
+                &all,
+                1e-7,
+                &format!("{what}, {world} workers"),
+            );
+        }
+    }
+}
+
+#[test]
+fn sampled_boosting_does_not_depend_on_the_number_of_workers() {
+    let d = data(1500, 5);
+    let all = dataset(&d, 0..1500);
+    for sampling in ["uniform", "mvs"] {
+        let params = format!(
+            r#"{{"n_iter":30,"subsample":0.6,"sampling":"{sampling}","cat_encoding":"native",
+                "seed":9}}"#
+        );
+        let one = fit_workers(&d, &d.y_reg, 1, false, "boost", &params, 1, None).unwrap();
+        for world in [2, 4] {
+            let many = fit_workers(&d, &d.y_reg, 1, false, "boost", &params, world, None).unwrap();
+            check(
+                &many,
+                &one[0],
+                &all,
+                1e-7,
+                &format!("{sampling}, {world} workers"),
+            );
+        }
+    }
+}
+
+#[test]
+fn early_stopping_stops_where_the_standalone_fit_stops() {
+    let d = data(1600, 6);
+    let train = dataset(&d, 0..1200);
+    let valid = dataset(&d, 1200..1600);
+    let params = r#"{"n_iter":400,"learning_rate":0.3,"early_stopping_rounds":10,
+                     "subsample":1.0,"cat_encoding":"native","seed":1}"#;
+    let y_valid = &d.y_reg[1200..1600];
+    let reference = api::fit(
+        "boost",
+        &train,
+        Some(&d.y_reg[..1200]),
+        None,
+        None,
+        Some(api::Eval {
+            data: &valid,
+            y: y_valid,
+            sample_weight: None,
+            y_upper: None,
+        }),
+        params,
+        None,
+    )
+    .unwrap();
+    let head = Data {
+        x: d.x.iter().map(|c| c[..1200].to_vec()).collect(),
+        c: d.c[..1200].to_vec(),
+        y_reg: d.y_reg[..1200].to_vec(),
+        y_cls: Vec::new(),
+        y_multi: Vec::new(),
+        w: Vec::new(),
+    };
+    let models = fit_workers(
+        &head,
+        &head.y_reg,
+        1,
+        false,
+        "boost",
+        params,
+        3,
+        Some((&valid, y_valid)),
+    )
+    .unwrap();
+    let (Model::Boost(a), Model::Boost(b)) = (&models[0], &reference) else {
+        panic!("boosters expected");
+    };
+    assert!(b.trees.len() < 400, "the reference stops early");
+    assert_eq!(a.best_iteration, b.best_iteration);
+    assert_close(&a.eval_history, &b.eval_history, 1e-7, "eval history");
+}
+
+#[test]
+fn unsupported_parameters_are_named_before_any_work() {
+    let d = data(200, 7);
+    let ds = dataset(&d, 0..200);
+    let err = |kind: &str, params: &str| Plan::fit(kind, &ds, params).unwrap_err().to_string();
+    assert!(
+        err(
+            "boost",
+            r#"{"boosting_type":"ordered","cat_encoding":"native"}"#
+        )
+        .contains("ordered")
+    );
+    assert!(err("boost", r#"{"cat_encoding":"target"}"#).contains("cat_encoding='native'"));
+    assert!(err("forest", r#"{"store_leaf_targets":true}"#).contains("store_leaf_targets"));
+    assert!(err("forest", r#"{"honest":true}"#).contains("honest"));
+    assert!(err("forest", r#"{"binning":"exact"}"#).contains("exact"));
+    assert!(err("isolation", "{}").contains("forest"));
+    // Five categories stay native splits under "auto".
+    assert!(Plan::fit("boost", &ds, "{}").is_ok());
+}
+
+#[test]
+fn every_worker_reports_the_same_first_problem() {
+    let d = data(600, 8);
+    let mut y = d.y_cls.clone();
+    y[500] = 2.0; // not a binary label, on the last worker only
+    let results = fit_workers(
+        &d,
+        &y,
+        1,
+        false,
+        "boost",
+        r#"{"loss":"log_loss","cat_encoding":"native"}"#,
+        3,
+        None,
+    );
+    let err = results.unwrap_err().to_string();
+    assert!(err.contains("worker 2") && err.contains("binary"), "{err}");
+}
+
+#[test]
+fn a_memory_limit_too_small_for_one_tree_fails_on_every_worker() {
+    let d = data(600, 9);
+    let n = 600;
+    let plan = Plan::fit("forest", &dataset(&d, 0..n), r#"{"n_trees":4}"#).unwrap();
+    let mut shard = Shard::new(&plan).unwrap();
+    shard
+        .push(&plan, &dataset(&d, 0..n), &d.y_reg, None)
+        .unwrap();
+    assert!(shard.memory_bytes() >= n * (4 + 8));
+    let opts = FitOptions {
+        memory_limit: Some(1000),
+        ..FitOptions::default()
+    };
+    let err = fit(&plan, &shard, None, &Single, &opts)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("memory_limit"), "{err}");
+    // A generous limit fits.
+    let opts = FitOptions {
+        memory_limit: Some(1 << 30),
+        ..FitOptions::default()
+    };
+    assert!(fit(&plan, &shard, None, &Single, &opts).is_ok());
+}
+
+#[test]
+fn workers_connected_by_tcp_grow_the_same_model() {
+    let d = data(800, 10);
+    let n = 800;
+    let params = r#"{"n_iter":15,"cat_encoding":"native","seed":4}"#;
+    let plan = Plan::fit("boost", &dataset(&d, 0..n), params).unwrap();
+    let world = 3;
+    let listeners: Vec<Listener> = (0..world)
+        .map(|_| Listener::bind("127.0.0.1:0", "127.0.0.1").unwrap())
+        .collect();
+    let peers: Vec<String> = listeners.iter().map(|l| l.address().to_string()).collect();
+    let topts = TcpOptions {
+        lanes: 2,
+        timeout: std::time::Duration::from_secs(30),
+        session: 1,
+    };
+    let models: Vec<Model> = std::thread::scope(|s| {
+        let handles: Vec<_> = listeners
+            .into_iter()
+            .zip(shards(n, world))
+            .enumerate()
+            .map(|(rank, (l, rows))| {
+                let (plan, peers, d) = (&plan, &peers, &d);
+                s.spawn(move || {
+                    let comm = Tcp::connect(l, rank, peers, &topts).unwrap();
+                    let mut shard = Shard::new(plan).unwrap();
+                    shard
+                        .push(plan, &dataset(d, rows.clone()), &d.y_reg[rows], None)
+                        .unwrap();
+                    fit(plan, &shard, None, &comm, &FitOptions::default()).unwrap()
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let inproc = fit_workers(&d, &d.y_reg, 1, false, "boost", params, world, None).unwrap();
+    check(
+        &models,
+        &inproc[0],
+        &dataset(&d, 0..n),
+        1e-12,
+        "tcp vs in-process",
+    );
+}

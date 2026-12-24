@@ -239,6 +239,61 @@ impl Loss {
         }
     }
 
+    /// [`Self::init_score`] over the rows of every worker of a distributed fit:
+    /// weighted sums are reduced with `red`, quantiles found by an exact reduced
+    /// search ([`crate::collective::weighted_quantiles`]).
+    pub fn init_score_reduced(
+        &self,
+        y: &[f64],
+        w: Option<&[f64]>,
+        red: &dyn crate::collective::Reducer,
+    ) -> Vec<f64> {
+        let tw = self.target_width();
+        let n = y.len() / tw;
+        let wt = |i: usize| w.map_or(1.0, |w| w[i]);
+        // Σ w·y per target column, then Σ w.
+        let weighted_means = |cols: usize| -> Vec<f64> {
+            let mut sums = vec![0.0; cols + 1];
+            for i in 0..n {
+                for j in 0..cols {
+                    sums[j] += wt(i) * y[i * cols + j];
+                }
+                sums[cols] += wt(i);
+            }
+            red.sum(&mut sums);
+            let total = sums[cols].max(f64::MIN_POSITIVE);
+            sums[..cols].iter().map(|s| s / total).collect()
+        };
+        let quantile = |alpha: f64| {
+            let mut groups = vec![(0..n).map(|i| (y[i], wt(i))).collect::<Vec<_>>()];
+            crate::collective::weighted_quantiles(red, &mut groups, alpha)[0]
+        };
+        match *self {
+            Self::MultiSquaredError { n_outputs: k } => weighted_means(k),
+            Self::SquaredError => weighted_means(1),
+            Self::AbsoluteError | Self::Huber { .. } => vec![quantile(0.5)],
+            Self::Quantile { alpha } => vec![quantile(alpha)],
+            Self::Poisson | Self::Gamma | Self::Tweedie { .. } => {
+                vec![weighted_means(1)[0].max(1e-12).ln()]
+            }
+            Self::BinaryLogLoss | Self::CrossEntropy => {
+                let p = weighted_means(1)[0].clamp(1e-12, 1.0 - 1e-12);
+                vec![(p / (1.0 - p)).ln()]
+            }
+            Self::MultiLogLoss { n_classes } => {
+                let mut counts = vec![0.0; n_classes];
+                for (i, &v) in y.iter().enumerate() {
+                    counts[v as usize] += wt(i);
+                }
+                red.sum(&mut counts);
+                let total: f64 = counts.iter().sum();
+                let logs: Vec<f64> = counts.iter().map(|c| (c / total).max(1e-12).ln()).collect();
+                let m = logs.iter().sum::<f64>() / n_classes as f64;
+                logs.iter().map(|l| l - m).collect()
+            }
+        }
+    }
+
     /// Fill `grad` / `hess` (row-major `n x k`) for raw scores `raw` and
     /// targets `y` (`n x target_width()`).
     pub fn gradients(

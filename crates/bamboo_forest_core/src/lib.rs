@@ -13,11 +13,14 @@
 //! * [`geo`] — geometry (WKT / WKB / GeoJSON, containment and distances) for
 //!   geographic features.
 //! * [`io`] — the native binary model format.
+//! * [`collective`], [`distributed`] — fitting on rows split across workers.
 #![forbid(unsafe_code)]
 
 pub mod api;
 pub mod binning;
+pub mod collective;
 pub mod data;
+pub mod distributed;
 pub mod distribution;
 pub mod encoding;
 pub mod error;

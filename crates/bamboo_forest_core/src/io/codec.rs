@@ -1,5 +1,6 @@
 //! Primitive and structural encoders / decoders of the binary format.
 
+use crate::binning::{Binner, FeatureBins};
 use crate::data::{FeatureKind, FeatureSpec};
 use crate::distribution::{Distribution, Multivariate, MvFamily, Positive};
 use crate::encoding::OrderedTargetEncoder;
@@ -156,7 +157,7 @@ fn bad(what: &str) -> BambooForestError {
 
 // ----- building blocks -------------------------------------------------------
 
-fn encode_specs(w: &mut Writer, specs: &[FeatureSpec]) {
+pub(super) fn encode_specs(w: &mut Writer, specs: &[FeatureSpec]) {
     w.len(specs.len());
     for s in specs {
         w.str(&s.name);
@@ -173,7 +174,7 @@ fn encode_specs(w: &mut Writer, specs: &[FeatureSpec]) {
     }
 }
 
-fn decode_specs(r: &mut Reader<'_>) -> Result<Vec<FeatureSpec>> {
+pub(super) fn decode_specs(r: &mut Reader<'_>) -> Result<Vec<FeatureSpec>> {
     let n = r.len(13)?;
     (0..n)
         .map(|_| {
@@ -188,6 +189,58 @@ fn decode_specs(r: &mut Reader<'_>) -> Result<Vec<FeatureSpec>> {
             Ok(FeatureSpec { name, kind })
         })
         .collect()
+}
+
+/// Bin layouts of a [`Binner`] (distributed-fit plans).
+pub(super) fn encode_binner(w: &mut Writer, b: &Binner) {
+    w.len(b.features.len());
+    for f in &b.features {
+        match f {
+            FeatureBins::Numerical { edges } => {
+                w.u8(0);
+                w.f64s(edges);
+            }
+            FeatureBins::Categorical {
+                code_to_bin,
+                n_value_bins,
+            } => {
+                w.u8(1);
+                w.u32s(code_to_bin);
+                w.u32(*n_value_bins);
+            }
+        }
+    }
+}
+
+pub(super) fn decode_binner(r: &mut Reader<'_>) -> Result<Binner> {
+    let n = r.len(1)?;
+    let mut features = Vec::with_capacity(n);
+    for _ in 0..n {
+        features.push(match r.u8()? {
+            0 => {
+                let edges = r.f64s()?;
+                if !edges.windows(2).all(|e| e[0] < e[1]) || edges.len() + 2 > 65_536 {
+                    return Err(bad("bin edges"));
+                }
+                FeatureBins::Numerical { edges }
+            }
+            1 => {
+                let code_to_bin = r.u32s()?;
+                let n_value_bins = r.u32()?;
+                if n_value_bins as usize + 1 > 65_536
+                    || code_to_bin.iter().any(|&b| b > n_value_bins)
+                {
+                    return Err(bad("categorical bins"));
+                }
+                FeatureBins::Categorical {
+                    code_to_bin,
+                    n_value_bins,
+                }
+            }
+            _ => return Err(bad("bin layout")),
+        });
+    }
+    Ok(Binner { features })
 }
 
 fn encode_bitset(w: &mut Writer, b: &Bitset) {

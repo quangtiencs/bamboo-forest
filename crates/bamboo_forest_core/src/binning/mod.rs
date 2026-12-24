@@ -339,6 +339,66 @@ impl Binner {
         })
     }
 
+    /// An empty matrix with the layout of these bins (rows are added by
+    /// [`Self::transform_append`]).
+    pub fn empty_matrix(&self) -> BinnedMatrix {
+        BinnedMatrix {
+            columns: self
+                .features
+                .iter()
+                .map(|fb| {
+                    if fb.n_bins() <= 256 {
+                        BinColumn::U8(Vec::new())
+                    } else {
+                        BinColumn::U16(Vec::new())
+                    }
+                })
+                .collect(),
+            n_bins: self.features.iter().map(FeatureBins::n_bins).collect(),
+            is_categorical: self
+                .features
+                .iter()
+                .map(FeatureBins::is_categorical)
+                .collect(),
+            n_rows: 0,
+        }
+    }
+
+    /// Discretise `ds` and append its rows to `out` (from [`Self::empty_matrix`]),
+    /// one chunk at a time: the raw chunk can be dropped right after.
+    pub fn transform_append(
+        &self,
+        ds: &Dataset<'_>,
+        out: &mut BinnedMatrix,
+        n_jobs: i32,
+    ) -> Result<()> {
+        crate::error::ensure_data!(
+            ds.n_features() == self.features.len() && out.columns.len() == self.features.len(),
+            "expected {} features, got {}",
+            self.features.len(),
+            ds.n_features()
+        );
+        let n = ds.n_rows();
+        let threads = parallel::resolve_threads(n_jobs);
+        let threads = if n * ds.n_features() < 1 << 16 {
+            1
+        } else {
+            threads
+        };
+        let mut work: Vec<(usize, &mut BinColumn)> = out.columns.iter_mut().enumerate().collect();
+        parallel::for_each_chunk_mut(&mut work, 1, threads, |_, item| {
+            let (j, col) = (item[0].0, &mut *item[0].1);
+            let fb = &self.features[j];
+            let column = ds.column(j);
+            match col {
+                BinColumn::U8(v) => v.extend((0..n).map(|r| fb.bin_of(column, r) as u8)),
+                BinColumn::U16(v) => v.extend((0..n).map(|r| fb.bin_of(column, r) as u16)),
+            }
+        });
+        out.n_rows += n;
+        Ok(())
+    }
+
     /// Kinds implied by the bins (used for schema checks).
     pub fn kinds(&self) -> Vec<FeatureKind> {
         self.features

@@ -49,6 +49,10 @@ Implemented
   text tokenised by the pipeline, with word n-grams (text input in JavaScript,
   ADR-20); Arrow tables as input through the PyCapsule interface, zero-copy for
   primitive columns (ADR-21).
+* Distributed fits of random forests and boosting (ADR-25): exact reductions over
+  workers connected by a std-only TCP ring (``collective``), counter-based row
+  sampling independent of the number of workers, binning on the driver from a
+  sample, a per-worker memory limit (:doc:`../algorithms/distributed`).
 * Example gallery (``examples/plot_*.py``, ``make gallery``): twelve figures shown
   in the README, each script run by the tests.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
@@ -70,6 +74,15 @@ Trees / boosting
    (CatBoost's log-linear rule was tried: no consistent gain, so the default
    stays 0.08); faster oblivious levels
    (histogram pooling).
+Distributed fits
+   Dask and Ray front ends (the core and the framework-neutral Python layer are
+   ready: a front end starts workers and exchanges listener addresses); local
+   subtrees for deep forests (PLANET's in-memory phase: once a node is small,
+   gather its rows on one worker instead of reducing a histogram per node);
+   one reduction per level for depth-wise trees; ``float32`` histogram messages;
+   isolation forests, embeddings and density forests (trees on samples);
+   distributed versions of the rejected features where an exact form exists
+   (honest leaves, quantile forests).
 Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density

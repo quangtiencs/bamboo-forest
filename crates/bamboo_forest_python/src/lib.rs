@@ -15,7 +15,7 @@ use bamboo_forest_core::data::{
 use bamboo_forest_core::features::FeaturePipeline;
 use bamboo_forest_core::io::Model;
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
-use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
+use pyo3::exceptions::{PyConnectionError, PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyList, PyTuple};
 
@@ -28,6 +28,7 @@ fn to_py_err(e: BambooForestError) -> PyErr {
         BambooForestError::NotFitted(_) | BambooForestError::Format(_) => {
             PyRuntimeError::new_err(e.to_string())
         }
+        BambooForestError::Communication(_) => PyConnectionError::new_err(e.to_string()),
     }
 }
 

@@ -5,6 +5,7 @@
 
 use super::learner::Gradients;
 use crate::binning::{BinColumn, BinnedMatrix};
+use crate::collective::Reducer;
 use crate::parallel;
 
 /// Histograms of a node for a subset of the features.
@@ -46,6 +47,35 @@ impl Histogram {
         Histogram {
             k: self.k,
             per_feature,
+        }
+    }
+}
+
+/// Sum histograms across workers in one reduction (nothing when `red` is not
+/// distributed). Every worker holds the same features, so the layouts agree.
+pub fn reduce(hists: &mut [Histogram], red: &dyn Reducer) {
+    if !red.is_distributed() {
+        return;
+    }
+    let len: usize = hists
+        .iter()
+        .flat_map(|h| h.per_feature.iter().flatten())
+        .map(Vec::len)
+        .sum();
+    let mut buf = Vec::with_capacity(len);
+    for h in hists.iter() {
+        h.per_feature
+            .iter()
+            .flatten()
+            .for_each(|v| buf.extend_from_slice(v));
+    }
+    red.sum(&mut buf);
+    let mut at = 0;
+    for h in hists.iter_mut() {
+        for v in h.per_feature.iter_mut().flatten() {
+            let n = v.len();
+            v.copy_from_slice(&buf[at..at + n]);
+            at += n;
         }
     }
 }

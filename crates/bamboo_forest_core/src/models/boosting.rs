@@ -6,8 +6,12 @@
 
 use super::cat_encoding::{CatEncoding, StatsConfig, TargetEncoding};
 use super::ordered::OrderedState;
-use crate::binning::{BinnedMatrix, Binner, BinningConfig};
+use crate::binning::{BinnedMatrix, Binner, BinningConfig, FeatureBins};
+use crate::collective::{
+    Communicator, Failure, Lane, Local, Reducer, RowIds, uniform_at, weighted_quantiles,
+};
 use crate::data::{ColumnData, Dataset, FeatureSpec};
+use crate::distributed::ShardData;
 use crate::error::{Result, ensure_data, ensure_param};
 use crate::metrics::{EarlyStopping, Metric};
 use crate::objective::{Loss, weighted_quantile};
@@ -15,7 +19,7 @@ use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
 use crate::tree::{
-    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_partitioned, split,
+    Gradients, GrowthPolicy, LeafEstimation, TreeConfig, TreeModel, grow_tree_reduced, split,
 };
 
 /// Row sampling of each boosting iteration.
@@ -63,30 +67,79 @@ impl BoostingType {
     }
 }
 
-/// MVS keep probabilities for `n` rows with `k` outputs; their sum is
-/// `subsample · n` (up to rows capped at 1).
-fn mvs_probabilities(grad: &[f64], hess: &[f64], k: usize, subsample: f64) -> Vec<f64> {
-    let n = grad.len() / k;
+/// MVS scores `sqrt(|g|² + λ |h|²)` of the rows, given `(Σ|g|, Σh)`.
+fn mvs_scores(grad: &[f64], hess: &[f64], k: usize, sg: f64, sh: f64) -> Vec<f64> {
     // λ = (Σ|g| / Σh)²: the squared magnitude of a root Newton step, so that
     // the hessian term matters exactly where gradients are small.
-    let (sg, sh) = grad
-        .iter()
-        .zip(hess)
-        .fold((0.0, 0.0), |(a, b), (g, h)| (a + g.abs(), b + h));
     let lambda = if sh > 0.0 { (sg / sh).powi(2) } else { 0.0 };
-    let score: Vec<f64> = (0..n)
+    (0..grad.len() / k)
         .map(|i| {
             let (g, h) = (&grad[i * k..(i + 1) * k], &hess[i * k..(i + 1) * k]);
             (g.iter().map(|v| v * v).sum::<f64>() + lambda * h.iter().map(|v| v * v).sum::<f64>())
                 .sqrt()
         })
-        .collect();
+        .collect()
+}
+
+/// `(Σ|g|, Σh)`.
+fn mvs_sums(grad: &[f64], hess: &[f64]) -> (f64, f64) {
+    grad.iter()
+        .zip(hess)
+        .fold((0.0, 0.0), |(a, b), (g, h)| (a + g.abs(), b + h))
+}
+
+/// MVS keep probabilities for `n` rows with `k` outputs; their sum is
+/// `subsample · n` (up to rows capped at 1).
+fn mvs_probabilities(grad: &[f64], hess: &[f64], k: usize, subsample: f64) -> Vec<f64> {
+    let n = grad.len() / k;
+    let (sg, sh) = mvs_sums(grad, hess);
+    let score = mvs_scores(grad, hess, k, sg, sh);
     // μ with Σ min(1, ĝ/μ) = target: rows above μ are kept surely; the rest share
     // the remaining budget in proportion to ĝ. Solved on an evenly strided
     // subset of at most 16 384 scores (the 1 / p reweighting keeps split scores
     // unbiased whatever μ is; only the expected sample size is approximate).
     let stride = n.div_ceil(1 << 14).max(1);
-    let mut sorted: Vec<f64> = score.iter().step_by(stride).copied().collect();
+    let sorted: Vec<f64> = score.iter().step_by(stride).copied().collect();
+    mvs_keep(&score, sorted, subsample)
+}
+
+/// [`mvs_probabilities`] of a worker's rows: the sums are reduced and μ is
+/// solved on the same strided subset of the global row numbers, gathered from
+/// every worker (so one worker holding all rows gives the standalone result).
+fn mvs_probabilities_shard(
+    grad: &[f64],
+    hess: &[f64],
+    k: usize,
+    subsample: f64,
+    red: &dyn Reducer,
+    offset: u64,
+    total: usize,
+) -> Vec<f64> {
+    let (sg, sh) = mvs_sums(grad, hess);
+    let mut sums = [sg, sh];
+    red.sum(&mut sums);
+    let score = mvs_scores(grad, hess, k, sums[0], sums[1]);
+    let stride = total.div_ceil(1 << 14).max(1) as u64;
+    let mut mine = Vec::new();
+    for (i, v) in score.iter().enumerate() {
+        if (offset + i as u64) % stride == 0 {
+            mine.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    let Some(all) = red.gather(&mine) else {
+        return vec![1.0; score.len()];
+    };
+    let sorted: Vec<f64> = all
+        .iter()
+        .flat_map(|b| b.chunks_exact(8))
+        .map(|c| f64::from_le_bytes(c.try_into().expect("8-byte chunk")))
+        .collect();
+    mvs_keep(&score, sorted, subsample)
+}
+
+/// Keep probabilities `min(1, score / μ)`, μ solved on `sorted` (any order).
+fn mvs_keep(score: &[f64], mut sorted: Vec<f64>, subsample: f64) -> Vec<f64> {
+    let n = score.len();
     let target = subsample * sorted.len() as f64;
     sorted.sort_unstable_by(|a, b| b.total_cmp(a));
     let mut tail: f64 = sorted.iter().sum();
@@ -229,7 +282,478 @@ fn add_tree_binned(
     });
 }
 
+/// Validate the parameters every fit checks first.
+fn validate_config(cfg: &BoostConfig) -> Result<()> {
+    cfg.tree.validate()?;
+    ensure_param!(cfg.n_iter >= 1, "n_iter must be >= 1");
+    ensure_param!(cfg.learning_rate > 0.0, "learning_rate must be > 0");
+    ensure_param!(
+        cfg.subsample > 0.0 && cfg.subsample <= 1.0,
+        "subsample must be in (0, 1]"
+    );
+    Ok(())
+}
+
+/// Held-out rows, binned with the training bins.
+#[derive(Debug)]
+pub(crate) struct EvalBinned<'a> {
+    pub bins: BinnedMatrix,
+    pub y: &'a [f64],
+    pub sample_weight: Option<&'a [f64]>,
+}
+
+/// What the boosting loop learns.
+#[derive(Debug)]
+pub(crate) struct Trained {
+    pub base_score: Vec<f64>,
+    pub trees: Vec<TreeModel>,
+    pub history: Vec<f64>,
+    pub best_iteration: Option<usize>,
+}
+
+/// The boosting loop on binned rows: the whole data set (`ids` = `Local`, `red`
+/// = `Local`) or a worker's shard of it (statistics reduced with `red`).
+pub(crate) fn train(
+    cfg: &BoostConfig,
+    mut tree_cfg: TreeConfig,
+    bins: &BinnedMatrix,
+    feature_bins: &[FeatureBins],
+    y: &[f64],
+    sample_weight: Option<&[f64]>,
+    eval: Option<&EvalBinned<'_>>,
+    ids: RowIds,
+    red: &dyn Reducer,
+) -> Result<Trained> {
+    let n = bins.n_rows;
+    let k = cfg.loss.n_outputs();
+    let tw = cfg.loss.target_width();
+    let threads = parallel::resolve_threads(cfg.n_jobs);
+    let dist = red.is_distributed();
+    let ctx = GrowContext {
+        bins,
+        feature_bins,
+        threads,
+    };
+
+    let base_score = if dist {
+        cfg.loss.init_score_reduced(y, sample_weight, red)
+    } else {
+        cfg.loss.init_score(y, sample_weight)
+    };
+    let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
+
+    let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
+    ensure_param!(
+        tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
+        "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
+        metric.name()
+    );
+    let mut eval_state = match eval {
+        Some(e) => {
+            ensure_data!(
+                e.y.len() == e.bins.n_rows * tw,
+                "eval target length mismatch"
+            );
+            let er: Vec<f64> = (0..e.bins.n_rows)
+                .flat_map(|_| base_score.iter().copied())
+                .collect();
+            Some((&e.bins, er))
+        }
+        None => None,
+    };
+    let mut stopper = cfg
+        .early_stopping_rounds
+        .map(|p| EarlyStopping::new(p, cfg.tolerance, metric.higher_is_better()));
+
+    // Leaf refitting: absolute error and quantile losses without monotone
+    // constraints (refitted values would ignore the constraints' bounds).
+    let refit_alpha = match cfg.loss {
+        Loss::AbsoluteError if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(0.5),
+        Loss::Quantile { alpha } if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(alpha),
+        _ => None,
+    };
+    let mut grad = vec![0.0; n * k];
+    let mut hess = vec![0.0; n * k];
+    let mut rng = Rng::new(cfg.seed);
+    let mut ordered = if cfg.boosting_type == BoostingType::Ordered {
+        ensure_param!(cfg.n_permutations >= 1, "n_permutations must be >= 1");
+        ensure_param!(
+            !matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_)),
+            "boosting_type='ordered' does not support honest trees"
+        );
+        ensure_param!(
+            !tree_cfg.has_monotone(),
+            "boosting_type='ordered' does not support monotone constraints"
+        );
+        ensure_param!(
+            cfg.sampling != Sampling::Mvs || cfg.subsample >= 1.0,
+            "boosting_type='ordered' supports uniform sampling only"
+        );
+        let mut perm_rng = Rng::new(cfg.seed ^ 0x0BDE_5EED_0BDE_5EED);
+        Some(OrderedState::new(
+            y,
+            sample_weight,
+            &base_score,
+            tw,
+            cfg.n_permutations,
+            &mut perm_rng,
+        ))
+    } else {
+        None
+    };
+    let (mut ograd, mut ohess) = match ordered {
+        Some(_) => (vec![0.0; n * k], vec![0.0; n * k]),
+        None => (Vec::new(), Vec::new()),
+    };
+    let mut trees = Vec::with_capacity(cfg.n_iter);
+    let mut history = Vec::new();
+    let mut best_iteration = None;
+
+    for it in 0..cfg.n_iter {
+        // Element-wise, so chunking cannot change the result.
+        const CHUNK: usize = 8192;
+        parallel::for_each_chunk_pair_mut(
+            &mut grad,
+            &mut hess,
+            CHUNK * k,
+            CHUNK * k,
+            if n >= 4 * CHUNK { threads } else { 1 },
+            |ci, gc, hc| {
+                let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
+                cfg.loss.gradients(
+                    &y[st * tw..en * tw],
+                    &raw[st * k..en * k],
+                    sample_weight.map(|w| &w[st..en]),
+                    gc,
+                    hc,
+                );
+            },
+        );
+        // Sampled rows grow the tree; the others (`unsampled`) are scored by
+        // traversal, the sampled ones from the leaf partition of the growth.
+        let mut unsampled: Vec<u32> = Vec::new();
+        let keep = match cfg.sampling {
+            Sampling::Mvs if cfg.subsample < 1.0 => Some(match ids {
+                RowIds::Local => mvs_probabilities(&grad, &hess, k, cfg.subsample),
+                RowIds::Shard { offset, total } => {
+                    mvs_probabilities_shard(&grad, &hess, k, cfg.subsample, red, offset, total)
+                }
+            }),
+            _ => None,
+        };
+        let rows: Vec<u32> = if cfg.subsample < 1.0 {
+            let mut r = Vec::with_capacity(n);
+            // Standalone rows draw in sequence; a shard's rows draw from
+            // their global numbers, whatever worker holds them.
+            let shard_seed = match ids {
+                RowIds::Local => None,
+                RowIds::Shard { offset, .. } => Some((rng.next_u64(), offset)),
+            };
+            for i in 0..n as u32 {
+                let p = keep.as_ref().map_or(cfg.subsample, |q| q[i as usize]);
+                let u = match shard_seed {
+                    None => rng.next_f64(),
+                    Some((seed, offset)) => uniform_at(seed, offset + u64::from(i)),
+                };
+                if u < p {
+                    r.push(i);
+                } else {
+                    unsampled.push(i);
+                }
+            }
+            let mut sampled = [r.len() as f64];
+            red.sum(&mut sampled);
+            if sampled[0] < 2.0 {
+                unsampled.clear();
+                (0..n as u32).collect()
+            } else {
+                r
+            }
+        } else {
+            (0..n as u32).collect()
+        };
+        if let Some(q) = &keep
+            && !unsampled.is_empty()
+        {
+            for &r in &rows {
+                let (r, inv) = (r as usize, 1.0 / q[r as usize]);
+                grad[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
+                hess[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
+            }
+        }
+        if let Some(st) = &ordered {
+            st.gradients(it % st.len(), cfg.loss, &mut ograd, &mut ohess);
+        }
+        let g = match ordered {
+            Some(_) => Gradients {
+                k,
+                grad: &ograd,
+                hess: &ohess,
+            },
+            None => Gradients {
+                k,
+                grad: &grad,
+                hess: &hess,
+            },
+        };
+        if cfg.random_strength > 0.0 {
+            let (g2, h): (f64, f64) = grad
+                .iter()
+                .zip(&hess)
+                .fold((0.0, 0.0), |(a, b), (g, h)| (a + g * g, b + h));
+            let mut sums = [g2, h];
+            red.sum(&mut sums);
+            let [g2, h] = sums;
+            let m = (ids.total(n) as f64).ln() - it as f64 * cfg.learning_rate;
+            let fade = 1.0 / (1.0 + (-m).exp());
+            tree_cfg.score_noise = cfg.random_strength * g2 / h.max(f64::MIN_POSITIVE) * fade;
+        }
+        let mut tree_rng = rng.fork(it as u64);
+        let (mut tree, partition) =
+            grow_tree_reduced(&tree_cfg, &ctx, &g, rows, &mut tree_rng, red);
+        if red.failed() {
+            break;
+        }
+        let honest = matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_));
+        if ordered.is_some() {
+            // The structure came from ordered gradients; the leaf values are
+            // Newton steps over the ordinary gradients of the rows in each leaf.
+            let values = tree.leaf_values_mut();
+            let mut e = vec![0.0; 2 * k + 1];
+            for &(leaf, st, en) in &partition.leaves {
+                e.iter_mut().for_each(|v| *v = 0.0);
+                for &r in &partition.rows[st..en] {
+                    let r = r as usize;
+                    for c in 0..k {
+                        e[c] += grad[r * k + c];
+                        e[k + c] += hess[r * k + c];
+                    }
+                    e[2 * k] += 1.0;
+                }
+                let leaf = leaf as usize;
+                split::leaf_values(
+                    &e,
+                    k,
+                    tree_cfg.l1,
+                    tree_cfg.l2,
+                    &mut values[leaf * k..(leaf + 1) * k],
+                );
+            }
+        }
+        if let Some(alpha) = refit_alpha
+            && !honest
+        {
+            // Residual quantile of the rows that grew each leaf (MVS rows keep
+            // their inverse-probability weights).
+            let n_leaves = tree.n_leaves();
+            let values = tree.leaf_values_mut();
+            // Distributed, every leaf's residuals are collected for one exact
+            // reduced quantile search over all leaves.
+            let mut groups: Vec<Vec<(f64, f64)>> =
+                vec![Vec::new(); if dist { n_leaves } else { 0 }];
+            for &(leaf, st, en) in &partition.leaves {
+                let rows = &partition.rows[st..en];
+                let res: Vec<f64> = rows
+                    .iter()
+                    .map(|&r| y[r as usize] - raw[r as usize])
+                    .collect();
+                let w: Option<Vec<f64>> = (sample_weight.is_some() || keep.is_some()).then(|| {
+                    rows.iter()
+                        .map(|&r| {
+                            let r = r as usize;
+                            let inv = match &keep {
+                                Some(q) if !unsampled.is_empty() => 1.0 / q[r],
+                                _ => 1.0,
+                            };
+                            sample_weight.map_or(1.0, |w| w[r]) * inv
+                        })
+                        .collect()
+                });
+                if dist {
+                    let ws = w.as_deref();
+                    groups[leaf as usize].extend(
+                        res.iter()
+                            .enumerate()
+                            .map(|(j, &v)| (v, ws.map_or(1.0, |w| w[j]))),
+                    );
+                } else {
+                    values[leaf as usize] = weighted_quantile(&res, w.as_deref(), alpha);
+                }
+            }
+            if dist {
+                let q = weighted_quantiles(red, &mut groups, alpha);
+                values.copy_from_slice(&q);
+            }
+        }
+        tree.scale(cfg.learning_rate);
+        if !honest && partition.len() + unsampled.len() == n {
+            for &(leaf, st, en) in &partition.leaves {
+                let v = tree.leaf_value(leaf as usize);
+                for &r in &partition.rows[st..en] {
+                    let r = r as usize;
+                    for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
+                        *a += b;
+                    }
+                }
+            }
+            let mut leaves = vec![0u32; unsampled.len()];
+            tree.leaf_indices_binned(bins, |j| unsampled[j] as usize, &mut leaves);
+            for (&r, &leaf) in unsampled.iter().zip(&leaves) {
+                let r = r as usize;
+                let v = tree.leaf_value(leaf as usize);
+                for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
+                    *a += b;
+                }
+            }
+        } else {
+            add_tree_binned(&tree, bins, &mut raw, k, threads);
+        }
+        if let Some(st) = ordered.as_mut() {
+            let mut leaf_of = vec![0u32; n];
+            tree.leaf_indices_binned(bins, |j| j, &mut leaf_of);
+            st.update(
+                cfg.loss,
+                &leaf_of,
+                tree.n_leaves(),
+                tree_cfg.l1,
+                tree_cfg.l2,
+                cfg.learning_rate,
+            );
+        }
+        if let Some((eb, er)) = eval_state.as_mut() {
+            add_tree_binned(&tree, eb, er, k, threads);
+            let e = eval.expect("eval state implies eval set");
+            let mut pred = er.clone();
+            cfg.loss.transform(&mut pred);
+            let score = if tw > 1 {
+                // Multi-output regression: the metric pools every target.
+                let w: Option<Vec<f64>> = e
+                    .sample_weight
+                    .map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
+                metric.evaluate(e.y, &pred, 1, w.as_deref())
+            } else {
+                metric.evaluate(e.y, &pred, k, e.sample_weight)
+            };
+            history.push(score);
+            trees.push(tree);
+            if let Some(s) = stopper.as_mut() {
+                let stop = s.update(it, score);
+                best_iteration = Some(s.best_iteration);
+                if stop {
+                    break;
+                }
+            }
+        } else {
+            trees.push(tree);
+        }
+    }
+    if let Some(b) = best_iteration {
+        trees.truncate(b + 1);
+    }
+    Ok(Trained {
+        base_score,
+        trees,
+        history,
+        best_iteration,
+    })
+}
+
 impl Booster {
+    /// Fit on a worker's shard of binned rows (see [`crate::distributed`]):
+    /// statistics are reduced across the workers of `comm`, so every worker
+    /// returns the same model. `eval` is the same held-out data on every worker
+    /// (every worker scores it, so they all stop at the same iteration).
+    pub(crate) fn fit_shard(
+        shard: ShardData<'_>,
+        eval: Option<EvalSet<'_, '_>>,
+        binner: &Binner,
+        cfg: &BoostConfig,
+        comm: &dyn Communicator,
+        failure: &Failure,
+    ) -> Result<Self> {
+        validate_config(cfg)?;
+        ensure_param!(
+            cfg.boosting_type == BoostingType::Plain,
+            "boosting_type='ordered' is not available in distributed fits"
+        );
+        ensure_param!(
+            !matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_)),
+            "honest leaves are not available in distributed fits"
+        );
+        let ShardData {
+            bins,
+            feature_bins,
+            specs,
+            y,
+            sample_weight,
+            offset,
+            total,
+            forced,
+        } = shard;
+        let n = bins.n_rows;
+        let tw = cfg.loss.target_width();
+        ensure_data!(
+            y.len() == n * tw,
+            "target length {} != {} rows x {} outputs",
+            y.len(),
+            n,
+            tw
+        );
+        cfg.loss.validate(y)?;
+        let k = cfg.loss.n_outputs();
+        let tree_cfg = cfg.tree.clone();
+        tree_cfg.check_monotone(bins.n_features(), &bins.is_categorical, k)?;
+        tree_cfg.check_interactions(bins.n_features())?;
+        let eval_binned = match &eval {
+            Some(e) => {
+                e.data.check_schema(specs)?;
+                crate::data::check_sample_weight(
+                    e.sample_weight,
+                    e.data.n_rows(),
+                    "eval sample_weight",
+                )?;
+                Some(EvalBinned {
+                    bins: binner.transform(e.data, cfg.n_jobs)?,
+                    y: e.y,
+                    sample_weight: e.sample_weight,
+                })
+            }
+            None => None,
+        };
+        let red = Lane {
+            forced,
+            ..Lane::new(comm, 0, failure)
+        };
+        let Trained {
+            base_score,
+            trees,
+            history,
+            best_iteration,
+        } = train(
+            cfg,
+            tree_cfg,
+            bins,
+            feature_bins,
+            y,
+            sample_weight,
+            eval_binned.as_ref(),
+            RowIds::Shard { offset, total },
+            &red,
+        )?;
+        failure.check()?;
+        let feature_importances = super::gain_importances(&trees, bins.n_features());
+        Ok(Self {
+            loss: cfg.loss,
+            specs: specs.to_vec(),
+            base_score,
+            trees,
+            best_iteration,
+            eval_history: history,
+            feature_importances,
+            cat_encoding: TargetEncoding::default(),
+        })
+    }
+
     /// Fit the model.
     pub fn fit(
         ds: &Dataset<'_>,
@@ -238,13 +762,7 @@ impl Booster {
         eval: Option<EvalSet<'_, '_>>,
         cfg: &BoostConfig,
     ) -> Result<Self> {
-        cfg.tree.validate()?;
-        ensure_param!(cfg.n_iter >= 1, "n_iter must be >= 1");
-        ensure_param!(cfg.learning_rate > 0.0, "learning_rate must be > 0");
-        ensure_param!(
-            cfg.subsample > 0.0 && cfg.subsample <= 1.0,
-            "subsample must be in (0, 1]"
-        );
+        validate_config(cfg)?;
         let n = ds.n_rows();
         ensure_data!(n > 0, "empty dataset");
         // Multi-output regression targets are row-major `n x target_width`.
@@ -259,7 +777,6 @@ impl Booster {
         cfg.loss.validate(y)?;
         crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
         let k = cfg.loss.n_outputs();
-        let threads = parallel::resolve_threads(cfg.n_jobs);
         ensure_param!(cfg.cat_prior_weight > 0.0, "cat_prior_weight must be > 0");
         ensure_param!(
             cfg.cat_priors.iter().all(|p| p.is_finite()),
@@ -360,286 +877,30 @@ impl Booster {
         }
         let binner = Binner::fit(ds, &binning, cfg.n_jobs)?;
         let bins = binner.transform(ds, cfg.n_jobs)?;
-        let ctx = GrowContext {
-            bins: &bins,
-            feature_bins: &binner.features,
-            threads,
-        };
-
-        let base_score = cfg.loss.init_score(y, sample_weight);
-        let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
-
-        let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
-        ensure_param!(
-            tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
-            "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
-            metric.name()
-        );
-        let mut eval_state = match (&eval, eval_data) {
-            (Some(e), Some(edata)) => {
-                ensure_data!(
-                    e.y.len() == edata.n_rows() * tw,
-                    "eval target length mismatch"
-                );
-                let eb = binner.transform(edata, cfg.n_jobs)?;
-                let er: Vec<f64> = (0..edata.n_rows())
-                    .flat_map(|_| base_score.iter().copied())
-                    .collect();
-                Some((eb, er))
-            }
+        let eval_binned = match (&eval, eval_data) {
+            (Some(e), Some(edata)) => Some(EvalBinned {
+                bins: binner.transform(edata, cfg.n_jobs)?,
+                y: e.y,
+                sample_weight: e.sample_weight,
+            }),
             _ => None,
         };
-        let mut stopper = cfg
-            .early_stopping_rounds
-            .map(|p| EarlyStopping::new(p, cfg.tolerance, metric.higher_is_better()));
-
-        // Leaf refitting: absolute error and quantile losses without monotone
-        // constraints (refitted values would ignore the constraints' bounds).
-        let refit_alpha = match cfg.loss {
-            Loss::AbsoluteError if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(0.5),
-            Loss::Quantile { alpha } if cfg.leaf_refit && !tree_cfg.has_monotone() => Some(alpha),
-            _ => None,
-        };
-        let mut grad = vec![0.0; n * k];
-        let mut hess = vec![0.0; n * k];
-        let mut rng = Rng::new(cfg.seed);
-        let mut ordered = if cfg.boosting_type == BoostingType::Ordered {
-            ensure_param!(cfg.n_permutations >= 1, "n_permutations must be >= 1");
-            ensure_param!(
-                !matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_)),
-                "boosting_type='ordered' does not support honest trees"
-            );
-            ensure_param!(
-                !tree_cfg.has_monotone(),
-                "boosting_type='ordered' does not support monotone constraints"
-            );
-            ensure_param!(
-                cfg.sampling != Sampling::Mvs || cfg.subsample >= 1.0,
-                "boosting_type='ordered' supports uniform sampling only"
-            );
-            let mut perm_rng = Rng::new(cfg.seed ^ 0x0BDE_5EED_0BDE_5EED);
-            Some(OrderedState::new(
-                y,
-                sample_weight,
-                &base_score,
-                tw,
-                cfg.n_permutations,
-                &mut perm_rng,
-            ))
-        } else {
-            None
-        };
-        let (mut ograd, mut ohess) = match ordered {
-            Some(_) => (vec![0.0; n * k], vec![0.0; n * k]),
-            None => (Vec::new(), Vec::new()),
-        };
-        let mut trees = Vec::with_capacity(cfg.n_iter);
-        let mut history = Vec::new();
-        let mut best_iteration = None;
-
-        for it in 0..cfg.n_iter {
-            // Element-wise, so chunking cannot change the result.
-            const CHUNK: usize = 8192;
-            parallel::for_each_chunk_pair_mut(
-                &mut grad,
-                &mut hess,
-                CHUNK * k,
-                CHUNK * k,
-                if n >= 4 * CHUNK { threads } else { 1 },
-                |ci, gc, hc| {
-                    let (st, en) = (ci * CHUNK, (ci * CHUNK + gc.len() / k).min(n));
-                    cfg.loss.gradients(
-                        &y[st * tw..en * tw],
-                        &raw[st * k..en * k],
-                        sample_weight.map(|w| &w[st..en]),
-                        gc,
-                        hc,
-                    );
-                },
-            );
-            // Sampled rows grow the tree; the others (`unsampled`) are scored by
-            // traversal, the sampled ones from the leaf partition of the growth.
-            let mut unsampled: Vec<u32> = Vec::new();
-            let keep = match cfg.sampling {
-                Sampling::Mvs if cfg.subsample < 1.0 => {
-                    Some(mvs_probabilities(&grad, &hess, k, cfg.subsample))
-                }
-                _ => None,
-            };
-            let rows: Vec<u32> = if cfg.subsample < 1.0 {
-                let mut r = Vec::with_capacity(n);
-                for i in 0..n as u32 {
-                    let p = keep.as_ref().map_or(cfg.subsample, |q| q[i as usize]);
-                    if rng.next_f64() < p {
-                        r.push(i);
-                    } else {
-                        unsampled.push(i);
-                    }
-                }
-                if r.len() < 2 {
-                    unsampled.clear();
-                    (0..n as u32).collect()
-                } else {
-                    r
-                }
-            } else {
-                (0..n as u32).collect()
-            };
-            if let Some(q) = &keep
-                && !unsampled.is_empty()
-            {
-                for &r in &rows {
-                    let (r, inv) = (r as usize, 1.0 / q[r as usize]);
-                    grad[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
-                    hess[r * k..(r + 1) * k].iter_mut().for_each(|v| *v *= inv);
-                }
-            }
-            if let Some(st) = &ordered {
-                st.gradients(it % st.len(), cfg.loss, &mut ograd, &mut ohess);
-            }
-            let g = match ordered {
-                Some(_) => Gradients {
-                    k,
-                    grad: &ograd,
-                    hess: &ohess,
-                },
-                None => Gradients {
-                    k,
-                    grad: &grad,
-                    hess: &hess,
-                },
-            };
-            if cfg.random_strength > 0.0 {
-                let (g2, h): (f64, f64) = grad
-                    .iter()
-                    .zip(&hess)
-                    .fold((0.0, 0.0), |(a, b), (g, h)| (a + g * g, b + h));
-                let m = (n as f64).ln() - it as f64 * cfg.learning_rate;
-                let fade = 1.0 / (1.0 + (-m).exp());
-                tree_cfg.score_noise = cfg.random_strength * g2 / h.max(f64::MIN_POSITIVE) * fade;
-            }
-            let mut tree_rng = rng.fork(it as u64);
-            let (mut tree, partition) =
-                grow_tree_partitioned(&tree_cfg, &ctx, &g, rows, &mut tree_rng);
-            let honest = matches!(tree_cfg.leaf_estimation, LeafEstimation::Honest(_));
-            if ordered.is_some() {
-                // The structure came from ordered gradients; the leaf values are
-                // Newton steps over the ordinary gradients of the rows in each leaf.
-                let values = tree.leaf_values_mut();
-                let mut e = vec![0.0; 2 * k + 1];
-                for &(leaf, st, en) in &partition.leaves {
-                    e.iter_mut().for_each(|v| *v = 0.0);
-                    for &r in &partition.rows[st..en] {
-                        let r = r as usize;
-                        for c in 0..k {
-                            e[c] += grad[r * k + c];
-                            e[k + c] += hess[r * k + c];
-                        }
-                        e[2 * k] += 1.0;
-                    }
-                    let leaf = leaf as usize;
-                    split::leaf_values(
-                        &e,
-                        k,
-                        tree_cfg.l1,
-                        tree_cfg.l2,
-                        &mut values[leaf * k..(leaf + 1) * k],
-                    );
-                }
-            }
-            if let Some(alpha) = refit_alpha
-                && !honest
-            {
-                // Residual quantile of the rows that grew each leaf (MVS rows keep
-                // their inverse-probability weights).
-                let values = tree.leaf_values_mut();
-                for &(leaf, st, en) in &partition.leaves {
-                    let rows = &partition.rows[st..en];
-                    let res: Vec<f64> = rows
-                        .iter()
-                        .map(|&r| y[r as usize] - raw[r as usize])
-                        .collect();
-                    let w: Option<Vec<f64>> =
-                        (sample_weight.is_some() || keep.is_some()).then(|| {
-                            rows.iter()
-                                .map(|&r| {
-                                    let r = r as usize;
-                                    let inv = match &keep {
-                                        Some(q) if !unsampled.is_empty() => 1.0 / q[r],
-                                        _ => 1.0,
-                                    };
-                                    sample_weight.map_or(1.0, |w| w[r]) * inv
-                                })
-                                .collect()
-                        });
-                    values[leaf as usize] = weighted_quantile(&res, w.as_deref(), alpha);
-                }
-            }
-            tree.scale(cfg.learning_rate);
-            if !honest && partition.len() + unsampled.len() == n {
-                for &(leaf, st, en) in &partition.leaves {
-                    let v = tree.leaf_value(leaf as usize);
-                    for &r in &partition.rows[st..en] {
-                        let r = r as usize;
-                        for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
-                            *a += b;
-                        }
-                    }
-                }
-                let mut leaves = vec![0u32; unsampled.len()];
-                tree.leaf_indices_binned(&bins, |j| unsampled[j] as usize, &mut leaves);
-                for (&r, &leaf) in unsampled.iter().zip(&leaves) {
-                    let r = r as usize;
-                    let v = tree.leaf_value(leaf as usize);
-                    for (a, b) in raw[r * k..(r + 1) * k].iter_mut().zip(v) {
-                        *a += b;
-                    }
-                }
-            } else {
-                add_tree_binned(&tree, &bins, &mut raw, k, threads);
-            }
-            if let Some(st) = ordered.as_mut() {
-                let mut leaf_of = vec![0u32; n];
-                tree.leaf_indices_binned(&bins, |j| j, &mut leaf_of);
-                st.update(
-                    cfg.loss,
-                    &leaf_of,
-                    tree.n_leaves(),
-                    tree_cfg.l1,
-                    tree_cfg.l2,
-                    cfg.learning_rate,
-                );
-            }
-            if let Some((eb, er)) = eval_state.as_mut() {
-                add_tree_binned(&tree, eb, er, k, threads);
-                let e = eval.as_ref().expect("eval state implies eval set");
-                let mut pred = er.clone();
-                cfg.loss.transform(&mut pred);
-                let score = if tw > 1 {
-                    // Multi-output regression: the metric pools every target.
-                    let w: Option<Vec<f64>> = e
-                        .sample_weight
-                        .map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
-                    metric.evaluate(e.y, &pred, 1, w.as_deref())
-                } else {
-                    metric.evaluate(e.y, &pred, k, e.sample_weight)
-                };
-                history.push(score);
-                trees.push(tree);
-                if let Some(s) = stopper.as_mut() {
-                    let stop = s.update(it, score);
-                    best_iteration = Some(s.best_iteration);
-                    if stop {
-                        break;
-                    }
-                }
-            } else {
-                trees.push(tree);
-            }
-        }
-        if let Some(b) = best_iteration {
-            trees.truncate(b + 1);
-        }
+        let Trained {
+            base_score,
+            trees,
+            history,
+            best_iteration,
+        } = train(
+            cfg,
+            tree_cfg,
+            &bins,
+            &binner.features,
+            y,
+            sample_weight,
+            eval_binned.as_ref(),
+            RowIds::Local,
+            &Local,
+        )?;
         // Importances of encoded columns go back to their categorical feature.
         let encoded_importances = super::gain_importances(&trees, ds.n_features());
         let mut feature_importances = vec![0.0; input_ds.n_features()];

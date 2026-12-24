@@ -37,6 +37,7 @@ Categorical encoding                      :class:`~bamboo_forest.OrderedTargetEn
    algorithms/boosting
    algorithms/probabilistic
    algorithms/unsupervised
+   algorithms/distributed
 
 .. toctree::
    :maxdepth: 2
