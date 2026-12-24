@@ -211,7 +211,11 @@ name. The standard deviation is ``random_strength`` times
 :math:`m / (1 + m)` with :math:`m = n e^{-t \eta}` at iteration :math:`t`, so
 the noise fades once the model has fitted the data. Noise is drawn from the
 per-feature generators, so models stay deterministic and independent of the
-number of threads.
+number of threads. Only thresholds with a positive gain compete; a gain below
+:math:`10^{-10}` times the level's parent scores (or the largest term of its
+sum) is zero up to rounding and does not compete, so the draws do not depend
+on the order in which statistics were summed (rows split across workers,
+platforms whose math library rounds differently).
 
 Measured effect: none on the 100 000-row benchmarks (accuracy 0.9733–0.9738,
 R² 0.9592–0.9594 for strengths 0–64); on six small noisy problems (1 200 training

@@ -283,9 +283,7 @@ fn regression_forest_oob_score_is_reduced_exactly() {
 fn boosting_without_row_sampling_matches_the_standalone_fit() {
     let d = data(1500, 4);
     let all = dataset(&d, 0..1500);
-    // `random_strength` draws noise only for candidates with a positive gain:
-    // with monotone constraints too, gains within rounding of zero decide the
-    // draws, so that combination is left out (its model is equally valid).
+    // `random_strength` with monotone constraints: split_noise_does_not_depend_on_rounding.
     let cases: [(&str, &[f64], &str); 8] = [
         ("noise", &d.y_reg, r#""random_strength":0.5"#),
         ("oblivious", &d.y_reg, r#""growth":"oblivious""#),
@@ -662,4 +660,36 @@ fn repeated_or_overflowing_row_numbers_are_refused() {
         )
         .unwrap_err();
     assert!(err.to_string().contains("overflow"), "{err}");
+}
+
+#[test]
+fn split_noise_does_not_depend_on_rounding() {
+    // Thresholds whose gain is zero in exact arithmetic come out of the sums as
+    // tiny residues of either sign, which depend on the order of the sums
+    // (and on the platform's math library through the data): they must not
+    // enter the noisy competition, or the noise stream shifts.
+    for seed in 0..12 {
+        let d = data(1200, 100 + seed);
+        let all = dataset(&d, 0..1200);
+        for extra in [
+            r#""random_strength":0.5"#,
+            r#""random_strength":0.5,"monotone_constraints":"1,0,0,0""#,
+        ] {
+            let params = format!(
+                r#"{{"n_iter":20,"subsample":1.0,"cat_encoding":"native","seed":{seed},{extra}}}"#
+            );
+            let reference = standalone(&d, &d.y_reg, true, "boost", &params);
+            for world in [2, 3] {
+                let models =
+                    fit_workers(&d, &d.y_reg, 1, true, "boost", &params, world, None).unwrap();
+                check(
+                    &models,
+                    &reference,
+                    &all,
+                    1e-7,
+                    &format!("seed {seed}, {extra}, {world} workers"),
+                );
+            }
+        }
+    }
 }

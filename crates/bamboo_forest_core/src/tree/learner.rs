@@ -783,6 +783,12 @@ fn segment_gain(
     Some(gain)
 }
 
+/// Relative size below which an oblivious split gain is a rounding residue
+/// (zero in exact arithmetic): such thresholds are not candidates, so that the
+/// split, and the noise drawn for candidates (`score_noise`), do not depend on
+/// the order in which statistics were summed.
+const ROUNDING: f64 = 1e-10;
+
 /// Monotone-constraint bounds of the children of every segment of an oblivious
 /// level split on `feature` (child `i + n_old` is the right child of segment `i`).
 fn child_bounds(
@@ -861,6 +867,10 @@ fn grow_oblivious(
                 }
             })
             .collect();
+        // Gains of an oblivious level are sums of terms of this size: a gain
+        // below `ROUNDING` times it is zero up to rounding, and its sign depends
+        // on the order of the sums (a distributed fit adds workers' histograms).
+        let parent_scale: f64 = parent_scores.iter().map(|p| p.abs()).sum();
         // Evaluate features in parallel; per-feature generators keep results
         // independent of the number of threads.
         let seeds: Vec<u64> = features.iter().map(|_| rng.next_u64()).collect();
@@ -914,6 +924,10 @@ fn grow_oblivious(
                     .collect();
                 for &default_left in directions {
                     let mut diff = vec![0.0; m + 1];
+                    // Largest term summed into `diff`: thresholds whose gain is a
+                    // rounding residue of it (zero in exact arithmetic) are not
+                    // candidates.
+                    let mut scale = parent_scale;
                     // Thresholds where some segment would get a child below
                     // `min_samples_leaf` / `min_child_weight` (count of vetoes).
                     let mut veto = vec![0i32; m + 1];
@@ -932,6 +946,7 @@ fn grow_oblivious(
                             Some(v) => {
                                 diff[start] += v;
                                 diff[end] -= v;
+                                scale = scale.max(v.abs());
                             }
                             None => {
                                 veto[start] += 1;
@@ -986,12 +1001,13 @@ fn grow_oblivious(
                         }
                         spread(start, m, cur);
                     }
+                    let floor = cfg.min_gain.max(ROUNDING * scale);
                     let mut acc = 0.0;
                     let mut vetoes = 0i32;
                     for b in 0..last {
                         acc += diff[b];
                         vetoes += veto[b];
-                        if agg[b * s + 2 * k] == 0.0 || vetoes > 0 || acc <= cfg.min_gain {
+                        if agg[b * s + 2 * k] == 0.0 || vetoes > 0 || acc <= floor {
                             continue;
                         }
                         // Candidates compete on a noisy score (random_strength).
@@ -1107,7 +1123,8 @@ fn grow_oblivious(
                             ))
                             .map(|(a, b)| a + b);
                     }
-                    let Some(gain) = gain.filter(|&g| g > cfg.min_gain) else {
+                    let floor = cfg.min_gain.max(ROUNDING * parent_scale);
+                    let Some(gain) = gain.filter(|&g| g > floor) else {
                         continue;
                     };
                     let score = if cfg.score_noise > 0.0 {
