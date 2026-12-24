@@ -10,11 +10,11 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bamboo_forest_core"
-version = "0.2.1"
+version = "0.3.0"
 
 [[package]]
 name = "bamboo_forest_python"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bamboo_forest_core",
  "numpy",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "bamboo_forest_wasm"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "bamboo_forest_core",
 ]

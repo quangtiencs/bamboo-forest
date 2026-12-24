@@ -4,7 +4,7 @@ members = ["crates/bamboo_forest_core", "crates/bamboo_forest_python", "crates/b
 default-members = ["crates/bamboo_forest_core"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.85"
