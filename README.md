@@ -34,6 +34,8 @@ The library provides:
 - **Geographic features, in training and serving:** containing region, nearest
   geometry and distance to reference layers (WKT, WKB, GeoJSON), stored in the model
   file, so predictions take raw coordinates in Python, Node.js and browsers.
+- **Sparse oblique trees** (`oblique=True`): splits on sparse combinations of features.
+- **Distributed training** on Spark, Ray and Dask, exact as on one machine.
 - **Configurable trees:** depth-wise, leaf-wise or oblivious growth; best or random
   splits; shared or honest leaves; monotone and interaction constraints.
 - **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
@@ -45,8 +47,6 @@ The library provides:
   right-, left- and interval-censored targets.
 - **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
   proximities.
-- **Distributed training** of forests, boosting and rankers on Spark, Dask and Ray: workers sum
-  exact statistics, so the model is the one a single machine grows from all the rows.
 - **Portable models:** one versioned binary format shared by Python and JavaScript, and
   exact ONNX export of forests, boosters and isolation forests.
 - **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without
