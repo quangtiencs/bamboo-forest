@@ -6,7 +6,13 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-26
+
+Feature importance and feature effects in their own namespaces, with
+optional matplotlib charts and an interactive view for notebooks; the
+training history of boosters; early stopping on several metrics or by a rule
+of your own. `evals_result_` changes shape (see *Changed*) and models are
+saved in format 11, which Bamboo Forest 0.4 cannot read.
 
 ### Added
 
@@ -239,6 +245,9 @@ Python and JavaScript packages.
   by Python and JavaScript, exact ONNX export of forests, boosters and
   isolation forests, and scikit-learn compatibility without depending on it.
 
+[0.5.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/quangtiencs/bamboo-forest/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/quangtiencs/bamboo-forest/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.1.1...v0.2.0
