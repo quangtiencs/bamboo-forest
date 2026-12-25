@@ -40,15 +40,18 @@ The library provides:
   splits; shared or honest leaves; monotone and interaction constraints.
 - **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
   Tweedie, log loss, cross-entropy, multiclass), ordered target statistics for
-  categorical features and their combinations, minimal variance sampling and early
-  stopping.
+  categorical features and their combinations, minimal variance sampling, early
+  stopping on several metrics or by a rule of your own, and a training history of
+  the loss on both sets.
 - **20 predictive distributions**, plus multivariate normal and Student-t for correlated
   outputs, fitted by natural gradients: densities, CDF, quantiles, intervals and CRPS;
   right-, left- and interval-censored targets.
 - **Feature importance and explanations** (`bamboo_forest.importance`): mean decrease
   in impurity, permutation importance of input columns or groups of them, exact
-  TreeSHAP values and interaction values; ready-made charts with optional matplotlib
-  (`bamboo_forest.plotting`); leaf indices, proximities.
+  TreeSHAP values and interaction values; feature effects (`bamboo_forest.inspection`:
+  ICE, partial dependence, accumulated local effects, with an interactive view for
+  notebooks); ready-made charts with optional matplotlib (`bamboo_forest.plotting`); leaf
+  indices, proximities.
 - **Portable models:** one versioned binary format shared by Python and JavaScript, and
   exact ONNX export of forests, boosters and isolation forests.
 - **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without
@@ -141,6 +144,22 @@ them all (`python examples/features/plot_<topic>.py` runs one).
 <sub>Forest proximities: in-bag against out-of-bag</sub>
 </td>
 </tr>
+<tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_partial_dependence.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/partial_dependence.png" alt="Feature effects: ICE curves, partial dependence and accumulated local effects"></a><br>
+<sub>Feature effects: ICE curves, partial dependence and accumulated local effects</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_early_stopping.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/early_stopping.png" alt="Training history: early stopping on two metrics"></a><br>
+<sub>Training history: early stopping on two metrics</sub>
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/applications/plot_feature_effects.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/effects_widget.png" alt="The interactive view of feature effects in a notebook"></a><br>
+<sub>The interactive view of feature effects in a notebook: search, pick and compare features</sub>
+</td>
+</tr>
 </table>
 
 ## Quick start
@@ -189,8 +208,8 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 | Random tree embedding | `RandomTreesEmbedding` | One-hot code of the leaves, as a dense array or a sparse CSR matrix |
 | Categorical encoders | `OrderedTargetEncoder`, `FrequencyEncoder` | Ordered target statistics without target leakage in `fit_transform`; category frequencies |
 
-Every supervised model also gives permutation importance, exact SHAP values and
-interaction values, leaf indices (`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
+Every supervised model also gives permutation importance, partial dependence and ICE
+curves, exact SHAP values and interaction values, leaf indices (`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
 constraints except in the forest classifier. Forests, boosters and isolation forests
 export to ONNX.
 
