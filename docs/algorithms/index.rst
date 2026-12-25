@@ -11,6 +11,7 @@ benchmarks behind their defaults.
    binning
    trees
    importance
+   effects
    boosting
    ranking
    probabilistic

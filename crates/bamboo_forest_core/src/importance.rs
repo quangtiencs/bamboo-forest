@@ -76,7 +76,7 @@ fn inner(model: &Model) -> &Model {
     }
 }
 
-fn is_classifier(model: &Model) -> bool {
+pub(crate) fn is_classifier(model: &Model) -> bool {
     match inner(model) {
         Model::Forest(m) => matches!(m.task, ForestTask::Classification { .. }),
         Model::Boost(m) => m.loss.is_classification(),

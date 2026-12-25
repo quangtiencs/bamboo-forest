@@ -1,0 +1,7 @@
+{
+  "$schema": "../js/node_modules/@biomejs/biome/configuration_schema.json",
+  "root": true,
+  "files": { "includes": ["bamboo_forest/_static/**"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}

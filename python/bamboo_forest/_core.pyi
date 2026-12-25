@@ -63,6 +63,20 @@ class CoreModel:
         sample_weight: np.ndarray | None = None,
         group: np.ndarray | None = None,
     ) -> tuple[float, np.ndarray, bool]: ...
+    def feature_effects(
+        self,
+        columns: list[tuple[str, str, Any, int]],
+        positions: list[int],
+        view: str,
+        target: np.ndarray | None,
+        grid_size: int,
+        lower: float,
+        upper: float,
+        n_samples: int,
+        n_ice: int,
+        seed: int,
+        n_jobs: int,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int, list[float], list[dict[str, Any]]]: ...
     def tree_importances(self) -> np.ndarray: ...
     def summary_json(self) -> str: ...
     @property

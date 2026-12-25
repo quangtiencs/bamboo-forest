@@ -37,17 +37,20 @@ fmt: ## Format Rust, Python and TypeScript
 	cargo fmt --all
 	cd $(PYDIR) && ../$(VENV)/bin/ruff format . ../examples && ../$(VENV)/bin/ruff check --fix -q . ../examples
 	cd $(JSDIR) && npx biome format --write .
+	cd $(PYDIR) && ../$(JSDIR)/node_modules/.bin/biome format --write bamboo_forest/_static
 
 fmt-check: ## Check formatting
 	cargo fmt --all -- --check
 	cd $(PYDIR) && ../$(VENV)/bin/ruff format --check . ../examples
 	cd $(JSDIR) && npx biome format .
+	cd $(PYDIR) && ../$(JSDIR)/node_modules/.bin/biome format bamboo_forest/_static
 
 lint: commits versions ## clippy -D warnings, ruff, biome, commit messages, versions
 	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p bamboo_forest_wasm --target $(WASM_TGT) -- -D warnings
 	cd $(PYDIR) && ../$(VENV)/bin/ruff check . ../examples
 	cd $(JSDIR) && npx biome lint .
+	cd $(PYDIR) && ../$(JSDIR)/node_modules/.bin/biome lint bamboo_forest/_static
 
 commits: ## Commit messages follow Conventional Commits (AGENTS.md)
 	python3 scripts/check_commits.py

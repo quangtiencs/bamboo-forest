@@ -1,11 +1,12 @@
-"""Charts of feature importances and SHAP values (needs matplotlib).
+"""Charts of feature importances, SHAP values and feature effects (needs matplotlib).
 
 matplotlib is an optional dependency (``pip install bamboo_forest[plot]``),
 imported when a function is called. Every function draws from the objects of
-:mod:`bamboo_forest.importance`, takes ``ax`` (draw into existing axes) or
-``figsize`` (size of a new figure, in inches), labels its axes with what the
-values measure, and returns the axes it drew on. Figures use matplotlib's
-tight layout, so labels and colour bars fit.
+:mod:`bamboo_forest.importance` or :mod:`bamboo_forest.inspection`, takes
+``ax`` (draw into existing axes) or ``figsize`` (size of a new figure, in
+inches), labels its axes with what the values measure, and returns the axes
+it drew on (:func:`plot_partial_dependence_grid` returns the axes of every
+panel). Figures use matplotlib's tight layout, so labels and colour bars fit.
 
 >>> import matplotlib
 >>> matplotlib.use("Agg")
@@ -27,7 +28,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from bamboo_forest._widget import MIN_GROUP, OUTPUT_COLORS
 from bamboo_forest.importance import Importance, ShapExplanation
+from bamboo_forest.inspection import FeatureEffect, PartialDependence
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -36,6 +39,8 @@ if TYPE_CHECKING:
 __all__ = [
     "plot_importance",
     "plot_importance_comparison",
+    "plot_partial_dependence",
+    "plot_partial_dependence_grid",
     "plot_permutation",
     "plot_shap_dependence",
     "plot_shap_interactions",
@@ -44,7 +49,12 @@ __all__ = [
 ]
 
 #: Colours: one per method, and for positive / negative contributions.
-METHOD_COLORS = {"mdi": "#2e7d32", "permutation": "#257de0", "shap": "#f47230"}
+METHOD_COLORS = {
+    "mdi": "#2e7d32",
+    "permutation": "#257de0",
+    "shap": "#f47230",
+    "partial_dependence": "#1565c0",
+}
 POSITIVE, NEGATIVE, NEUTRAL = "#c62828", "#1565c0", "#9e9e9e"
 #: Points of categorical features, which have no colour scale.
 CATEGORICAL = "#616161"
@@ -52,6 +62,7 @@ METHOD_NAMES = {
     "mdi": "Mean decrease in impurity",
     "permutation": "Permutation",
     "shap": "Mean |SHAP|",
+    "partial_dependence": "Partial dependence",
 }
 
 
@@ -761,3 +772,502 @@ def plot_shap_interactions(
     which = "" if k is None else f", output {explanation._output_name(k)}"
     ax.set_title(title or f"SHAP interactions (diagonal: main effects){which}", loc="left")
     return _finish(ax)
+
+
+#: Colours of the feature-effect curves (each also has its own line style).
+EFFECT_COLORS = {
+    "ice": "#9e9e9e",
+    "band": "#90caf9",
+    "partial_dependence": "#1565c0",
+    "ale": "#d81b60",
+    "conditional": "#ef6c00",
+    "target": "#191919",
+}
+
+
+def _check_effects(result: Any) -> PartialDependence:
+    if not isinstance(result, PartialDependence):
+        raise TypeError(
+            f"expected a PartialDependence (inspection.partial_dependence), "
+            f"got {type(result).__name__}"
+        )
+    return result
+
+
+def _effect_outputs(result: PartialDependence, output: Any) -> list[int]:
+    """Return the outputs to draw.
+
+    ``"all"``: every output. By default, every class of a multi-class model,
+    or its most likely classes (highest mean probability over the rows) when
+    it has more than there are colours; else one output.
+    """
+    k = result.predictions.shape[1]
+    many = output is None and k > 2 and result.metadata.get("response") == "predict"
+    limit = len(OUTPUT_COLORS)
+    if output == "all" and k > limit:
+        raise ValueError(
+            f"the model has {k} outputs, too many to tell apart (at most {limit}); "
+            "pass output=<name or index>, or output=None for the most likely classes"
+        )
+    if output == "all" or many:
+        if k <= limit:
+            return list(range(k))
+        likely = np.argsort(-result.predictions.mean(axis=0), kind="stable")[:limit]
+        return sorted(likely.tolist())
+    return [result.output_index(output)]
+
+
+def _outputs_title(result: PartialDependence, outputs: list[int]) -> str:
+    """Legend title of the outputs drawn together."""
+    kind = "class" if result.metadata.get("response") == "predict" else "output"
+    k = result.predictions.shape[1]
+    if len(outputs) < k:
+        return f"{kind} ({len(outputs)} most likely of {k})"
+    return kind
+
+
+def _output_text(result: PartialDependence, o: int) -> str:
+    names = result.output_names
+    return str(o) if names is None else str(names[o])
+
+
+def _effect_axes(ax: Axes, side: bool) -> tuple[Axes, Axes | None]:
+    """Histogram axes below ``ax`` and, if ``side``, missing-value axes to its right."""
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
+    divider = make_axes_locatable(ax)
+    side_ax = divider.append_axes("right", size="9%", pad=0.08, sharey=ax) if side else None
+    hist = divider.append_axes("bottom", size="28%", pad=0.08, sharex=ax)
+    if side_ax is not None:
+        # Keep the histogram as wide as the curves.
+        divider.append_axes("right", size="9%", pad=0.08).set_visible(False)
+    return hist, side_ax
+
+
+#: Longest category label drawn in full; longer ones lose their middle to an ellipsis.
+_MAX_LABEL = 14
+
+
+def _category_ticks(ax: Axes, x: np.ndarray, labels: list[str]) -> None:
+    """Label the categories along ``ax``, every one if they fit, else every n-th."""
+    # Cut in the middle: names often share a prefix and differ at the end.
+    head = (_MAX_LABEL - 1) // 2
+    tail = _MAX_LABEL - 1 - head
+    short = [s if len(s) <= _MAX_LABEL else f"{s[:head]}…{s[-tail:]}" for s in labels]
+    fig = _figure(ax)
+    width = fig.get_size_inches()[0] * ax.get_position().width  # inches
+    longest = max((len(s) for s in short), default=0)
+    rotate = len(short) > 5 or longest > 8
+    # A rotated label needs about one line of text; an upright one its length.
+    per_label = 0.16 if rotate else 0.075 * longest + 0.1
+    step = max(1, int(np.ceil(len(short) * per_label / max(width, 0.1))))
+    shown = np.arange(0, len(short), step)
+    ax.set_xticks(
+        x[shown],
+        [short[i] for i in shown],
+        rotation=(90 if len(short) > 12 else 45) if rotate else 0,
+        ha=("center" if len(short) > 12 else "right") if rotate else "center",
+        fontsize="small" if len(short) > 12 else None,
+    )
+    ax.set_xlim(-0.6, len(x) - 0.4)
+
+
+def _draw_effect(
+    ax: Axes,
+    result: PartialDependence,
+    e: FeatureEffect,
+    *,
+    outputs: list[int],
+    ice: bool,
+    n_ice: int,
+    centered: bool,
+    ale: bool,
+    conditional: bool,
+    show_missing: bool | None,
+    legend: bool,
+) -> None:
+    """Draw the effects of ``e`` into ``ax`` (adds histogram and missing-value axes)."""
+    plt = _pyplot()
+    single = len(outputs) == 1
+    o = outputs[0]
+    # A column with one grid value is drawn as points, like categories.
+    categorical = e.kind == "categorical" or len(e.grid) == 1
+    x = np.arange(len(e.grid)) if categorical else e.grid
+    side = e.missing_count > 0 if show_missing is None else show_missing
+    hist, side_ax = _effect_axes(ax, side)
+    if single:
+        pd = e.average[:, o] - (e.average[0, o] if centered else 0.0)
+        lo, hi = e.band(0.8, o, centered=centered)
+        if categorical:
+            ax.vlines(
+                x, lo, hi, color=EFFECT_COLORS["band"], lw=7, label="middle 80% of ICE curves"
+            )
+            ax.plot(
+                x,
+                pd,
+                "D",
+                color=EFFECT_COLORS["partial_dependence"],
+                ms=7,
+                label="partial dependence",
+            )
+        else:
+            # The kept curves are a random sample of the rows: take the first ones.
+            curves = e.ice[:n_ice, :, o]
+            if ice and len(curves):
+                shifted = curves - (curves[:, :1] if centered else 0.0)
+                ax.plot(x, shifted.T, color=EFFECT_COLORS["ice"], lw=0.6, alpha=0.3)
+                ax.plot(
+                    [], [], color=EFFECT_COLORS["ice"], lw=0.8, label=f"ICE ({len(curves)} rows)"
+                )
+            ax.fill_between(
+                x,
+                lo,
+                hi,
+                color=EFFECT_COLORS["band"],
+                alpha=0.45,
+                lw=0,
+                label="middle 80% of ICE curves",
+            )
+            ax.plot(
+                x, pd, color=EFFECT_COLORS["partial_dependence"], lw=2.5, label="partial dependence"
+            )
+            if ale and e.ale is not None:
+                a = e.ale[:, o] - (e.ale[0, o] if centered else 0.0)
+                ax.plot(
+                    x,
+                    a,
+                    color=EFFECT_COLORS["ale"],
+                    lw=1.8,
+                    ls="-.",
+                    label="accumulated local effects",
+                )
+        if conditional and not centered:
+            enough = e.counts >= MIN_GROUP
+            near = "in category" if e.kind == "categorical" else "near x"
+            ax.plot(
+                x[enough],
+                e.mean_prediction[enough, o],
+                "_" if categorical else "--",
+                color=EFFECT_COLORS["conditional"],
+                lw=1.5,
+                ms=16,
+                mew=2.2,
+                label=f"mean prediction of rows {near}",
+            )
+            if e.mean_target is not None:
+                ax.plot(
+                    x[enough],
+                    e.mean_target[enough, o],
+                    "o",
+                    color=EFFECT_COLORS["target"],
+                    ms=4,
+                    label=f"mean target of rows {near}",
+                )
+    else:
+        for c, out in enumerate(outputs):
+            pd = e.average[:, out] - (e.average[0, out] if centered else 0.0)
+            ax.plot(
+                x,
+                pd,
+                "D-" if categorical else "-",
+                color=OUTPUT_COLORS[c],
+                lw=2,
+                ms=5,
+                label=_output_text(result, out),
+            )
+    if side_ax is not None:
+        if single:
+            lo, hi = e.missing_band(0.8, o, centered=centered)
+            mean = e.missing_average[o] - (e.average[0, o] if centered else 0.0)
+            side_ax.vlines([0], [lo], [hi], color=EFFECT_COLORS["band"], lw=7)
+            side_ax.plot([0], [mean], "D", color=EFFECT_COLORS["partial_dependence"], ms=7)
+            if conditional and not centered and e.missing_count >= MIN_GROUP:
+                side_ax.plot(
+                    [0],
+                    [e.missing_prediction[o]],
+                    "_",
+                    color=EFFECT_COLORS["conditional"],
+                    ms=16,
+                    mew=2.2,
+                )
+                if e.missing_target is not None:
+                    side_ax.plot(
+                        [0], [e.missing_target[o]], "o", color=EFFECT_COLORS["target"], ms=4
+                    )
+        else:
+            for c, out in enumerate(outputs):
+                mean = e.missing_average[out] - (e.average[0, out] if centered else 0.0)
+                side_ax.plot([0], [mean], "D", color=OUTPUT_COLORS[c], ms=5)
+        share = e.missing_count / max(len(e.values), 1)
+        side_ax.set_xlim(-0.8, 0.8)
+        side_ax.set_xticks([0], ["missing"], fontsize="small")
+        side_ax.set_xlabel(f"{share:.0%}", fontsize="small")
+        side_ax.tick_params(labelleft=False, length=0)
+        side_ax.grid(axis="y", alpha=0.3)
+        plt.setp(side_ax.spines.values(), color="#9e9e9e")
+
+    # Distribution of the feature in the sampled rows.
+    color = "#bdbdbd"
+    if categorical:
+        hist.bar(x, e.counts, color=color, width=0.7)
+        _category_ticks(hist, x, e.grid_labels())
+    else:
+        known = e.values[np.isfinite(e.values)]
+        hist.hist(np.clip(known, x[0], x[-1]), bins=min(40, max(len(x), 10)), color=color)
+        hist.set_xlim(x[0], x[-1])
+    hist.set_ylabel("rows", fontsize="small")
+    hist.set_xlabel(f"{e.feature} (category)" if e.kind == "categorical" else e.feature)
+    hist.tick_params(axis="y", labelsize="small")
+    plt.setp(hist.spines.values(), color="#9e9e9e")
+    ax.tick_params(labelbottom=False)
+    ax.grid(alpha=0.3)
+    plt.setp(ax.spines.values(), color="#9e9e9e")
+
+    label = result.metadata.get("label", "prediction")
+    unit = result.metadata.get("output_label", label) if single else label
+    if single and o != result.output_index(None):
+        unit = f"{label} of {_output_text(result, o)}"
+    if centered:
+        first = e.grid_labels()[0]
+        ax.set_ylabel(f"change in {unit}\nfrom {e.feature} = {first}")
+    else:
+        ax.set_ylabel(unit)
+    ax.set_title(e.feature, loc="left", fontweight="bold")
+    if single:
+        ax.set_title(
+            f"range {e.effect_range(o):.3g} · ICE spread {e.heterogeneity(o):.3g}",
+            loc="right",
+            fontsize="small",
+            color="#666666",
+        )
+    if legend:
+        title = None if single else _outputs_title(result, outputs)
+        ax.legend(fontsize="small", framealpha=0.85, loc="best", title=title)
+
+
+def plot_partial_dependence(
+    result: PartialDependence,
+    feature: str | int,
+    *,
+    output: Any = None,
+    ice: bool = True,
+    n_ice: int = 100,
+    centered: bool = False,
+    ale: bool = True,
+    conditional: bool = True,
+    show_missing: bool | None = None,
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw how the prediction changes with one feature.
+
+    The panel shows, against the feature's value:
+
+    * thin grey lines: ICE curves of ``n_ice`` rows, each the prediction of
+      one row as the feature varies;
+    * the shaded band: the middle 80% of all ICE curves (wide or crossing
+      curves mean the feature interacts with others);
+    * the thick blue line: partial dependence, the mean of the ICE curves;
+    * the dash-dotted line: accumulated local effects, which only use rows
+      near each value; where it leaves the partial dependence, the model is
+      extrapolating to unrealistic rows (correlated features);
+    * the dashed orange line: mean prediction of the rows whose value is near
+      each grid value, and black dots their mean target (when ``y`` was given);
+      a gap between the two shows where the model is biased;
+    * below, a histogram of the feature in the sampled rows (values beyond the
+      grid are counted at its ends); on the right, when the feature has
+      missing values, the same marks with the feature missing.
+
+    Categorical features show diamonds (partial dependence), bars (middle 80%
+    of ICE), dashes (mean prediction) and dots (mean target) per category.
+    When all outputs are drawn (``output="all"``, the default for multi-class
+    probabilities), each output has its partial dependence in its own colour.
+
+    Parameters
+    ----------
+    result : PartialDependence
+        Result of :func:`bamboo_forest.inspection.partial_dependence`.
+    feature : str or int
+        Feature to draw (name or position in ``result``).
+    output : str, int or "all", optional
+        Output to draw (a class name for classifiers); default: the
+        positive class of a binary classifier, every class of a multi-class
+        one (the 8 most likely when there are more), the only output
+        otherwise.
+    ice : bool, default=True
+        Draw individual ICE curves (numerical features).
+    n_ice : int, default=100
+        Number of ICE curves drawn, at most those kept by
+        :func:`~bamboo_forest.inspection.partial_dependence` (its ``n_ice``).
+    centered : bool, default=False
+        Shift every curve to start at zero at the first grid value
+        (c-ICE): differences in shape, hence interactions, stand out.
+        Conditional means are not drawn then.
+    ale : bool, default=True
+        Draw accumulated local effects (numerical features).
+    conditional : bool, default=True
+        Draw the mean prediction (and mean target) of the rows near each
+        grid value, for groups of at least 5 rows.
+    show_missing : bool, optional
+        Draw the predictions with the feature missing; default: when the
+        sampled rows have missing values.
+    title : str, optional
+        Title (default: the feature name, with the effect range and ICE
+        spread of :class:`~bamboo_forest.inspection.FeatureEffect`).
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise. A histogram (and a
+        missing-value panel) is appended to it.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+        The axes of the curves.
+    """
+    result = _check_effects(result)
+    if n_ice < 0:
+        raise ValueError("n_ice must be >= 0")
+    e = result[feature]
+    ax = _axes(ax, figsize, (7.0, 5.0))
+    _draw_effect(
+        ax,
+        result,
+        e,
+        outputs=_effect_outputs(result, output),
+        ice=ice,
+        n_ice=n_ice,
+        centered=centered,
+        ale=ale,
+        conditional=conditional,
+        show_missing=show_missing,
+        legend=True,
+    )
+    if title is not None:
+        ax.set_title(title, loc="left", fontweight="bold")
+    return _finish(ax)
+
+
+def plot_partial_dependence_grid(
+    result: PartialDependence,
+    features: Sequence[str | int] | None = None,
+    *,
+    top: int | None = 9,
+    ncols: int = 3,
+    output: Any = None,
+    ice: bool = True,
+    n_ice: int = 50,
+    centered: bool = False,
+    ale: bool = True,
+    conditional: bool = True,
+    sharey: bool = True,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> np.ndarray:
+    """Draw the effects of several features, one panel each.
+
+    Each panel is drawn as by :func:`plot_partial_dependence`; one legend
+    below the panels explains them all. With ``sharey`` every panel has the same vertical
+    scale, so the size of the effects can be compared across features.
+
+    Parameters
+    ----------
+    result : PartialDependence
+        Result of :func:`bamboo_forest.inspection.partial_dependence`.
+    features : list of str or int, optional
+        Features to draw, in order; default: the features of ``result``,
+        ordered by :meth:`~bamboo_forest.inspection.PartialDependence.importance`.
+    top : int or None, default=9
+        Draw only the first ``top`` features (``None``: all of them; the
+        figure grows by one row of panels per ``ncols`` features).
+    ncols : int, default=3
+        Panels per row.
+    output : str, int or "all", optional
+        Output to draw (see :func:`plot_partial_dependence`).
+    ice, n_ice, centered, ale, conditional
+        As in :func:`plot_partial_dependence` (``n_ice`` defaults to 50).
+    sharey : bool, default=True
+        Use the same vertical range in every panel.
+    title : str, optional
+        Figure title (default: what the effects were computed on).
+    figsize : (float, float), optional
+        Figure size in inches (default: 4.8 x 4.2 per panel).
+
+    Returns
+    -------
+    ndarray of matplotlib Axes
+        The axes of the curves, one per feature.
+    """
+    plt = _pyplot()
+    result = _check_effects(result)
+    if ncols < 1:
+        raise ValueError("ncols must be >= 1")
+    outputs = _effect_outputs(result, output)
+    if features is None:
+        # Order by the importance summed over the outputs drawn.
+        score = sum(result.importance(o).importances_mean for o in outputs)
+        order = np.argsort(-np.asarray(score), kind="stable")
+        chosen = [result.effects[i] for i in _top(order, top)]
+    else:
+        chosen = [result[features[i]] for i in _top(np.arange(len(features)), top)]
+    if not chosen:
+        raise ValueError("no feature to draw")
+    ncols = min(ncols, len(chosen))
+    nrows = -(-len(chosen) // ncols)
+    fig, grid = plt.subplots(
+        nrows, ncols, figsize=figsize or (4.8 * ncols, 4.2 * nrows), squeeze=False
+    )
+    axes = []
+    for i, cell in enumerate(grid.flat):
+        if i >= len(chosen):
+            cell.set_visible(False)
+            continue
+        _draw_effect(
+            cell,
+            result,
+            chosen[i],
+            outputs=outputs,
+            ice=ice,
+            n_ice=n_ice,
+            centered=centered,
+            ale=ale,
+            conditional=conditional,
+            show_missing=None,
+            legend=False,
+        )
+        axes.append(cell)
+    if sharey:
+        lows, highs = zip(*(a.get_ylim() for a in axes), strict=True)
+        for a in axes:
+            a.set_ylim(min(lows), max(highs))
+    width = max(40, int(fig.get_size_inches()[0] * 11))
+    note = result.metadata.get("subtitle", "")
+    if len(chosen) < len(result):
+        how = "with the most varying partial dependence" if features is None else "first"
+        note += f"; the {len(chosen)} features {how} of {len(result)}"
+    subtitle = textwrap.wrap(note, width)
+    head = title or "\n".join([result.metadata.get("title", "Feature effects"), *subtitle])
+    fig.suptitle(head, x=0.01, ha="left")
+    # One legend for every panel, below them (the tight layout leaves room).
+    # Every entry once, from every panel (a categorical panel has no ICE lines).
+    entries: dict[str, Any] = {}
+    for a in axes:
+        for handle, text in zip(*a.get_legend_handles_labels(), strict=True):
+            entries.setdefault(text, handle)
+    labels = list(entries)
+    handles = list(entries.values())
+    columns = min(len(labels), 3)
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        ncols=columns,
+        fontsize="small",
+        frameon=False,
+        title=None if len(outputs) == 1 else _outputs_title(result, outputs),
+    )
+    lines = -(-len(labels) // max(columns, 1)) + (len(outputs) > 1)
+    bottom = min(0.3, (0.22 * lines + 0.15) / fig.get_size_inches()[1])
+    fig.set_layout_engine("tight", rect=(0, bottom, 1, 1))
+    return np.asarray(axes, dtype=object)

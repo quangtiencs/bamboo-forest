@@ -37,6 +37,11 @@ Implemented
   core) and SHAP explanations with the model's feature values; charts with
   optional matplotlib (``bamboo_forest.plotting``: bars, permutation boxes,
   method comparison, SHAP beeswarm, dependence, waterfall, interactions).
+* Feature effects (``bamboo_forest.inspection``): ICE curves, partial
+  dependence, accumulated local effects, conditional means and missing-value
+  predictions of input columns, computed in the core; one-feature and grid
+  charts (ADR-34); a self-contained interactive view for notebooks and pages
+  (ADR-35). Planned: two-way partial dependence of feature pairs.
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
   and proximities (in bag, or out of bag for bagged forests); monotone and

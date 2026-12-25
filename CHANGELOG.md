@@ -22,6 +22,25 @@ break the API). Each section is also the release's notes on
   comparison, SHAP beeswarm, dependence, waterfall and interaction heat map;
   every chart takes `ax` or `figsize`, labels its axes and uses the tight
   layout.
+- `bamboo_forest.inspection.partial_dependence`: feature effects of any
+  model on a sample of rows: ICE curves, partial dependence, accumulated
+  local effects, mean prediction and mean target near each value, and the
+  prediction with the feature missing, for numerical and categorical input
+  columns. Computed in the core, in parallel over the grid, independent of
+  `n_jobs`; ICE curves are summarized (quantiles, spread) as they are
+  computed and only `n_ice` of them kept, so memory does not grow with the
+  rows; `PartialDependence.importance` scores features by the spread of their
+  partial dependence.
+- `plotting.plot_partial_dependence` and `plot_partial_dependence_grid`: one
+  panel per feature with ICE curves, the band of the middle 80% of them,
+  partial dependence, ALE, conditional means, a histogram of the feature and
+  a missing-value panel; centred ICE (`centered=True`), every class of
+  multi-class models, a shared vertical scale across panels.
+- An interactive view of feature effects: `PartialDependence` displays
+  itself in notebooks and `PartialDependence.to_html` writes a standalone
+  page, with a searchable feature list, a toggle per curve, output and
+  centring choices, a shared scale, tooltips and dark mode; self-contained
+  HTML, no dependency or network.
 - The `features` prediction view (Python and JavaScript): the values of the
   model's features, derived ones included.
 - `feature_names_` on every fitted estimator: the names of the model's

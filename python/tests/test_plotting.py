@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -14,7 +15,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.layout_engine import TightLayoutEngine  # noqa: E402
 
 import bamboo_forest  # noqa: E402
-from bamboo_forest import importance, plotting  # noqa: E402
+from bamboo_forest import importance, inspection, plotting  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -226,3 +227,137 @@ def test_multiclass_charts_need_an_output():
     assert "probability" in ax.get_xlabel()
     ax = plotting.plot_importance(ex)
     assert "summed over outputs" in ax.get_xlabel()
+
+
+@pytest.fixture(scope="module")
+def effects(fitted) -> Any:
+    df = fitted["df"].copy()
+    df.loc[:30, "age"] = np.nan
+    return inspection.partial_dependence(fitted["model"], df, fitted["y"], n_samples=200)
+
+
+def test_plot_partial_dependence_numerical_with_missing_values(effects):
+    ax = plotting.plot_partial_dependence(effects, "age", figsize=(6, 4.5))
+    _check(ax, (6, 4.5))
+    fig = ax.figure
+    # Curves, histogram, missing-value panel and the spacer below it.
+    assert len(fig.axes) == 4
+    labels = ax.get_legend_handles_labels()[1]
+    assert labels == [
+        "ICE (100 rows)",
+        "middle 80% of ICE curves",
+        "partial dependence",
+        "accumulated local effects",
+        "mean prediction of rows near x",
+        "mean target of rows near x",
+    ]
+    assert ax.get_ylabel() == "prediction"
+    assert "range" in ax.get_title(loc="right")
+    assert any(a.get_xlabel() == "age" for a in fig.axes)
+    assert [t.get_text() for t in fig.axes[1].get_xticklabels()] == ["missing"]
+
+
+def test_plot_partial_dependence_centered_and_categorical(effects):
+    ax = plotting.plot_partial_dependence(effects, "income", centered=True, ice=False, ale=False)
+    _check(ax)
+    labels = ax.get_legend_handles_labels()[1]
+    assert labels == ["middle 80% of ICE curves", "partial dependence"]
+    assert ax.get_ylabel().startswith("change in prediction\nfrom income = ")
+    assert len(ax.figure.axes) == 2  # no missing values: no side panel
+    ax = plotting.plot_partial_dependence(effects, "region", title="Region")
+    _check(ax)
+    assert ax.get_title(loc="left") == "Region"
+    hist = ax.figure.axes[1]
+    assert [t.get_text() for t in hist.get_xticklabels()] == ["east", "north", "south"]
+    assert hist.get_xlabel() == "region (category)"
+
+
+def test_plot_partial_dependence_draws_every_class():
+    rng = np.random.default_rng(5)
+    X = rng.random((300, 2))
+    labels = np.array(["a", "b", "c"])[np.digitize(X[:, 0], [0.3, 0.6])]
+    model = bamboo_forest.RandomForestClassifier(n_estimators=10).fit(X, labels)
+    r = inspection.partial_dependence(model, X)
+    ax = plotting.plot_partial_dependence(r, "f0")
+    _check(ax)
+    legend = ax.get_legend()
+    assert legend is not None
+    assert legend.get_title().get_text() == "class"
+    assert [t.get_text() for t in legend.get_texts()] == ["a", "b", "c"]
+    one = plotting.plot_partial_dependence(r, "f0", output="b")
+    assert one.get_ylabel() == "probability of b"
+    # More classes than colours: the most likely ones by default, or one.
+    many = np.array([str(i) for i in range(10)])[np.minimum(rng.integers(0, 12, 300), 9)]
+    wide = inspection.partial_dependence(
+        bamboo_forest.RandomForestClassifier(n_estimators=5).fit(X, many), X
+    )
+    ax = plotting.plot_partial_dependence(wide, "f0")
+    legend = ax.get_legend()
+    assert legend is not None
+    assert legend.get_title().get_text() == "class (8 most likely of 10)"
+    shown = [t.get_text() for t in legend.get_texts()]
+    assert "9" in shown  # the class drawn three times as often
+    assert len(shown) == 8
+    with pytest.raises(ValueError, match="too many"):
+        plotting.plot_partial_dependence(wide, "f0", output="all")
+    assert plotting.plot_partial_dependence(wide, "f0", output="3").get_ylabel() == (
+        "probability of 3"
+    )
+
+
+def test_plot_partial_dependence_grid(effects):
+    axes = plotting.plot_partial_dependence_grid(effects, top=3, ncols=2, figsize=(9, 7))
+    assert axes.shape == (3,)
+    fig = axes[0].figure
+    assert isinstance(fig.get_layout_engine(), TightLayoutEngine)
+    np.testing.assert_allclose(fig.get_size_inches(), (9, 7))
+    # Panels ordered by importance, sharing their vertical range.
+    order = effects.importance().order()[:3]
+    assert [a.get_title(loc="left") for a in axes] == [effects.feature_names[i] for i in order]
+    assert len({a.get_ylim() for a in axes}) == 1
+    assert len(fig.legends) == 1
+    assert fig.get_suptitle().startswith("Feature effects")
+    fig.canvas.draw()
+    shown = plotting.plot_partial_dependence_grid(effects, top=2)[0].figure.get_suptitle()
+    assert "the 2 features with the most varying partial dependence of 4" in shown
+    chosen = plotting.plot_partial_dependence_grid(effects, ["region", "age"], sharey=False)
+    assert [a.get_title(loc="left") for a in chosen] == ["region", "age"]
+    with pytest.raises(TypeError):
+        plotting.plot_partial_dependence_grid(effects["age"])  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="ncols"):
+        plotting.plot_partial_dependence_grid(effects, ncols=0)
+
+
+def test_many_long_categories_fit_and_the_grid_legend_covers_every_panel():
+    rng = np.random.default_rng(6)
+    n = 2000
+    names = [f"district-number-{i}" for i in range(40)]
+    df = pd.DataFrame({"district": pd.Categorical(rng.choice(names, n)), "x": rng.random(n)})
+    y = df["district"].cat.codes.to_numpy() % 7 + 3 * df["x"].to_numpy()
+    model = bamboo_forest.BoostRegressor(n_estimators=30).fit(df, y)
+    r = inspection.partial_dependence(model, df, n_samples=500)
+    assert len(r["district"].grid) == 30  # the most frequent categories
+    axes = plotting.plot_partial_dependence_grid(r, ncols=2, figsize=(10, 4.5))
+    fig = axes[0].figure
+    fig.canvas.draw()
+    assert axes[0].get_title(loc="left") == "district"
+    hist = next(a for a in fig.axes if a.get_xlabel() == "district (category)")
+    labels = [t.get_text() for t in hist.get_xticklabels()]
+    assert 5 < len(labels) < 30  # thinned to fit the panel
+    assert all(len(s) <= 14 for s in labels)
+    assert labels[0].startswith("distri…")
+    # The categorical panel comes first; the legend still explains the curves.
+    legend = {t.get_text() for t in fig.legends[0].get_texts()}
+    assert {"partial dependence", "ICE (50 rows)", "accumulated local effects"} <= legend
+
+
+def test_a_column_with_one_value_is_drawn_as_points():
+    rng = np.random.default_rng(4)
+    X = np.column_stack([np.full(200, 2.0), rng.random(200)])
+    model = bamboo_forest.BoostRegressor(n_estimators=10).fit(X, X[:, 1])
+    r = inspection.partial_dependence(model, X)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        ax = plotting.plot_partial_dependence(r, "f0")
+    assert any(line.get_marker() == "D" for line in ax.get_lines())
+    plt.close("all")

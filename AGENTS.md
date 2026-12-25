@@ -47,6 +47,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
                            CDF / quantiles; special functions in distribution::special)
   src/metrics/             Evaluation metrics + early stopping
   src/importance.rs        Model scores, permutation importance, per-tree gain importances
+  src/inspection.rs        Feature effects: ICE, partial dependence, ALE, conditional means
   src/models/              The model families and standalone encoders, built from the pieces above
   src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
@@ -54,7 +55,9 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
 crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (deps: pyo3, numpy)
 crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
-python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests
+python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests;
+                           bamboo_forest/_static/ holds the script of the interactive
+                           feature-effects view (plain JavaScript, linted by biome via python/biome.json)
 CHANGELOG.md               Every release, newest first; a version's section is its GitHub release notes
 LICENSE                    Apache-2.0; python/LICENSE and js/LICENSE are packaged copies (kept identical by a test)
 README.md                  Shown on GitHub, PyPI (python/pyproject.toml points to it) and npm (js/README.md is
@@ -154,6 +157,8 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   optional too (extra `plot`), imported only inside the functions of `bamboo_forest.plotting`. pyspark, dask
   and ray are optional too, imported only inside the functions of
   `bamboo_forest.spark` / `.dask` / `.ray`.
+- The interactive feature-effects view (`bamboo_forest/_static/effects.js`): plain JavaScript,
+  no library, no network access; it only draws what Python computed.
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
 - Python dev: ruff, ty, pytest, sphinx with pydata-sphinx-theme, sphinx-gallery and sphinx-design

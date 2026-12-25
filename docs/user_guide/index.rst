@@ -11,6 +11,7 @@ cluster.
    data
    models
    inspection
+   effects
    persistence
    distributed
    javascript

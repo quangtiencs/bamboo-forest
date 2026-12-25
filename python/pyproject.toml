@@ -42,7 +42,7 @@ manifest-path = "../crates/bamboo_forest_python/Cargo.toml"
 python-source = "."
 module-name = "bamboo_forest._core"
 features = ["pyo3/extension-module"]
-include = ["bamboo_forest/py.typed"]
+include = ["bamboo_forest/py.typed", "bamboo_forest/_static/*.js"]
 
 [tool.ruff]
 line-length = 100

@@ -83,11 +83,21 @@ Feature importance
    :add-heading: Examples using bamboo_forest.importance
    :heading-level: ^
 
+Feature effects
+---------------
+
+.. automodule:: bamboo_forest.inspection
+
+.. minigallery:: bamboo_forest.inspection.partial_dependence
+   :add-heading: Examples using bamboo_forest.inspection
+   :heading-level: ^
+
 Plotting
 --------
 
 .. automodule:: bamboo_forest.plotting
-   :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL, CATEGORICAL
+   :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL, CATEGORICAL,
+      EFFECT_COLORS, OUTPUT_COLORS, MIN_GROUP
 
 .. currentmodule:: bamboo_forest
 

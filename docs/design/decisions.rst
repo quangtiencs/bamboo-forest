@@ -366,3 +366,46 @@ ADR-33 — Feature importance in one namespace, charts in an optional one
    dependency (extra ``plot``) imported only when a chart is drawn; every chart
    takes ``ax`` or ``figsize``, labels what its values measure and uses the
    tight layout.
+
+ADR-34 — Feature effects: four curves on one grid, computed in the core
+   ``bamboo_forest.inspection.partial_dependence`` returns, for each input
+   column, ICE curves, partial dependence, accumulated local effects (ALE),
+   the mean prediction and mean target of the rows near each grid value, and
+   the predictions with the column missing, all on one grid and one row
+   sample. Partial dependence alone misleads twice: it averages away
+   interactions (the ICE curves and their spread show them) and, with
+   correlated columns, it asks the model about rows that do not occur (ALE
+   stays near the data); the conditional means show what the data do and
+   where the model is biased. ALE costs two predictions per column, so it is
+   always computed. The grid (quantiles between 2.5% and 97.5%, or the most
+   frequent categories), the row sample, ALE and the group means are in the
+   core (``inspection``); the row sample is drawn from a seed rather than cut
+   by a time budget, and the predictions of the grid values run in parallel
+   on one thread each, so results are reproducible and independent of
+   ``n_jobs``. The full ICE curves grow with rows x grid x outputs per
+   column (1 GB for 200 columns of a 10-class model on 2000 rows): the core
+   computes a few columns at a time and reduces each one's curves at once to
+   partial dependence, quantiles and spread over all rows, keeping only
+   ``n_ice`` curves, rather than sample fewer rows or refuse large requests. Effects vary *input* columns, like permutation importance:
+   derived features follow their inputs, and text columns cannot be varied.
+   The charts put the four curves in one panel with the feature's histogram
+   below and the missing-value predictions beside, on a vertical scale shared
+   across panels so effect sizes compare. Two-way partial dependence is left
+   for later.
+
+ADR-35 — An interactive view of feature effects, self-contained HTML
+   With many features or classes, static grids overflow; an interactive view
+   lets the reader search and pick. ``PartialDependence`` displays itself in
+   notebooks (``_repr_html_``) and writes a standalone page (``to_html``):
+   one ``<div>``, the data as JSON, and a script of plain JavaScript
+   (``python/bamboo_forest/_static/effects.js``) drawing SVG in a shadow root,
+   so the page needs no library, server or network, works the same in
+   Jupyter, VS Code, Colab, a browser and the documentation, and cannot clash
+   with the notebook's styles. Kernel-backed notebook widgets were set
+   aside: they need a running kernel and an extension, and saved notebooks
+   lose them. The data are the result's summaries (partial dependence, ALE,
+   ICE quantiles, conditional means, histograms) and a sample of ICE curves,
+   as base64 float32, the curves capped near 4 MB (a page of 200 features and
+   10 classes weighs about 8 MB); the script only draws and filters. Colours are those of the
+   matplotlib charts, with dark-mode steps checked for colour-vision
+   deficiencies.

@@ -48,8 +48,9 @@ class Importance:
 
     Attributes
     ----------
-    method : {"mdi", "permutation", "shap"}
-        How the scores were computed.
+    method : {"mdi", "permutation", "shap", "partial_dependence"}
+        How the scores were computed (``"partial_dependence"``: by
+        :meth:`bamboo_forest.inspection.PartialDependence.importance`).
     feature_names : ndarray of str
         One name per scored feature: the model's features for ``"mdi"`` and
         ``"shap"``, the input columns (or groups of them) for

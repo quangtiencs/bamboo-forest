@@ -27,6 +27,7 @@ pub mod error;
 pub mod features;
 pub mod geo;
 pub mod importance;
+pub mod inspection;
 pub mod io;
 pub mod json;
 pub mod metrics;
