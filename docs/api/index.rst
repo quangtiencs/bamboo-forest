@@ -73,6 +73,24 @@ Unsupervised
    :heading-level: ^
 
 
+Feature importance
+------------------
+
+.. automodule:: bamboo_forest.importance
+   :exclude-members: n_outputs
+
+.. minigallery:: bamboo_forest.importance.permutation
+   :add-heading: Examples using bamboo_forest.importance
+   :heading-level: ^
+
+Plotting
+--------
+
+.. automodule:: bamboo_forest.plotting
+   :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL
+
+.. currentmodule:: bamboo_forest
+
 Encoders
 --------
 

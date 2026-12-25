@@ -10,6 +10,20 @@ break the API). Each section is also the release's notes on
 
 ### Added
 
+- `bamboo_forest.importance`, one namespace for feature importance: `mdi`
+  (mean decrease in impurity with per-tree shares), `permutation` (score drop
+  when an input column, or a named group of columns, is shuffled; any metric,
+  log-likelihood or CRPS; deterministic and independent of `n_jobs`) and
+  `shap` (SHAP values with the model's feature values, output names and
+  optional interaction values). Each returns the scores with what they were
+  computed from.
+- `bamboo_forest.plotting` (optional matplotlib: `pip install
+  bamboo_forest[plot]`): importance bars, permutation box plots, method
+  comparison, SHAP beeswarm, dependence, waterfall and interaction heat map;
+  every chart takes `ax` or `figsize`, labels its axes and uses the tight
+  layout.
+- The `features` prediction view (Python and JavaScript): the values of the
+  model's features, derived ones included.
 - `feature_names_` on every fitted estimator: the names of the model's
   features (inputs, vector dimensions, then text and geographic features), in
   the order of `feature_importances_` and of the columns of `shap_values`.

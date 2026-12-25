@@ -31,6 +31,12 @@ Implemented
   sample weights); random trees
   embedding; density estimation forests (one class; a single tree is
   ``n_estimators=1``, ADR-23).
+* Feature importance namespace (``bamboo_forest.importance``): mean decrease in
+  impurity with per-tree shares, permutation importance of input columns or
+  groups of them (any core metric, log-likelihood or CRPS; computed in the
+  core) and SHAP explanations with the model's feature values; charts with
+  optional matplotlib (``bamboo_forest.plotting``: bars, permutation boxes,
+  method comparison, SHAP beeswarm, dependence, waterfall, interactions).
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
   and proximities (in bag, or out of bag for bagged forests); monotone and

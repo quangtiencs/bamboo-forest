@@ -26,6 +26,7 @@ pub mod encoding;
 pub mod error;
 pub mod features;
 pub mod geo;
+pub mod importance;
 pub mod io;
 pub mod json;
 pub mod metrics;

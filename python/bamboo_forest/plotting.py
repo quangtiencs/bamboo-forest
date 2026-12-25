@@ -1,0 +1,723 @@
+"""Charts of feature importances and SHAP values (needs matplotlib).
+
+matplotlib is an optional dependency (``pip install bamboo_forest[plot]``),
+imported when a function is called. Every function draws from the objects of
+:mod:`bamboo_forest.importance`, takes ``ax`` (draw into existing axes) or
+``figsize`` (size of a new figure, in inches), labels its axes with what the
+values measure, and returns the axes it drew on. Figures use matplotlib's
+tight layout, so labels and colour bars fit.
+
+>>> import matplotlib
+>>> matplotlib.use("Agg")
+>>> import numpy as np
+>>> from bamboo_forest import RandomForestRegressor, importance, plotting
+>>> rng = np.random.default_rng(0)
+>>> X = rng.random((200, 3))
+>>> model = RandomForestRegressor(n_estimators=10).fit(X, 4 * X[:, 0] + X[:, 1])
+>>> ax = plotting.plot_importance(importance.mdi(model), figsize=(5, 3))
+>>> ax.get_xlabel()
+'mean decrease in impurity (share of the total split gain)'
+"""
+
+from __future__ import annotations
+
+import textwrap
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
+
+from bamboo_forest.importance import Importance, ShapExplanation
+
+if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+    from matplotlib.figure import Figure
+
+__all__ = [
+    "plot_importance",
+    "plot_importance_comparison",
+    "plot_permutation",
+    "plot_shap_dependence",
+    "plot_shap_interactions",
+    "plot_shap_summary",
+    "plot_shap_waterfall",
+]
+
+#: Colours: one per method, and for positive / negative contributions.
+METHOD_COLORS = {"mdi": "#2e7d32", "permutation": "#257de0", "shap": "#f47230"}
+POSITIVE, NEGATIVE, NEUTRAL = "#c62828", "#1565c0", "#9e9e9e"
+METHOD_NAMES = {
+    "mdi": "Mean decrease in impurity",
+    "permutation": "Permutation",
+    "shap": "Mean |SHAP|",
+}
+
+
+def _pyplot() -> Any:
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as e:  # pragma: no cover - depends on the environment
+        raise ImportError(
+            "bamboo_forest.plotting needs matplotlib: pip install bamboo_forest[plot]"
+        ) from e
+    return plt
+
+
+def _axes(
+    ax: Axes | None, figsize: tuple[float, float] | None, default: tuple[float, float]
+) -> Axes:
+    """Return the axes to draw on: ``ax``, or those of a new figure of ``figsize``."""
+    plt = _pyplot()
+    if ax is not None:
+        if figsize is not None:
+            _figure(ax).set_size_inches(*figsize)
+        return ax
+    _, new = plt.subplots(figsize=figsize or default)
+    return new
+
+
+def _figure(ax: Axes) -> Figure:
+    """Return the figure ``ax`` belongs to."""
+    return cast("Figure", ax.figure)
+
+
+def _finish(ax: Axes) -> Axes:
+    """Use the tight layout on the figure of ``ax`` and return ``ax``."""
+    _figure(ax).set_layout_engine("tight")
+    return ax
+
+
+def _title(ax: Axes, title: str | None, r: Importance, note: str = "") -> None:
+    """Title, then the subtitle and note of ``r`` wrapped to the figure width."""
+    if title is None:
+        width = max(30, int(_figure(ax).get_size_inches()[0] * 11))
+        lines = [r.metadata.get("title", "Feature importance")]
+        for extra in (r.metadata.get("subtitle", ""), note):
+            lines += textwrap.wrap(extra, width) if extra else []
+        title = "\n".join(lines)
+    ax.set_title(title, loc="left")
+
+
+def _height(n: int) -> tuple[float, float]:
+    return (7.0, max(2.5, 0.32 * n + 1.3))
+
+
+def _top(order: np.ndarray, top: int | None) -> np.ndarray:
+    if top is not None and top < 1:
+        raise ValueError("top must be >= 1")
+    return order if top is None else order[:top]
+
+
+def _check_importance(result: Any) -> Importance:
+    if isinstance(result, ShapExplanation):
+        return result.importance()
+    if not isinstance(result, Importance):
+        raise TypeError(f"expected an Importance or a ShapExplanation, got {type(result).__name__}")
+    return result
+
+
+def plot_importance(
+    result: Importance | ShapExplanation,
+    *,
+    top: int | None = 20,
+    error_bars: bool | None = None,
+    color: str | None = None,
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw importances as horizontal bars, the most important feature on top.
+
+    Parameters
+    ----------
+    result : Importance or ShapExplanation
+        Scores from :mod:`bamboo_forest.importance` (an explanation is drawn
+        as its mean absolute SHAP values).
+    top : int or None, default=20
+        Number of features shown (all with ``None``).
+    error_bars : bool, optional
+        Draw one standard deviation of the draws as error bars. Default: for
+        permutation importance only, whose repeats measure how stable the
+        estimate is; the spread of MDI over trees (large for boosting, where
+        each tree splits on few features) and of SHAP values over rows are
+        not uncertainties.
+    color : str, optional
+        Bar colour (default: one per method).
+    title : str, optional
+        Title (default: the method and what it was computed on).
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    r = _check_importance(result)
+    shown = _top(r.order(), top)[::-1]
+    ax = _axes(ax, figsize, _height(len(shown)))
+    if error_bars is None:
+        error_bars = r.method == "permutation"
+    values = r.importances_mean[shown]
+    ax.barh(
+        np.arange(len(shown)),
+        values,
+        xerr=r.importances_std[shown] if error_bars else None,
+        color=color or METHOD_COLORS.get(r.method, NEUTRAL),
+        error_kw={"ecolor": "#424242", "capsize": 2, "lw": 0.8},
+        label=METHOD_NAMES.get(r.method, r.method),
+    )
+    ax.set_yticks(np.arange(len(shown)), [str(n) for n in r.feature_names[shown]])
+    ax.axvline(0, color="#616161", lw=0.8)
+    ax.set_xlabel(r.metadata.get("label", "importance"))
+    _title(ax, title, r, "bars: ±1 standard deviation" if error_bars else "")
+    ax.margins(y=0.01)
+    if top is not None and len(r) > len(shown):
+        ax.text(
+            1.0,
+            -0.08,
+            f"{len(shown)} of {len(r)} features",
+            transform=ax.transAxes,
+            ha="right",
+            va="top",
+            fontsize="small",
+            color="#616161",
+        )
+    return _finish(ax)
+
+
+def plot_permutation(
+    result: Importance,
+    *,
+    top: int | None = 20,
+    color: str | None = None,
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw box plots of the score drops of every permutation repeat.
+
+    The spread shows how stable each importance is; a box straddling zero
+    means shuffling the column did not hurt the model.
+
+    Parameters
+    ----------
+    result : Importance
+        Result of :func:`bamboo_forest.importance.permutation`.
+    top : int or None, default=20
+        Number of columns shown (all with ``None``).
+    color : str, optional
+        Box colour.
+    title : str, optional
+        Title (default: scoring, baseline score and repeats).
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    if not isinstance(result, Importance) or result.method != "permutation":
+        raise TypeError("plot_permutation draws the result of importance.permutation")
+    shown = _top(result.order(), top)[::-1]
+    ax = _axes(ax, figsize, _height(len(shown)))
+    boxes = ax.boxplot(
+        [result.importances[i] for i in shown],
+        orientation="horizontal",
+        patch_artist=True,
+        widths=0.6,
+        medianprops={"color": "#212121"},
+        flierprops={"markersize": 3},
+    )
+    for patch in boxes["boxes"]:
+        patch.set_facecolor(color or METHOD_COLORS["permutation"])
+        patch.set_alpha(0.75)
+    ax.set_yticks(np.arange(1, len(shown) + 1), [str(n) for n in result.feature_names[shown]])
+    ax.axvline(0, color="#616161", lw=0.8, ls="--", label="no effect")
+    ax.set_xlabel(result.metadata["label"])
+    _title(ax, title, result, "boxes: quartiles of the repeats")
+    ax.legend(loc="lower right", frameon=False)
+    return _finish(ax)
+
+
+def plot_importance_comparison(
+    results: Sequence[Importance | ShapExplanation],
+    *,
+    top: int | None = 15,
+    labels: Sequence[str] | None = None,
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw the importances of several methods side by side, each scaled to its maximum.
+
+    Methods measure different things in different units, so each is divided
+    by its largest importance: 1 marks the feature it ranks first. Features
+    are ordered by the first result and must be named alike in every result
+    (the model's features for MDI and SHAP, the input columns for
+    permutation importance: they agree unless text, vector or geographic
+    features are derived).
+
+    Parameters
+    ----------
+    results : sequence of Importance or ShapExplanation
+        Two or more results for the same model.
+    top : int or None, default=15
+        Number of features shown, by the ranking of the first result.
+    labels : sequence of str, optional
+        Legend entry of every result (default: method names, with the scoring
+        of permutation importance).
+    title : str, optional
+        Title.
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    rs = [_check_importance(r) for r in results]
+    if len(rs) < 2:
+        raise ValueError("compare at least two results")
+    if labels is not None and len(labels) != len(rs):
+        raise ValueError("labels needs one entry per result")
+    first = rs[0]
+    names = [str(n) for n in first.feature_names[_top(first.order(), top)]][::-1]
+    lookup = [{str(n): i for i, n in enumerate(r.feature_names)} for r in rs]
+    for r, idx in zip(rs, lookup, strict=True):
+        missing = [n for n in names if n not in idx]
+        if missing:
+            raise ValueError(
+                f"the {r.method} result has no feature {missing[0]!r}: compare results "
+                "scored on the same features"
+            )
+    ax = _axes(ax, figsize, (7.0, max(2.8, 0.28 * len(names) * len(rs) + 1.4)))
+    height = 0.8 / len(rs)
+    y = np.arange(len(names))
+    for j, (r, idx) in enumerate(zip(rs, lookup, strict=True)):
+        scale = np.max(np.abs(r.importances_mean)) or 1.0
+        values = np.array([r.importances_mean[idx[n]] for n in names]) / scale
+        if labels is not None:
+            label = labels[j]
+        else:
+            label = METHOD_NAMES.get(r.method, r.method)
+            if r.method == "permutation":
+                label += f" ({r.metadata['scoring']})"
+        ax.barh(
+            y + (len(rs) - 1 - j - (len(rs) - 1) / 2) * height,
+            values,
+            height=height,
+            color=METHOD_COLORS.get(r.method) if labels is None else None,
+            label=label,
+        )
+    ax.set_yticks(y, names)
+    ax.axvline(0, color="#616161", lw=0.8)
+    ax.set_xlabel("relative importance (1 = the method's most important feature)")
+    ax.set_title(title or "Feature importance by method", loc="left")
+    ax.legend(loc="lower right", frameon=False)
+    return _finish(ax)
+
+
+def _spread(values: np.ndarray, width: float, rng: np.random.Generator) -> np.ndarray:
+    """Vertical offsets of a beeswarm row: wider where points are dense."""
+    n = len(values)
+    if n < 2:
+        return np.zeros(n)
+    lo, hi = np.min(values), np.max(values)
+    bins = np.minimum(((values - lo) / ((hi - lo) or 1.0) * 60).astype(int), 59)
+    counts = np.bincount(bins, minlength=60)
+    density = counts[bins] / float(np.max(counts))
+    return (rng.random(n) - 0.5) * 2 * width * np.sqrt(density)
+
+
+def _scaled(column: np.ndarray) -> np.ndarray:
+    """Feature values mapped to [0, 1] by their 5th and 95th percentiles."""
+    finite = column[np.isfinite(column)]
+    if len(finite) == 0:
+        return np.full(len(column), np.nan)
+    lo, hi = np.percentile(finite, [5, 95])
+    if hi <= lo:
+        lo, hi = np.min(finite), np.max(finite)
+    if hi <= lo:
+        return np.where(np.isfinite(column), 0.5, np.nan)
+    return np.clip((column - lo) / (hi - lo), 0.0, 1.0)
+
+
+def plot_shap_summary(
+    explanation: ShapExplanation,
+    *,
+    output: Any = None,
+    top: int | None = 20,
+    max_points: int | None = 2000,
+    cmap: str = "coolwarm",
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw a beeswarm of SHAP values: a row of points per feature, coloured by value.
+
+    Each point is one row of the explanation: its horizontal position is the
+    feature's contribution, its colour the feature's value (low to high, by
+    the feature's 5th to 95th percentiles; grey when missing). Features are
+    sorted by mean absolute SHAP value.
+
+    Parameters
+    ----------
+    explanation : ShapExplanation
+        Result of :func:`bamboo_forest.importance.shap`.
+    output : str or int, optional
+        Output to draw (a class or distribution parameter); required when the
+        model has several.
+    top : int or None, default=20
+        Number of features shown (all with ``None``).
+    max_points : int or None, default=2000
+        Rows drawn at most (a fixed random subset beyond); ``None`` for all.
+    cmap : str, default="coolwarm"
+        Colour map of the feature values.
+    title : str, optional
+        Title.
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    plt = _pyplot()
+    values, _ = explanation.select(output)
+    data = explanation.data
+    rows = np.arange(len(values))
+    rng = np.random.default_rng(0)
+    if max_points is not None and len(rows) > max_points:
+        rows = np.sort(rng.choice(len(rows), max_points, replace=False))
+    order = np.argsort(-np.abs(values).mean(axis=0), kind="stable")
+    shown = _top(order, top)[::-1]
+    ax = _axes(ax, figsize, (7.5, max(2.8, 0.36 * len(shown) + 1.4)))
+    colormap = plt.get_cmap(cmap)
+    for pos, j in enumerate(shown):
+        v = values[rows, j]
+        c = _scaled(data[rows, j])
+        y = pos + _spread(v, 0.38, rng)
+        known = np.isfinite(c)
+        ax.scatter(v[~known], y[~known], s=7, color=NEUTRAL, alpha=0.6, linewidths=0)
+        ax.scatter(
+            v[known],
+            y[known],
+            s=7,
+            c=c[known],
+            cmap=colormap,
+            vmin=0,
+            vmax=1,
+            alpha=0.8,
+            linewidths=0,
+            rasterized=len(rows) > 500,
+        )
+    ax.set_yticks(np.arange(len(shown)), [str(n) for n in explanation.feature_names[shown]])
+    ax.axvline(0, color="#616161", lw=0.8)
+    ax.set_ylim(-0.6, len(shown) - 0.4)
+    unit = explanation.metadata.get("output_label", "raw output")
+    ax.set_xlabel(f"SHAP value (contribution to the {unit})")
+    k = explanation.output_index(output)
+    which = "" if k is None else f", output {explanation._output_name(k)}"
+    ax.set_title(title or f"SHAP values of {len(rows)} rows{which}", loc="left")
+    scalar = plt.cm.ScalarMappable(cmap=colormap, norm=plt.Normalize(0, 1))
+    bar = _figure(ax).colorbar(scalar, ax=ax, ticks=[0, 1], aspect=40, pad=0.02)
+    bar.ax.set_yticklabels(["low", "high"])
+    bar.set_label("feature value (grey: missing)")
+    bar.outline.set_visible(False)
+    return _finish(ax)
+
+
+def _feature_index(explanation: ShapExplanation, feature: Any) -> int:
+    names = [str(n) for n in explanation.feature_names]
+    if isinstance(feature, str):
+        if feature not in names:
+            raise ValueError(f"unknown feature {feature!r}")
+        return names.index(feature)
+    j = int(feature)
+    if not 0 <= j < len(names):
+        raise ValueError(f"feature index {j} out of range")
+    return j
+
+
+def _strongest_interaction(explanation: ShapExplanation, j: int, output: Any) -> int | None:
+    inter = explanation.interactions
+    if inter is None:
+        return None
+    k = explanation.output_index(output)
+    m = np.abs(inter if k is None else inter[..., k]).mean(axis=0)[j].copy()
+    m[j] = -1.0
+    best = int(np.argmax(m))
+    return best if m[best] > 0 else None
+
+
+def plot_shap_dependence(
+    explanation: ShapExplanation,
+    feature: str | int,
+    *,
+    output: Any = None,
+    color_by: str | int | None = "auto",
+    cmap: str = "coolwarm",
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw the SHAP value of a feature against its value, one point per row.
+
+    The curve is the feature's effect on the prediction; vertical spread at
+    a given value comes from interactions with other features, which the
+    colour can show.
+
+    Parameters
+    ----------
+    explanation : ShapExplanation
+        Result of :func:`bamboo_forest.importance.shap`.
+    feature : str or int
+        Feature to draw (name or position in ``feature_names``).
+    output : str or int, optional
+        Output to draw; required when the model has several.
+    color_by : str, int, "auto" or None, default="auto"
+        Feature whose value colours the points. ``"auto"`` picks the feature
+        with the strongest SHAP interaction when the explanation holds
+        interaction values, and no colour otherwise.
+    cmap : str, default="coolwarm"
+        Colour map.
+    title : str, optional
+        Title.
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    plt = _pyplot()
+    values, _ = explanation.select(output)
+    j = _feature_index(explanation, feature)
+    name = str(explanation.feature_names[j])
+    if color_by == "auto":
+        c = _strongest_interaction(explanation, j, output)
+    elif color_by is None:
+        c = None
+    else:
+        c = _feature_index(explanation, color_by)
+    ax = _axes(ax, figsize, (6.5, 4.2))
+    x = explanation.data[:, j]
+    if c is None:
+        ax.scatter(
+            x, values[:, j], s=8, color=METHOD_COLORS["permutation"], alpha=0.6, linewidths=0
+        )
+    else:
+        colors = _scaled(explanation.data[:, c])
+        known = np.isfinite(colors)
+        ax.scatter(x[~known], values[~known, j], s=8, color=NEUTRAL, alpha=0.6, linewidths=0)
+        points = ax.scatter(
+            x[known],
+            values[known, j],
+            s=8,
+            c=colors[known],
+            cmap=cmap,
+            vmin=0,
+            vmax=1,
+            alpha=0.8,
+            linewidths=0,
+        )
+        bar = _figure(ax).colorbar(points, ax=ax, ticks=[0, 1], aspect=30, pad=0.02)
+        bar.ax.set_yticklabels(["low", "high"])
+        bar.set_label(f"{explanation.feature_names[c]} (grey: missing)")
+        bar.outline.set_visible(False)
+    categories = explanation.metadata.get("categories", {}).get(name)
+    if categories is not None and len(categories) <= 25:
+        ax.set_xticks(
+            np.arange(len(categories)),
+            [str(v) for v in categories],
+            rotation=45 if len(categories) > 6 else 0,
+            ha="right" if len(categories) > 6 else "center",
+        )
+    ax.axhline(0, color="#616161", lw=0.8)
+    unit = explanation.metadata.get("output_label", "raw output")
+    ax.set_xlabel(name if categories is None else f"{name} (category)")
+    ax.set_ylabel(f"SHAP value of {name}\n(contribution to the {unit})")
+    k = explanation.output_index(output)
+    which = "" if k is None else f", output {explanation._output_name(k)}"
+    ax.set_title(title or f"Effect of {name}{which}", loc="left")
+    plt.setp(ax.spines.values(), color="#9e9e9e")
+    return _finish(ax)
+
+
+def _format_value(v: float, categories: list[Any] | None) -> str:
+    if not np.isfinite(v):
+        return "missing"
+    if categories is not None and 0 <= int(v) < len(categories):
+        return str(categories[int(v)])
+    return f"{v:.4g}"
+
+
+def plot_shap_waterfall(
+    explanation: ShapExplanation,
+    row: int = 0,
+    *,
+    output: Any = None,
+    top: int = 10,
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw how one row's prediction builds up from the expected value, feature by feature.
+
+    Bars start at the expected raw output and add each feature's
+    contribution, the largest first; the remaining features are grouped.
+    The last bar ends at the row's raw output.
+
+    Parameters
+    ----------
+    explanation : ShapExplanation
+        Result of :func:`bamboo_forest.importance.shap`.
+    row : int, default=0
+        Row of the explanation to draw.
+    output : str or int, optional
+        Output to draw; required when the model has several.
+    top : int, default=10
+        Number of features drawn individually.
+    title : str, optional
+        Title.
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    if top < 1:
+        raise ValueError("top must be >= 1")
+    values, base = explanation.select(output)
+    if not -len(values) <= row < len(values):
+        raise IndexError(f"row {row} out of range ({len(values)} rows)")
+    phi, start = values[row], float(base[row])
+    order = np.argsort(-np.abs(phi), kind="stable")
+    keep, rest = order[:top], order[top:]
+    categories = explanation.metadata.get("categories", {})
+    names = [str(n) for n in explanation.feature_names]
+    labels = [
+        f"{names[j]} = {_format_value(explanation.data[row, j], categories.get(names[j]))}"
+        for j in keep
+    ]
+    steps = list(phi[keep])
+    if len(rest):
+        labels.append(f"{len(rest)} other features")
+        steps.append(float(phi[rest].sum()))
+    n = len(steps)
+    ax = _axes(ax, figsize, (7.5, max(2.8, 0.38 * n + 1.6)))
+    left = start
+    positions = np.arange(n)[::-1]
+    ends = start + np.cumsum([0.0, *steps])
+    lo, hi = float(ends.min()), float(ends.max())
+    span = max(hi - lo, 1e-12)
+    for y, step in zip(positions, steps, strict=True):
+        ax.barh(y, step, left=left, color=POSITIVE if step >= 0 else NEGATIVE, height=0.6)
+        ax.text(
+            left + step + (0.01 if step >= 0 else -0.01) * span,
+            float(y),
+            f"{step:+.3g}",
+            va="center",
+            ha="left" if step >= 0 else "right",
+            fontsize="small",
+        )
+        left += step
+    ax.set_yticks(positions, labels)
+    ax.axvline(start, color="#616161", lw=0.8, ls="--")
+    ax.axvline(left, color="#212121", lw=0.8)
+    unit = explanation.metadata.get("output_label", "raw output")
+    ax.set_xlabel(f"{unit}: expected value {start:.4g} (dashed) → this row {left:.4g} (solid)")
+    ax.set_xlim(lo - 0.2 * span, hi + 0.2 * span)
+    k = explanation.output_index(output)
+    which = "" if k is None else f", output {explanation._output_name(k)}"
+    ax.set_title(
+        title or f"Contributions to row {row}{which} (red: raises, blue: lowers)", loc="left"
+    )
+    return _finish(ax)
+
+
+def plot_shap_interactions(
+    explanation: ShapExplanation,
+    *,
+    output: Any = None,
+    top: int | None = 10,
+    cmap: str = "magma_r",
+    title: str | None = None,
+    ax: Axes | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> Axes:
+    """Draw a heat map of mean absolute SHAP interaction values between features.
+
+    Off-diagonal cells are the mean absolute interaction of two features
+    (both halves of the symmetric matrix together), the diagonal their main
+    effects.
+
+    Parameters
+    ----------
+    explanation : ShapExplanation
+        Result of :func:`bamboo_forest.importance.shap` with
+        ``interactions=True``.
+    output : str or int, optional
+        Output to draw; required when the model has several.
+    top : int or None, default=10
+        Number of features shown, by mean absolute SHAP value.
+    cmap : str, default="magma_r"
+        Colour map.
+    title : str, optional
+        Title.
+    ax : matplotlib Axes, optional
+        Axes to draw on; a new figure otherwise.
+    figsize : (float, float), optional
+        Figure size in inches.
+
+    Returns
+    -------
+    matplotlib Axes
+    """
+    if explanation.interactions is None:
+        raise ValueError("compute the explanation with importance.shap(..., interactions=True)")
+    k = explanation.output_index(output)
+    inter = explanation.interactions if k is None else explanation.interactions[..., k]
+    m = np.abs(inter).mean(axis=0)
+    m = m + m.T - np.diag(np.diag(m))
+    values, _ = explanation.select(output)
+    shown = _top(np.argsort(-np.abs(values).mean(axis=0), kind="stable"), top)
+    sub = m[np.ix_(shown, shown)]
+    names = [str(explanation.feature_names[j]) for j in shown]
+    size = 0.55 * len(shown) + 2.5
+    ax = _axes(ax, figsize, (size + 1.2, size))
+    image = ax.imshow(sub, cmap=cmap)
+    ax.set_xticks(np.arange(len(shown)), names, rotation=45, ha="right")
+    ax.set_yticks(np.arange(len(shown)), names)
+    threshold = sub.max() / 2 if sub.size else 0.0
+    if len(shown) <= 12:
+        for a in range(len(shown)):
+            for b in range(len(shown)):
+                ax.text(
+                    b,
+                    a,
+                    f"{sub[a, b]:.2g}",
+                    ha="center",
+                    va="center",
+                    fontsize="x-small",
+                    color="white" if sub[a, b] > threshold else "black",
+                )
+    unit = explanation.metadata.get("output_label", "raw output")
+    bar = _figure(ax).colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+    bar.set_label(f"mean |SHAP interaction| ({unit})")
+    which = "" if k is None else f", output {explanation._output_name(k)}"
+    ax.set_title(title or f"SHAP interactions (diagonal: main effects){which}", loc="left")
+    return _finish(ax)

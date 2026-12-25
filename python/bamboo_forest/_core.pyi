@@ -41,6 +41,29 @@ class CoreModel:
         n_jobs: int = -1,
         oob: bool = False,
     ) -> np.ndarray: ...
+    def score(
+        self,
+        columns: list[tuple[str, str, Any, int]],
+        y: np.ndarray,
+        scoring: str | None,
+        n_jobs: int,
+        sample_weight: np.ndarray | None = None,
+        group: np.ndarray | None = None,
+    ) -> float: ...
+    def default_scoring(self) -> str: ...
+    def permutation_importance(
+        self,
+        columns: list[tuple[str, str, Any, int]],
+        y: np.ndarray,
+        scoring: str | None,
+        groups: list[list[int]],
+        n_repeats: int,
+        seed: int,
+        n_jobs: int,
+        sample_weight: np.ndarray | None = None,
+        group: np.ndarray | None = None,
+    ) -> tuple[float, np.ndarray, bool]: ...
+    def tree_importances(self) -> np.ndarray: ...
     def summary_json(self) -> str: ...
     @property
     def kind(self) -> str: ...

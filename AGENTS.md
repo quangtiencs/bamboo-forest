@@ -46,6 +46,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/distribution/        Parametric distributions for probabilistic regression (natural gradients,
                            CDF / quantiles; special functions in distribution::special)
   src/metrics/             Evaluation metrics + early stopping
+  src/importance.rs        Model scores, permutation importance, per-tree gain importances
   src/models/              The model families and standalone encoders, built from the pieces above
   src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
@@ -149,13 +150,14 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   thread helpers, special functions, JSON params, binary IO). Ask before adding one.
 - `bamboo_forest_python`: only `pyo3` and `numpy`.
 - Python runtime dependency: `numpy` only. pandas / polars / pyarrow are optional,
-  detected by duck typing (never imported at module import time). pyspark, dask
+  detected by duck typing (never imported at module import time). matplotlib is
+  optional too (extra `plot`), imported only inside the functions of `bamboo_forest.plotting`. pyspark, dask
   and ray are optional too, imported only inside the functions of
   `bamboo_forest.spark` / `.dask` / `.ray`.
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
 - Python dev: ruff, ty, pytest, sphinx with pydata-sphinx-theme, sphinx-gallery and sphinx-design
-  (+ scikit-learn only in tests/benchmarks/examples, matplotlib only in examples/;
+  (+ scikit-learn only in tests/benchmarks/examples, matplotlib in examples/ and tests;
   catboost, lightgbm, xgboost, ngboost optional, only in benchmarks/; shapely,
   pyspark, pyarrow, dask[distributed,dataframe] and ray[data] only in tests and examples;
   onnxruntime in tests and examples; Spark tests skip without a Java runtime).

@@ -348,3 +348,21 @@ ADR-32 — Documentation: pydata-sphinx-theme and a gallery run at build time
    (``examples/features``) also draw the README figures. The doctest build
    skips the gallery (``plot_gallery=0``), which the HTML build has already
    run.
+
+ADR-33 — Feature importance in one namespace, charts in an optional one
+   ``bamboo_forest.importance`` gathers the three measures of feature
+   importance: mean decrease in impurity (``mdi``), permutation importance
+   (``permutation``) and SHAP values (``shap``), each returning the scores with
+   what they were computed from (scoring, baseline, repeats, output units), so
+   charts and reports need nothing else. The computations are in the core
+   (``importance``: scores with the core's metrics, permutations of the
+   dataset's columns, per-tree gains; the ``features`` view for the values
+   SHAP explains), so they are deterministic and independent of ``n_jobs``,
+   and a binding only adapts data. Permutation importance permutes the *input*
+   columns, not the model's features: a text, vector or point column moves as
+   a whole, and groups of columns share one permutation, because permuting a
+   derived feature alone builds rows that no input can produce.
+   ``bamboo_forest.plotting`` draws these results with matplotlib, an optional
+   dependency (extra ``plot``) imported only when a chart is drawn; every chart
+   takes ``ax`` or ``figsize``, labels what its values measure and uses the
+   tight layout.

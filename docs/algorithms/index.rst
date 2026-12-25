@@ -10,6 +10,7 @@ benchmarks behind their defaults.
 
    binning
    trees
+   importance
    boosting
    ranking
    probabilistic

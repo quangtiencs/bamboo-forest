@@ -452,6 +452,9 @@ pub fn shap_interventional(
 /// * isolation: `score_samples`, `decision_function`;
 /// * embedding: `leaves` (global one-hot column of each row in each tree);
 /// * density: `density`, `log_density`;
+/// * every model: `features`, the values of the model's features (`n x
+///   n_features`, in the order of SHAP values and importances: inputs, then
+///   the features a pipeline derives; category codes, NaN when missing).
 /// * target encoder: `transform`, `ordered` (leakage-free training encoding);
 ///   frequency encoder: `transform`.
 ///
@@ -469,6 +472,15 @@ pub fn predict(
         return p.with_data(data, n_jobs, |m, d| predict(m, d, view, y, n_jobs));
     }
     let n = data.n_rows();
+    if view == "features" {
+        data.check_schema(model_specs(model))?;
+        let k = data.n_features();
+        let mut out = Vec::with_capacity(n * k);
+        for i in 0..n {
+            out.extend(data.columns().iter().map(|c| c.value(i)));
+        }
+        return Ok((out, k));
+    }
     let as_f64 = |v: Vec<u32>| v.into_iter().map(f64::from).collect::<Vec<f64>>();
     let out = match (model, view) {
         (Model::Forest(m), "predict") => (m.predict(data, n_jobs)?, m.n_outputs()),
@@ -606,6 +618,34 @@ fn json_str(s: &str) -> String {
     out
 }
 
+/// Features of a model (not a pipeline: those of the model it wraps).
+fn model_specs(model: &Model) -> &[crate::data::FeatureSpec] {
+    match model {
+        Model::Forest(m) => &m.specs,
+        Model::Boost(m) => &m.specs,
+        Model::Isolation(m) => &m.specs,
+        Model::Embedding(m) => &m.specs,
+        Model::Density(m) => &m.specs,
+        Model::ProbReg(m) => &m.specs,
+        Model::TargetEncoder(m) => &m.specs,
+        Model::FrequencyEncoder(m) => &m.specs,
+        Model::Pipeline(p) => model_specs(&p.model),
+    }
+}
+
+fn n_trees(model: &Model) -> usize {
+    match model {
+        Model::Forest(m) => m.trees.len(),
+        Model::Boost(m) => m.trees.len(),
+        Model::Isolation(m) => m.trees.len(),
+        Model::Embedding(m) => m.trees.len(),
+        Model::Density(m) => m.trees.len(),
+        Model::ProbReg(m) => m.trees.len(),
+        Model::TargetEncoder(_) | Model::FrequencyEncoder(_) => 0,
+        Model::Pipeline(p) => n_trees(&p.model),
+    }
+}
+
 /// Fitted attributes as a JSON object (feature names, importances, scores, ...).
 pub fn summary_json(model: &Model) -> String {
     if let Model::Pipeline(p) = model {
@@ -618,17 +658,7 @@ pub fn summary_json(model: &Model) -> String {
         );
     }
     let mut fields: Vec<(String, String)> = vec![("kind".into(), json_str(kind(model)))];
-    let (specs, n_trees) = match model {
-        Model::Forest(m) => (&m.specs, m.trees.len()),
-        Model::Boost(m) => (&m.specs, m.trees.len()),
-        Model::Isolation(m) => (&m.specs, m.trees.len()),
-        Model::Embedding(m) => (&m.specs, m.trees.len()),
-        Model::Density(m) => (&m.specs, m.trees.len()),
-        Model::ProbReg(m) => (&m.specs, m.trees.len()),
-        Model::TargetEncoder(m) => (&m.specs, 0),
-        Model::FrequencyEncoder(m) => (&m.specs, 0),
-        Model::Pipeline(_) => unreachable!("handled above"),
-    };
+    let (specs, n_trees) = (model_specs(model), n_trees(model));
     let names: Vec<String> = specs.iter().map(|s| json_str(&s.name)).collect();
     fields.push(("feature_names".into(), format!("[{}]", names.join(","))));
     fields.push(("n_trees".into(), n_trees.to_string()));

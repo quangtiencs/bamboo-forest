@@ -14,6 +14,7 @@ use bamboo_forest_core::data::{
     CategoricalView, ColumnData, Dataset, NumericBuffer, NumericView, TextBuffer,
 };
 use bamboo_forest_core::features::FeaturePipeline;
+use bamboo_forest_core::importance;
 use bamboo_forest_core::io::Model;
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyConnectionError, PyNotImplementedError, PyRuntimeError, PyValueError};
@@ -196,6 +197,16 @@ pub(crate) fn to_vec(a: &PyReadonlyArray1<'_, f64>) -> PyResult<Vec<f64>> {
     Ok(copy.as_array().iter().copied().collect())
 }
 
+impl CoreModel {
+    fn scoring(&self, name: Option<&str>) -> PyResult<importance::Scoring> {
+        let name = match name {
+            Some(n) => n,
+            None => importance::default_scoring(&self.inner).map_err(to_py_err)?,
+        };
+        importance::Scoring::parse(name).map_err(to_py_err)
+    }
+}
+
 /// A fitted core model (any family).
 #[pyclass(module = "bamboo_forest._core", name = "CoreModel", frozen)]
 pub(crate) struct CoreModel {
@@ -326,6 +337,123 @@ impl CoreModel {
             .map_err(to_py_err)?;
         let arr = PyArray1::from_vec(py, values);
         Ok(arr.reshape([n, k])?.into_any())
+    }
+
+    /// Score of the model on `columns` against `y` (`scoring` names a metric,
+    /// `log_likelihood` or `crps`; the estimator's default when `None`).
+    #[pyo3(signature = (columns, y, scoring, n_jobs, sample_weight=None, group=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn score(
+        &self,
+        py: Python<'_>,
+        columns: &Bound<'_, PyList>,
+        y: PyReadonlyArray1<'_, f64>,
+        scoring: Option<&str>,
+        n_jobs: i32,
+        sample_weight: Option<PyReadonlyArray1<'_, f64>>,
+        group: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<f64> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let (y, w, g) = (to_vec(&y)?, opt_vec(&sample_weight)?, group_ids(group)?);
+        let scoring = self.scoring(scoring)?;
+        py.detach(|| {
+            let target = importance::Target {
+                y: &y,
+                sample_weight: w.as_deref(),
+                group: g.as_deref(),
+            };
+            importance::score(&self.inner, &ds, &target, &scoring, n_jobs)
+        })
+        .map_err(to_py_err)
+    }
+
+    /// The scoring used when none is given (that of the estimators' `score`).
+    fn default_scoring(&self) -> PyResult<&'static str> {
+        importance::default_scoring(&self.inner).map_err(to_py_err)
+    }
+
+    /// Permutation importance of `groups` of columns (positions in `columns`).
+    /// Returns `(baseline score, permuted scores (n_groups x n_repeats),
+    /// higher_is_better)`.
+    #[pyo3(signature = (columns, y, scoring, groups, n_repeats, seed, n_jobs, sample_weight=None, group=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn permutation_importance<'py>(
+        &self,
+        py: Python<'py>,
+        columns: &Bound<'py, PyList>,
+        y: PyReadonlyArray1<'py, f64>,
+        scoring: Option<&str>,
+        groups: Vec<Vec<usize>>,
+        n_repeats: usize,
+        seed: u64,
+        n_jobs: i32,
+        sample_weight: Option<PyReadonlyArray1<'py, f64>>,
+        group: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<(f64, Bound<'py, PyAny>, bool)> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        // Positions in `columns` -> feature columns, then text columns.
+        let n_features = cols
+            .iter()
+            .filter(|c| !matches!(c.array, Held::Text(_)))
+            .count();
+        let (mut f, mut t) = (0, n_features);
+        let index: Vec<usize> = cols
+            .iter()
+            .map(|c| {
+                let slot = if matches!(c.array, Held::Text(_)) {
+                    &mut t
+                } else {
+                    &mut f
+                };
+                *slot += 1;
+                *slot - 1
+            })
+            .collect();
+        let groups = groups
+            .iter()
+            .map(|g| {
+                g.iter()
+                    .map(|&p| {
+                        index.get(p).copied().ok_or_else(|| {
+                            PyValueError::new_err(format!("column position {p} out of range"))
+                        })
+                    })
+                    .collect::<PyResult<Vec<usize>>>()
+            })
+            .collect::<PyResult<Vec<Vec<usize>>>>()?;
+        let (y, w, g) = (to_vec(&y)?, opt_vec(&sample_weight)?, group_ids(group)?);
+        let scoring = self.scoring(scoring)?;
+        let result = py
+            .detach(|| {
+                let target = importance::Target {
+                    y: &y,
+                    sample_weight: w.as_deref(),
+                    group: g.as_deref(),
+                };
+                importance::permutation(
+                    &self.inner,
+                    &ds,
+                    &target,
+                    &scoring,
+                    &groups,
+                    n_repeats,
+                    seed,
+                    n_jobs,
+                )
+            })
+            .map_err(to_py_err)?;
+        let scores = PyArray1::from_vec(py, result.scores).reshape([groups.len(), n_repeats])?;
+        Ok((result.baseline, scores.into_any(), result.higher_is_better))
+    }
+
+    /// Gain importances of every tree (`n_trees x n_features`), each normalised
+    /// to sum to one.
+    fn tree_importances<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let (values, k) = importance::tree_importances(&self.inner).map_err(to_py_err)?;
+        let n = values.len() / k.max(1);
+        Ok(PyArray1::from_vec(py, values).reshape([n, k])?.into_any())
     }
 
     /// Fitted attributes as a JSON string.

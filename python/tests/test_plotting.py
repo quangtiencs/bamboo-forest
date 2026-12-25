@@ -1,0 +1,186 @@
+"""bamboo_forest.plotting: every chart draws, labels itself and uses the tight layout."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+matplotlib = pytest.importorskip("matplotlib")
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.layout_engine import TightLayoutEngine  # noqa: E402
+
+import bamboo_forest  # noqa: E402
+from bamboo_forest import importance, plotting  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    yield
+    plt.close("all")
+
+
+@pytest.fixture(scope="module")
+def fitted() -> dict[str, Any]:
+    rng = np.random.default_rng(0)
+    n = 300
+    df = pd.DataFrame(
+        {
+            "income": rng.random(n) * 10,
+            "age": rng.random(n) * 60 + 20,
+            "region": rng.choice(["north", "south", "east"], n),
+            "noise": rng.random(n),
+        }
+    )
+    y = df["income"] * 0.5 + (df["region"] == "south") * 2 + np.where(df["age"] > 50, 1.0, 0.0)
+    model = bamboo_forest.BoostRegressor(n_estimators=40).fit(df, y)
+    return {
+        "df": df,
+        "y": y.to_numpy(),
+        "model": model,
+        "mdi": importance.mdi(model),
+        "perm": importance.permutation(model, df, y, n_repeats=3),
+        "shap": importance.shap(model, df.iloc[:120], interactions=True),
+    }
+
+
+def _check(ax: Any, figsize: tuple[float, float] | None = None) -> None:
+    fig = ax.figure
+    assert isinstance(fig.get_layout_engine(), TightLayoutEngine)
+    assert ax.get_title(loc="left")
+    if figsize is not None:
+        np.testing.assert_allclose(fig.get_size_inches(), figsize)
+    fig.canvas.draw()  # the layout and every artist render
+
+
+@pytest.mark.parametrize("key", ["mdi", "perm", "shap"])
+def test_plot_importance(fitted, key):
+    ax: Any = plotting.plot_importance(fitted[key], figsize=(6, 3.5))
+    _check(ax, (6, 3.5))
+    result = fitted[key] if key != "shap" else fitted[key].importance()
+    assert ax.get_xlabel() == result.metadata["label"]
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    assert labels[-1] == result.feature_names[result.order()[0]]  # most important on top
+    has_error_bars = any(len(c.get_segments()) for c in ax.collections)
+    assert has_error_bars == (key == "perm")
+
+
+def test_plot_importance_top_and_existing_axes(fitted):
+    _, axes = plt.subplots(1, 2)
+    ax = plotting.plot_importance(fitted["perm"], top=2, ax=axes[1], title="Custom")
+    assert ax is axes[1]
+    assert ax.get_title(loc="left") == "Custom"
+    assert len(ax.get_yticklabels()) == 2
+    assert any("2 of 4 features" in t.get_text() for t in ax.texts)
+    _check(ax)
+    with pytest.raises(ValueError, match="top"):
+        plotting.plot_importance(fitted["mdi"], top=0)
+    with pytest.raises(TypeError, match="Importance"):
+        plotting.plot_importance(np.zeros(3))  # ty: ignore[invalid-argument-type]
+
+
+def test_plot_permutation(fitted):
+    ax = plotting.plot_permutation(fitted["perm"], figsize=(5, 3))
+    _check(ax, (5, 3))
+    assert "decrease in r2" in ax.get_xlabel()
+    assert "Permutation importance" in ax.get_title(loc="left")
+    assert ax.get_legend() is not None
+    with pytest.raises(TypeError, match=r"importance\.permutation"):
+        plotting.plot_permutation(fitted["mdi"])
+
+
+def test_plot_importance_comparison(fitted):
+    ax: Any = plotting.plot_importance_comparison(
+        [fitted["perm"], fitted["mdi"], fitted["shap"]], figsize=(6, 5)
+    )
+    _check(ax, (6, 5))
+    legend = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert legend == ["Permutation (r2)", "Mean decrease in impurity", "Mean |SHAP|"]
+    assert "relative importance" in ax.get_xlabel()
+    widths = [p.get_width() for p in ax.patches]
+    assert max(widths) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="at least two"):
+        plotting.plot_importance_comparison([fitted["mdi"]])
+    with pytest.raises(ValueError, match="one entry per result"):
+        plotting.plot_importance_comparison([fitted["mdi"], fitted["perm"]], labels=["a"])
+
+
+def test_comparison_needs_the_same_features():
+    words = np.array(["cheap pills", "team meeting", "cheap watches", "meeting notes"] * 10)
+    data = {"title": words.astype(object)}
+    y = np.array([1, 0, 1, 0] * 10)
+    model = bamboo_forest.RandomForestClassifier(n_estimators=5, text_features=["title"])
+    model.fit(data, y)
+    with pytest.raises(ValueError, match="same features"):
+        plotting.plot_importance_comparison(
+            [importance.mdi(model), importance.permutation(model, data, y)]
+        )
+
+
+def test_shap_summary(fitted):
+    ax = plotting.plot_shap_summary(fitted["shap"], figsize=(7, 4), top=3)
+    _check(ax, (7, 4))
+    assert ax.get_xlabel() == "SHAP value (contribution to the prediction)"
+    assert len(ax.get_yticklabels()) == 3
+    colorbar_axes = [a for a in ax.figure.axes if a is not ax]
+    assert len(colorbar_axes) == 1
+    assert colorbar_axes[0].get_ylabel() == "feature value (grey: missing)"
+
+
+def test_shap_dependence_and_categories(fitted):
+    ex = fitted["shap"]
+    ax = plotting.plot_shap_dependence(ex, "income")
+    _check(ax)
+    assert ax.get_xlabel() == "income"
+    assert "SHAP value of income" in ax.get_ylabel()
+    assert len(ax.figure.axes) == 2  # coloured by the strongest interaction
+    plt.close("all")
+    ax = plotting.plot_shap_dependence(ex, "region", color_by=None, figsize=(4, 3))
+    _check(ax, (4, 3))
+    assert [t.get_text() for t in ax.get_xticklabels()] == ["east", "north", "south"]
+    assert len(ax.figure.axes) == 1
+    with pytest.raises(ValueError, match="unknown feature"):
+        plotting.plot_shap_dependence(ex, "height")
+
+
+def test_shap_waterfall_adds_up(fitted):
+    ex = fitted["shap"]
+    ax: Any = plotting.plot_shap_waterfall(ex, 5, top=2)
+    _check(ax)
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    assert len(labels) == 3
+    assert labels[-1] == "2 other features"
+    end = ex.base_values[5] + ex.values[5].sum()
+    assert f"this row {end:.4g}" in ax.get_xlabel()
+    np.testing.assert_allclose(sum(p.get_width() for p in ax.patches), ex.values[5].sum())
+    with pytest.raises(IndexError):
+        plotting.plot_shap_waterfall(ex, 500)
+
+
+def test_shap_interactions(fitted):
+    ax = plotting.plot_shap_interactions(fitted["shap"], figsize=(5, 4))
+    _check(ax, (5, 4))
+    image = np.asarray(ax.get_images()[0].get_array())
+    np.testing.assert_allclose(image, image.T)
+    plain = importance.shap(fitted["model"], fitted["df"].iloc[:10])
+    with pytest.raises(ValueError, match="interactions=True"):
+        plotting.plot_shap_interactions(plain)
+
+
+def test_multiclass_charts_need_an_output():
+    rng = np.random.default_rng(1)
+    x = rng.random((200, 3))
+    labels = np.array(["a", "b", "c"])[(x[:, 0] * 3).astype(int)]
+    clf = bamboo_forest.RandomForestClassifier(n_estimators=10).fit(x, labels)
+    ex = importance.shap(clf, x[:40])
+    with pytest.raises(ValueError, match="output="):
+        plotting.plot_shap_summary(ex)
+    ax = plotting.plot_shap_summary(ex, output="b")
+    assert "output b" in ax.get_title(loc="left")
+    ax = plotting.plot_shap_waterfall(ex, 0, output="c")
+    assert "probability" in ax.get_xlabel()
+    ax = plotting.plot_importance(ex)
+    assert "summed over outputs" in ax.get_xlabel()

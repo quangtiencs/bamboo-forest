@@ -79,6 +79,10 @@ test("boosting regression and binary round trip", () => {
     const total = row.reduce((s, v) => s + v, 0);
     assert.ok(Math.abs(total - (raw[i] ?? 0)) < 1e-9);
   }
+  // The values of the model's features, as the SHAP values explain them.
+  const features = loaded.predict(x.slice(0, 3), "features");
+  assert.equal(features.nCols, 2);
+  assert.deepEqual(Array.from(features.values), x.slice(0, 3).flat());
   // Interventional SHAP against a background, and proximities.
   const bg = x.slice(0, 20);
   const inter = loaded.predictPair(x.slice(0, 10), bg, "shap_interventional");
