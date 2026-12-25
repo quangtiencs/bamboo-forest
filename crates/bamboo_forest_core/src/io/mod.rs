@@ -43,8 +43,9 @@ use codec::{Reader, Writer};
 /// their row sampling (out-of-bag proximities); 8 = boosters store categorical
 /// combinations; 9 = boosters store category frequencies; 10 = splits may be
 /// oblique (sparse projections, the bin edges they read stored once per model),
-/// density models store their random rotations.
-pub const FORMAT_VERSION: u32 = 10;
+/// density models store their random rotations; 11 = boosters and probabilistic
+/// regressors store their training log (losses at each iteration).
+pub const FORMAT_VERSION: u32 = 11;
 const MAGIC: &[u8; 8] = b"BAMBOOML";
 
 /// Any serialisable model.
@@ -210,7 +211,7 @@ impl Model {
             3 => Self::Isolation(codec::decode_isolation(r, version)?),
             4 => Self::Embedding(codec::decode_embedding(r)?),
             5 => Self::Density(codec::decode_density(r, version)?),
-            6 => Self::ProbReg(codec::decode_probreg(r)?),
+            6 => Self::ProbReg(codec::decode_probreg(r, version)?),
             7 => Self::TargetEncoder(codec::decode_target_encoder(r)?),
             8 => Self::FrequencyEncoder(codec::decode_frequency_encoder(r)?),
             9 if !nested => {

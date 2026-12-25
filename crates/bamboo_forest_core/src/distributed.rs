@@ -392,7 +392,7 @@ pub(crate) struct ShardData<'a> {
 }
 
 /// Settings of a distributed fit that are not model parameters.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct FitOptions {
     /// Bytes a worker may use for training (its shard included). `None`: no
     /// limit, as many concurrent trees as threads. Otherwise fewer trees grow at
@@ -401,6 +401,9 @@ pub struct FitOptions {
     /// Take the distributed code path even with one worker (tests use it to
     /// compare one worker with many).
     pub force_distributed: bool,
+    /// A user's early stopping rule (boosting), called by the first worker
+    /// only; every worker follows its decision.
+    pub stop: Option<crate::metrics::StopHook>,
 }
 
 /// Estimated bytes of training: a fixed part and a part per concurrent tree.
@@ -465,7 +468,16 @@ fn fit_inner(
     failure: &Failure,
     agreed: &mut bool,
 ) -> Result<Model> {
-    let cfg = Config::parse(&plan.kind, &plan.params)?;
+    let mut cfg = Config::parse(&plan.kind, &plan.params)?;
+    match &mut cfg {
+        Config::Boost(c) => c.stop_hook = opts.stop.clone(),
+        Config::Forest(..) if opts.stop.is_some() => {
+            return Err(BambooForestError::InvalidParameter(
+                "random forests do not stop early (early_stopping is for boosting)".into(),
+            ));
+        }
+        Config::Forest(..) => {}
+    }
     let n = shard.n_rows();
     // Local checks, then one exchange so that every worker reports the same
     // first problem instead of a lost connection.

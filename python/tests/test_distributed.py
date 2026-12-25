@@ -103,6 +103,34 @@ def test_weights_eval_set_and_early_stopping_match_standalone():
     np.testing.assert_allclose(model.predict(Xv), ref.predict(Xv), atol=1e-7)
 
 
+_stop_calls: list[int] = []
+
+
+def _stop_on_the_tenth_call(info: Any) -> int | None:
+    # A rule with state: run on every worker, the workers would disagree.
+    _stop_calls.append(info.iteration)
+    return info.iteration - 2 if len(_stop_calls) == 10 else None
+
+
+def test_an_early_stopping_function_runs_on_the_first_worker():
+    X, y_reg, _ = _data(1200, 5)
+    Xt, yt, Xv, yv = X[:900], y_reg[:900], X[900:], y_reg[900:]
+    kw: dict[str, Any] = {
+        "n_estimators": 100,
+        "subsample": 1.0,
+        "eval_metric": ["rmse", "mae"],
+        "early_stopping": _stop_on_the_tenth_call,
+    }
+    _stop_calls.clear()
+    job = prepare(BoostRegressor(**kw), Xt, yt, n_rows=900, eval_set=(Xv, yv))
+    job = pickle.loads(pickle.dumps(job))
+    model: Any = fit_in_threads(job, _parts(Xt, yt, 3))
+    assert _stop_calls == list(range(10))
+    assert (model.n_trees_, model.best_iteration_) == (8, 7)
+    assert model.training_history_.metrics == ("rmse", "mae")
+    assert model.early_stopping is _stop_on_the_tenth_call
+
+
 def test_dataframes_with_integer_coded_categories():
     rng = np.random.default_rng(4)
     n = 800

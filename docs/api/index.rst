@@ -50,6 +50,10 @@ Supervised
    :add-heading: Examples using ProbabilisticRegressor
    :heading-level: ^
 
+.. autoclass:: TrainingHistory
+
+.. autoclass:: StopInfo
+
 
 Unsupervised
 ------------
@@ -97,7 +101,7 @@ Plotting
 
 .. automodule:: bamboo_forest.plotting
    :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL, CATEGORICAL,
-      EFFECT_COLORS, OUTPUT_COLORS, MIN_GROUP
+      EFFECT_COLORS, OUTPUT_COLORS, MIN_GROUP, HISTORY_COLORS, TrainingHistory
 
 .. currentmodule:: bamboo_forest
 

@@ -76,7 +76,10 @@ talk to each other over TCP (ports chosen on the executors' addresses).
 * **Labels** of a classifier may be of any type; the classes are collected over
   every row.
 * **Validation**: ``eval_df`` (boosting) is collected on the driver and given to
-  every task, for early stopping and ``evals_result_``; keep it small.
+  every task, for early stopping and ``training_history_``; keep it small. An
+  ``early_stopping`` function travels with the job (it must be picklable) and
+  runs on the first task only, in that task's process (what it prints or
+  records stays there); every task follows its decision.
   ``validation_fraction`` is not supported in distributed fits.
 * **Bins** are learned on the driver from ``sample_rows`` (200 000) sampled rows,
   as a standalone fit learns them from a subsample.

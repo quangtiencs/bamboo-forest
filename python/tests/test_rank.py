@@ -41,7 +41,7 @@ def test_every_loss_ranks_close_to_the_oracle(data, loss):
     model = BoostRanker(loss, n_estimators=150).fit(X, y, g, eval_set=(Xt, yt, gt))
     score = model.score(Xt, yt, gt)
     assert score > constant + 0.8 * (oracle - constant), (score, constant, oracle)
-    assert len(model.evals_result_) == 150
+    assert [len(v) for v in model.evals_result_["validation"].values()] == [150]
     assert model.predict(Xt).shape == (len(yt),)
 
 
@@ -114,7 +114,7 @@ def test_parameters_and_errors(data):
     for loss, extra in variants:
         m = BoostRanker(loss, n_estimators=20, eval_metric="map@5", **extra)
         m.fit(X, y, g, eval_set=(X, y, g))
-        assert 0.5 < m.evals_result_[-1] <= 1.0
+        assert 0.5 < m.evals_result_["validation"]["map@5"][-1] <= 1.0
 
 
 def test_missing_group_ids_are_rejected(data):
@@ -210,7 +210,9 @@ def test_distributed_ranking_matches_the_standalone_fit(data):
     model: Any = fit_in_threads(job, parts)
     ref = BoostRanker(**kw).fit(X, y, g, eval_set=(Xt, yt, gt))
     np.testing.assert_allclose(model.predict(Xt), ref.predict(Xt), atol=1e-9)
-    np.testing.assert_allclose(model.evals_result_, ref.evals_result_, atol=1e-12)
+    for part, curves in ref.evals_result_.items():
+        for name, values in curves.items():
+            np.testing.assert_allclose(model.evals_result_[part][name], values, atol=1e-12)
     split = [
         (X[: cut + 5], y[: cut + 5], None, 0, g[: cut + 5]),
         (X[cut + 5 :], y[cut + 5 :], None, cut + 5, g[cut + 5 :]),

@@ -44,7 +44,7 @@ def test_early_stopping(growth):
     ).fit(Xtr, ytr, eval_set=(Xva, yva))
     assert reg.best_iteration_ is not None
     assert reg.n_trees_ == reg.best_iteration_ + 1 < 3000
-    assert len(reg.evals_result_) >= reg.n_trees_
+    assert len(reg.evals_result_["validation"]["rmse"]) >= reg.n_trees_
 
 
 def test_validation_fraction():
@@ -165,7 +165,7 @@ def test_multi_output_regression():
     es = BoostRegressor(n_estimators=2000, early_stopping_rounds=20)
     es.fit(xt, yt, eval_set=(xv, yv))
     assert es.best_iteration_ is not None
-    assert len(es.evals_result_) < 2000
+    assert len(es.evals_result_["validation"]["rmse"]) < 2000
     phi = joint.shap_values(xv[:5])
     np.testing.assert_allclose(phi.sum(axis=1), joint.predict(xv[:5]), atol=1e-8)
     # Persistence keeps the shape.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ClassVar
 
 import numpy as np
@@ -18,6 +18,7 @@ from bamboo_forest._base import (
 )
 from bamboo_forest._data import CoreColumn, column_as_array, take_rows, to_core_columns
 from bamboo_forest._docs import document
+from bamboo_forest._history import StopInfo, TrainingHistory
 from bamboo_forest._metrics import accuracy_score, r2_score
 
 _LOSS_OVERRIDE_REG = (
@@ -37,6 +38,7 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
         "validation_fraction",
         "alpha",
         "tweedie_power",
+        "early_stopping",
     }
     loss: str
     alpha: float
@@ -89,15 +91,29 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
 
     @property
     def best_iteration_(self) -> int | None:
-        """Best iteration on the validation set (0-based), when early stopping ran."""
+        """Iteration (0-based) whose trees the model keeps, or ``None``.
+
+        The first eval metric's best iteration with ``early_stopping_rounds``,
+        or the one an ``early_stopping`` function returned.
+        """
         self._check_fitted()
         return self._summary.get("best_iteration")
 
     @property
-    def evals_result_(self) -> list[float]:
-        """Validation metric after each iteration (empty without validation data)."""
+    def evals_result_(self) -> dict[str, dict[str, np.ndarray]]:
+        """Loss and eval metrics after each iteration, by data set then metric name.
+
+        ``{"train": {"log_loss": ...}, "validation": {"log_loss": ...,
+        "auc": ...}}`` (see :meth:`TrainingHistory.to_dict`): the loss on both
+        sets, then every ``eval_metric`` on the validation set.
+        """
+        return self.training_history_.to_dict()
+
+    @property
+    def training_history_(self) -> TrainingHistory:
+        """Loss on the training and validation data and eval metrics after each iteration."""
         self._check_fitted()
-        return [float("nan") if v is None else v for v in self._summary.get("eval_history", [])]
+        return TrainingHistory._from_summary(self._summary, type(self).__name__)
 
 
 @document(
@@ -143,8 +159,10 @@ class BoostRegressor(_BaseBoost):
         cat_smooth: float = 10.0,
         early_stopping_rounds: int | None = None,
         validation_fraction: float | None = None,
-        eval_metric: str | None = None,
-        tolerance: float = 0.0,
+        eval_metric: str | Sequence[str] | None = None,
+        tolerance: float | Sequence[float] = 0.0,
+        early_stopping_rule: str = "first",
+        early_stopping: Callable[[StopInfo], int | None] | None = None,
         alpha: float = 0.9,
         leaf_refit: bool = True,
         tweedie_power: float = 1.5,
@@ -193,6 +211,8 @@ class BoostRegressor(_BaseBoost):
         self.validation_fraction = validation_fraction
         self.eval_metric = eval_metric
         self.tolerance = tolerance
+        self.early_stopping_rule = early_stopping_rule
+        self.early_stopping = early_stopping
         self.alpha = alpha
         self.leaf_refit = leaf_refit
         self.tweedie_power = tweedie_power
@@ -336,8 +356,10 @@ class BoostClassifier(_BaseBoost):
         cat_smooth: float = 10.0,
         early_stopping_rounds: int | None = None,
         validation_fraction: float | None = None,
-        eval_metric: str | None = None,
-        tolerance: float = 0.0,
+        eval_metric: str | Sequence[str] | None = None,
+        tolerance: float | Sequence[float] = 0.0,
+        early_stopping_rule: str = "first",
+        early_stopping: Callable[[StopInfo], int | None] | None = None,
         cat_encoding: str = "auto",
         cat_prior_weight: float = 1.0,
         cat_priors: Sequence[float] | None = None,
@@ -383,6 +405,8 @@ class BoostClassifier(_BaseBoost):
         self.validation_fraction = validation_fraction
         self.eval_metric = eval_metric
         self.tolerance = tolerance
+        self.early_stopping_rule = early_stopping_rule
+        self.early_stopping = early_stopping
         self.cat_encoding = cat_encoding
         self.cat_prior_weight = cat_prior_weight
         self.cat_priors = cat_priors
@@ -625,8 +649,9 @@ def ranking_score(
             "(cross-entropy of the softmax of the scores within each group).",
         ),
         "eval_metric": (
-            "str or None",
-            "Validation metric: ``'ndcg'``, ``'ndcg_linear'``, ``'map'``, ``'mrr'``, "
+            "str, list of str or None",
+            "Validation metrics (the first one chooses the best iteration): "
+            "``'ndcg'``, ``'ndcg_linear'``, ``'map'``, ``'mrr'``, "
             "``'err'`` (optionally cut at ``@k``, e.g. ``'ndcg@10'``), ``'precision@k'``, "
             "``'recall@k'`` or ``'query_auc'``; ``None`` = NDCG (MAP for "
             "``rank_metric='map'``).",
@@ -652,6 +677,7 @@ class BoostRanker(_BaseBoost):
     _requires_y: ClassVar[bool] = True
     _python_only: ClassVar[frozenset[str]] = BambooForestEstimator._python_only | {
         "validation_fraction",
+        "early_stopping",
     }
 
     def __init__(
@@ -682,8 +708,10 @@ class BoostRanker(_BaseBoost):
         cat_smooth: float = 10.0,
         early_stopping_rounds: int | None = None,
         validation_fraction: float | None = None,
-        eval_metric: str | None = None,
-        tolerance: float = 0.0,
+        eval_metric: str | Sequence[str] | None = None,
+        tolerance: float | Sequence[float] = 0.0,
+        early_stopping_rule: str = "first",
+        early_stopping: Callable[[StopInfo], int | None] | None = None,
         rank_metric: str | None = None,
         rank_top_k: int | None = None,
         rank_pairs_per_sample: int | None = None,
@@ -737,6 +765,8 @@ class BoostRanker(_BaseBoost):
         self.validation_fraction = validation_fraction
         self.eval_metric = eval_metric
         self.tolerance = tolerance
+        self.early_stopping_rule = early_stopping_rule
+        self.early_stopping = early_stopping
         self.rank_metric = rank_metric
         self.rank_top_k = rank_top_k
         self.rank_pairs_per_sample = rank_pairs_per_sample

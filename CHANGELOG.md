@@ -41,6 +41,20 @@ break the API). Each section is also the release's notes on
   page, with a searchable feature list, a toggle per curve, output and
   centring choices, a shared scale, tooltips and dark mode; self-contained
   HTML, no dependency or network.
+- `training_history_` on boosters (`BoostRegressor`, `BoostClassifier`,
+  `BoostRanker`) and `ProbabilisticRegressor`: the loss on the training rows
+  and on the validation rows after each iteration, and the eval metrics, with
+  their names; stored with the model. `plotting.plot_training_history` draws
+  them with the best iteration of early stopping.
+- Early stopping on several metrics: `eval_metric` takes a list (the first one
+  chooses the best iteration), `early_stopping_rule` stops training when the
+  first, any or all of them stop improving, and `tolerance` takes one value
+  per metric. Metrics with a parameter are named with it: `"pinball:0.9"`,
+  `"huber:1.0"`, `"tweedie_deviance:1.5"` (also in permutation importance).
+- `early_stopping`: a function of your own, called after each iteration with
+  a `StopInfo` (losses, metrics, best iteration so far, history), returns the
+  iteration to keep to stop training; boosters (in distributed fits too, run
+  by the first worker) and `ProbabilisticRegressor`.
 - The `features` prediction view (Python and JavaScript): the values of the
   model's features, derived ones included.
 - `feature_names_` on every fitted estimator: the names of the model's
@@ -49,10 +63,22 @@ break the API). Each section is also the release's notes on
 
 ### Changed
 
+- **Breaking:** `evals_result_` of boosters is a dict of the same curves as
+  `training_history_`, by data set then metric name:
+  `{"train": {"log_loss": ...}, "validation": {"log_loss": ..., "auc": ...}}`,
+  instead of the list of eval metric values (now
+  `evals_result_["validation"][metric]`, or
+  `training_history_.validation_metric`). `ProbabilisticRegressor` gains it.
 - The documentation uses pydata-sphinx-theme and has an example gallery run at
   build time: ten applications on real datasets (OpenML and scikit-learn
   loaders) next to the feature scripts on synthetic data, which move to
   `examples/features/`.
+
+### Compatibility
+
+- Native format version 11: boosters and probabilistic regressors store their
+  training log. Files of version 10 and older still load (with an empty
+  history); older versions of Bamboo Forest cannot read version 11.
 
 ## [0.4.1] - 2026-12-25
 

@@ -277,16 +277,51 @@ PARAMS: dict[str, tuple[str, str]] = {
     "loss": ("str", "Training loss."),
     "early_stopping_rounds": (
         "int or None",
-        "Stop when the validation metric has not improved for this many iterations "
-        "(needs ``eval_set`` in ``fit`` or ``validation_fraction``).",
+        "Stop when the validation metrics have not improved for this many iterations "
+        "(which metrics: ``early_stopping_rule``; needs ``eval_set`` in ``fit`` or "
+        "``validation_fraction``). The model keeps the trees up to the first eval "
+        "metric's best iteration.",
+    ),
+    "early_stopping_rule": (
+        "{'first', 'any', 'all'}",
+        "With several eval metrics, which ones stop training: ``'first'`` the first "
+        "metric (the others are only recorded), ``'any'`` as soon as one metric has "
+        "not improved for ``early_stopping_rounds`` iterations, ``'all'`` once none "
+        "has. The best iteration is always the first metric's.",
+    ),
+    "early_stopping": (
+        "callable or None",
+        "A rule of your own, called after each iteration with a "
+        ":class:`~bamboo_forest.StopInfo` (losses, eval metrics, best iteration "
+        "so far, history); it returns ``None`` to go on, or the iteration whose "
+        "trees to keep (at most the current one) to stop. It runs with "
+        "``early_stopping_rounds`` (whichever stops first) or alone, with or "
+        "without validation data. Its exceptions end ``fit``. Distributed fits "
+        "send it to the workers (it must be picklable) and call it on the "
+        "first worker only, in that worker's process: what it records stays "
+        "there. ``save`` does not store it (a loaded model has "
+        "``early_stopping=None``); pickling keeps it.",
     ),
     "validation_fraction": (
         "float or None",
         "If set and no ``eval_set`` is given, hold out this fraction of the training "
         "rows for early stopping.",
     ),
-    "eval_metric": ("str or None", "Validation metric; ``None`` = the loss's natural metric."),
-    "tolerance": ("float", "Minimum metric improvement counted by early stopping."),
+    "eval_metric": (
+        "str, list of str or None",
+        "Validation metrics, recorded after each iteration; the first one chooses "
+        "the best iteration (see ``early_stopping_rule``). ``'rmse'``, ``'mae'``, "
+        "``'r2'``, ``'pinball:0.9'``, ``'huber:1.0'``, ``'poisson_deviance'``, "
+        "``'gamma_deviance'``, ``'tweedie_deviance:1.5'``, ``'log_loss'``, "
+        "``'multi_log_loss'``, ``'accuracy'`` or ``'auc'`` (``'pinball'``, "
+        "``'huber'`` and ``'tweedie_deviance'`` without a parameter take the "
+        "loss's). ``None`` = the loss's natural metric.",
+    ),
+    "tolerance": (
+        "float or list of float",
+        "Minimum improvement counted by early stopping: one for every metric, or "
+        "one per ``eval_metric``.",
+    ),
     "alpha": (
         "float",
         "Quantile level (``loss='quantile'``) or Huber threshold (``loss='huber'``).",

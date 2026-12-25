@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, ClassVar
 
 import numpy as np
@@ -17,6 +17,7 @@ from bamboo_forest._base import (
 )
 from bamboo_forest._data import to_core_columns
 from bamboo_forest._docs import document
+from bamboo_forest._history import StopInfo, TrainingHistory
 
 #: ``validation_fraction='auto'`` holds out 10% of the rows from this many rows on.
 AUTO_VALIDATION_MIN_ROWS = 500
@@ -69,7 +70,8 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
     _kind: ClassVar[str] = "probreg"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
     _python_only: ClassVar[frozenset[str]] = BambooForestEstimator._python_only | {
-        "validation_fraction"
+        "validation_fraction",
+        "early_stopping",
     }
 
     def __init__(
@@ -94,6 +96,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
         point_masses: bool = True,
         early_stopping_rounds: int | None = 50,
         validation_fraction: float | str | None = "auto",
+        early_stopping: Callable[[StopInfo], int | None] | None = None,
         df: float = 3.0,
         tweedie_power: float = 1.5,
         monotone_constraints: Any = None,
@@ -125,6 +128,7 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
         self.point_masses = point_masses
         self.early_stopping_rounds = early_stopping_rounds
         self.validation_fraction = validation_fraction
+        self.early_stopping = early_stopping
         self.df = df
         self.tweedie_power = tweedie_power
         self.monotone_constraints = monotone_constraints
@@ -239,9 +243,31 @@ class ProbabilisticRegressor(QuantileMixin, LeavesMixin, ShapMixin, BambooForest
 
     @property
     def best_iteration_(self) -> int | None:
-        """Best iteration on the validation set, when early stopping ran."""
+        """Iteration (0-based) whose trees the model keeps, or ``None``.
+
+        The first eval metric's best iteration with ``early_stopping_rounds``,
+        or the one an ``early_stopping`` function returned.
+        """
         self._check_fitted()
         return self._summary.get("best_iteration")
+
+    @property
+    def evals_result_(self) -> dict[str, dict[str, np.ndarray]]:
+        """Mean negative log-likelihood after each kept tree, by data set.
+
+        ``{"train": {"nll": ...}, "validation": {"nll": ...}}`` (see
+        :meth:`TrainingHistory.to_dict`).
+        """
+        return self.training_history_.to_dict()
+
+    @property
+    def training_history_(self) -> TrainingHistory:
+        """Mean negative log-likelihood of the training and validation data after each kept tree.
+
+        Trees the line search rejects are not recorded.
+        """
+        self._check_fitted()
+        return TrainingHistory._from_summary(self._summary, type(self).__name__)
 
     def predict(self, X: Any) -> np.ndarray:
         """Conditional mean.

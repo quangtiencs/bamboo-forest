@@ -9,6 +9,7 @@ use crate::features::{
     Calcer, FeaturePipeline, GeoFeatures, GeoLayer, GeoPoint, TextColumn, TextConfig, TextFeatures,
 };
 use crate::geo::{Coord, Crs, Geometry};
+use crate::metrics::{MetricLog, TrainingLog};
 use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedCombination, EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
@@ -849,6 +850,46 @@ pub(super) fn encode_booster(w: &mut Writer, m: &Booster) {
             w.f64s(t);
         }
     }
+    // Since format version 11: the training log.
+    encode_log(w, &m.log);
+}
+
+fn encode_log(w: &mut Writer, log: &TrainingLog) {
+    w.str(&log.loss);
+    w.bool(log.loss_higher_is_better);
+    w.f64s(&log.train_loss);
+    w.f64s(&log.eval_loss);
+    w.len(log.metrics.len());
+    for m in &log.metrics {
+        w.str(&m.name);
+        w.bool(m.higher_is_better);
+        w.f64s(&m.values);
+    }
+}
+
+/// The training log (format version 11), empty in older files.
+fn decode_log(r: &mut Reader<'_>, version: u32) -> Result<TrainingLog> {
+    if version < 11 {
+        return Ok(TrainingLog::default());
+    }
+    Ok(TrainingLog {
+        loss: r.str()?,
+        loss_higher_is_better: r.bool()?,
+        train_loss: r.f64s()?,
+        eval_loss: r.f64s()?,
+        metrics: {
+            let n = r.len(17)?;
+            let mut out = Vec::with_capacity(n);
+            for _ in 0..n {
+                out.push(MetricLog {
+                    name: r.str()?,
+                    higher_is_better: r.bool()?,
+                    values: r.f64s()?,
+                });
+            }
+            out
+        },
+    })
 }
 
 /// An optional frequency table of `n` entries (version 9 counters).
@@ -1050,6 +1091,7 @@ pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster
     }
     // Trees index the encoded dataset's columns.
     check_features(&trees, cat_encoding.n_columns(specs.len()))?;
+    let log = decode_log(r, version)?;
     Ok(Booster {
         loss,
         specs,
@@ -1057,6 +1099,7 @@ pub(super) fn decode_booster(r: &mut Reader<'_>, version: u32) -> Result<Booster
         trees,
         best_iteration,
         eval_history,
+        log,
         feature_importances,
         cat_encoding,
     })
@@ -1271,9 +1314,11 @@ pub(super) fn encode_probreg(w: &mut Writer, m: &ProbabilisticRegressor) {
     w.opt_usize(m.best_iteration);
     w.f64s(&m.eval_history);
     w.f64s(&m.feature_importances);
+    // Since format version 11: the training log.
+    encode_log(w, &m.log);
 }
 
-pub(super) fn decode_probreg(r: &mut Reader<'_>) -> Result<ProbabilisticRegressor> {
+pub(super) fn decode_probreg(r: &mut Reader<'_>, version: u32) -> Result<ProbabilisticRegressor> {
     let distribution = decode_dist(r)?;
     let specs = decode_specs(r)?;
     let base_params = r.f64s()?;
@@ -1290,6 +1335,7 @@ pub(super) fn decode_probreg(r: &mut Reader<'_>) -> Result<ProbabilisticRegresso
         best_iteration: r.opt_usize()?,
         eval_history: r.f64s()?,
         feature_importances: r.f64s()?,
+        log: decode_log(r, version)?,
     })
 }
 

@@ -298,6 +298,8 @@ def fit(
     model = BambooForestEstimator.from_bytes(models[0])
     if hasattr(model, "n_jobs"):
         model.set_params(n_jobs=estimator.get_params()["n_jobs"])
+    if getattr(estimator, "early_stopping", None) is not None:
+        model.set_params(early_stopping=estimator.get_params()["early_stopping"])
     return model
 
 

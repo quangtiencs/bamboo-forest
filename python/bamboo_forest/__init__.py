@@ -15,6 +15,7 @@ from bamboo_forest._density import DensityForest
 from bamboo_forest._embedding import RandomTreesEmbedding
 from bamboo_forest._encoding import FrequencyEncoder, OrderedTargetEncoder
 from bamboo_forest._forest import RandomForestClassifier, RandomForestRegressor
+from bamboo_forest._history import StopInfo, TrainingHistory
 from bamboo_forest._isolation import IsolationForest
 from bamboo_forest._probreg import ProbabilisticRegressor
 
@@ -34,6 +35,8 @@ __all__ = [
     "RandomForestClassifier",
     "RandomForestRegressor",
     "RandomTreesEmbedding",
+    "StopInfo",
+    "TrainingHistory",
     "__version__",
     "load",
     "param_names",

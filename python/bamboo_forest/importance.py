@@ -410,8 +410,8 @@ def permutation(
         "lng"]}``). A vector column or a text column always moves as a whole.
     scoring : str, optional
         Score to compare: a metric name (``"accuracy"``, ``"log_loss"``,
-        ``"auc"``; ``"r2"``, ``"rmse"``, ``"mae"``, ``"poisson_deviance"``...;
-        ranking metrics such as ``"ndcg@10"``), or ``"log_likelihood"`` /
+        ``"auc"``; ``"r2"``, ``"rmse"``, ``"mae"``, ``"poisson_deviance"``,
+        ``"pinball:0.9"``...; ranking metrics such as ``"ndcg@10"``), or ``"log_likelihood"`` /
         ``"crps"`` for probabilistic regression. Defaults to the estimator's
         ``score``: accuracy, R², NDCG@10 or the mean log-likelihood.
     n_repeats : int, default=5

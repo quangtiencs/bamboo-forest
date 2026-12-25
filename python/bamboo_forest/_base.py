@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 import numpy as np
@@ -27,6 +27,7 @@ from bamboo_forest._data import (
     to_core_columns,
 )
 from bamboo_forest._geo import GeoPoint, geo_section, parse_layers, parse_points, stored_processing
+from bamboo_forest._history import _StopAdapter
 
 _REGISTRY: dict[str, type[BambooForestEstimator]] = {}
 
@@ -259,12 +260,25 @@ class BambooForestEstimator:
                 v = self._interaction_param(v)
             elif k == "cat_priors":
                 v = None if v is None else ",".join(repr(float(p)) for p in v)
+            elif k == "eval_metric" and v is not None and not isinstance(v, str):
+                v = ",".join(str(m) for m in v)
+            elif (
+                k == "tolerance"
+                and isinstance(v, (Sequence, np.ndarray))
+                and not isinstance(v, str)
+            ):
+                v = ",".join(repr(float(t)) for t in v)
             elif k == "max_bins" and isinstance(v, Mapping):
                 v, out["feature_max_bins"] = self._max_bins_param(v)
             out[self._rename.get(k, k)] = _jsonable(v)
         if self._seeded:
             out["seed"] = _seed(getattr(self, "random_state", 0))
         return out
+
+    def _stop_adapter(self) -> _StopAdapter | None:
+        """Wrap ``early_stopping`` for the core (``None`` without one)."""
+        function = getattr(self, "early_stopping", None)
+        return None if function is None else _StopAdapter(function)
 
     def _interaction_param(self, value: Any) -> str | None:
         """Map groups of input features to `;`-separated groups of core features.
@@ -495,6 +509,7 @@ class BambooForestEstimator:
             pipeline=getattr(self, "_pipeline", None),
             group=group,
             eval_group=eval_group,
+            early_stopping=self._stop_adapter(),
         )
         self._summary = json.loads(self._model.summary_json())
         if self._summary["feature_names"] != self._schema.feature_names:
@@ -534,8 +549,12 @@ class BambooForestEstimator:
             {
                 "format": "bamboo_forest_python/1",
                 "estimator": type(self).__name__,
+                # A function is not data: a loaded model has early_stopping=None
+                # (pickling keeps it, with the parameters).
                 "params": {
-                    k: _jsonable(stored_processing(v) if k == "geo_processing" else v)
+                    k: None
+                    if k == "early_stopping"
+                    else _jsonable(stored_processing(v) if k == "geo_processing" else v)
                     for k, v in self.get_params().items()
                 },
                 "schema": self._schema.to_dict(),

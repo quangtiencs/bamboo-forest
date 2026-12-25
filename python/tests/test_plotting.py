@@ -361,3 +361,87 @@ def test_a_column_with_one_value_is_drawn_as_points():
         ax = plotting.plot_partial_dependence(r, "f0")
     assert any(line.get_marker() == "D" for line in ax.get_lines())
     plt.close("all")
+
+
+@pytest.fixture(scope="module")
+def stopped():
+    rng = np.random.default_rng(5)
+    X = rng.random((1200, 4))
+    y = (X[:, 0] + 0.5 * rng.random(1200) > 0.8).astype(int)
+    return bamboo_forest.BoostClassifier(
+        n_estimators=500, learning_rate=0.3, early_stopping_rounds=20, eval_metric="auc"
+    ).fit(X[:800], y[:800], eval_set=(X[800:], y[800:]))
+
+
+def test_training_history_with_an_eval_metric_has_two_panels(stopped):
+    axes = plotting.plot_training_history(stopped, figsize=(9, 3.5))
+    assert len(axes) == 2
+    loss, metric = axes
+    assert loss.get_ylabel() == "log_loss (lower is better)"
+    assert metric.get_ylabel() == "auc (higher is better)"
+    best = stopped.best_iteration_ + 1
+    labels = loss.get_legend_handles_labels()[1]
+    assert labels[:2] == ["training", "validation"]
+    assert f"best iteration ({best} trees kept)" in labels
+    assert "rounds after the best" in labels
+    fig = loss.figure
+    assert fig.get_size_inches().tolist() == [9, 3.5]
+    assert isinstance(fig.get_layout_engine(), TightLayoutEngine)
+    assert "best iteration" in fig.get_suptitle()
+    plt.close("all")
+
+
+def test_training_history_of_the_loss_alone_and_checks(stopped):
+    rng = np.random.default_rng(6)
+    X = rng.random((300, 2))
+    model = bamboo_forest.BoostRegressor(n_estimators=15).fit(X, X[:, 0])
+    (ax,) = plotting.plot_training_history(model.training_history_)
+    assert ax.get_ylabel() == "rmse (lower is better)"
+    assert ax.get_legend_handles_labels()[1] == ["training"]
+    assert "15 iterations" in ax.get_title(loc="left")
+    _, given = plt.subplots()
+    with pytest.raises(ValueError, match="2 axes"):
+        plotting.plot_training_history(stopped, ax=given)
+    _, pair = plt.subplots(1, 2)
+    assert len(plotting.plot_training_history(stopped, ax=list(pair))) == 2
+    old = bamboo_forest.TrainingHistory(
+        loss=None,
+        loss_higher_is_better=False,
+        train_loss=np.array([]),
+        validation_loss=None,
+        metrics=(),
+        metrics_higher_is_better=(),
+        validation_metrics={},
+        best_iteration=None,
+    )
+    with pytest.raises(ValueError, match=r"0\.4 or earlier"):
+        plotting.plot_training_history(old)
+    plt.close("all")
+
+
+def test_training_history_draws_a_panel_per_eval_metric():
+    rng = np.random.default_rng(7)
+    X = rng.random((900, 3))
+    y = (X[:, 0] + 0.5 * rng.random(900) > 0.8).astype(int)
+    model = bamboo_forest.BoostClassifier(
+        n_estimators=300,
+        learning_rate=0.3,
+        early_stopping_rounds=15,
+        eval_metric=["log_loss", "auc", "accuracy"],
+    ).fit(X[:600], y[:600], eval_set=(X[600:], y[600:]))
+    axes = plotting.plot_training_history(model)
+    assert len(axes) == 3
+    titles = [a.get_title(loc="left") for a in axes]
+    assert titles == ["Loss (chooses the best iteration)", "Eval metric", "Eval metric"]
+    assert [a.get_ylabel() for a in axes[1:]] == [
+        "auc (higher is better)",
+        "accuracy (higher is better)",
+    ]
+    # The best iteration is marked on every panel, the point on the loss only.
+    assert model.best_iteration_ is not None
+    best = model.best_iteration_ + 1
+    for a in axes:
+        assert f"best iteration ({best} trees kept)" in a.get_legend_handles_labels()[1]
+    assert len(axes[0].lines) == 4  # training, validation, best line, best point
+    assert len(axes[1].lines) == 2  # validation, best line
+    plt.close("all")

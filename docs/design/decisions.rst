@@ -409,3 +409,50 @@ ADR-35 — An interactive view of feature effects, self-contained HTML
    10 classes weighs about 8 MB); the script only draws and filters. Colours are those of the
    matplotlib charts, with dark-mode steps checked for colour-vision
    deficiencies.
+
+ADR-36 — Boosters record the training loss at every iteration (format version 11)
+   A validation curve alone cannot show overfitting: the gap to the training
+   curve does. Boosters and probabilistic regressors therefore record, after
+   each iteration, the loss on every training row and on the validation rows,
+   measured by the loss's natural metric (``Loss::default_metric``: RMSE, log
+   loss, NDCG...; the mean NLL for probabilistic regression), next to the eval
+   metrics' values, with names and directions (``metrics::TrainingLog``).
+   The training loss is the metric of the full model's predictions, which the
+   loop keeps anyway; it is summed by chunks in a fixed order and, in
+   distributed fits, reduced from each worker's sums (``Metric::parts``), so it
+   does not depend on ``n_jobs`` or on the number of workers. It is always on:
+   it costs about 9% of the training time of symmetric trees and 1 to 2% of
+   depth-wise ones on 200 000 rows, less than a switch would cost in API and
+   documentation. The log is stored with the model (``FORMAT_VERSION`` 11;
+   older files load with an empty log). Python exposes it as
+   ``training_history_`` (a ``TrainingHistory``) and as ``evals_result_``, which
+   changes from the list of eval metric values to the same curves as a dict
+   by data set then metric name (``{"train": {...}, "validation": {...}}``,
+   the layout users of other boosting libraries know), so the two agree;
+   ``plotting.plot_training_history`` draws the loss and each eval metric that
+   is not the loss in a panel of its own rather than on a second vertical
+   axis.
+
+ADR-37 — Early stopping on several metrics, and rules of the user's own
+   ``eval_metric`` takes a list. Each metric has its own tracker and
+   ``tolerance`` (one value or one per metric, since scales differ);
+   ``early_stopping_rule`` stops training when the first metric is stale
+   (default: other metrics are only recorded, so adding one never changes the
+   model), when any is, or when all are. The model is always cut at the first
+   metric's best iteration: a rule can say when to stop, but a model is cut at
+   one iteration, and a cut chosen by several metrics would need a rule of its
+   own. Metrics with a parameter are named with it (``pinball:0.9``), as
+   ``Metric::label`` writes them, so that names read back.
+
+   Anything else is a function (``early_stopping``), called by the core after
+   each iteration through ``metrics::StopHook`` with the values it has just
+   computed; it returns nothing to go on or the iteration to keep (not a
+   boolean, whose meaning differs between other libraries). The core keeps
+   the three rules because they need no Python, hold in the JavaScript package
+   and are stored with the parameters; a function is Python only, is not
+   saved with the model, and costs a call under the GIL per iteration
+   (unmeasurable on 1 000 iterations). In a distributed fit only the first
+   worker calls it and broadcasts its decision with one reduction: workers
+   running a rule with state or a clock could otherwise stop at different
+   iterations and deadlock. Its exceptions are kept and raised by ``fit``
+   unchanged.

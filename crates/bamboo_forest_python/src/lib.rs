@@ -17,10 +17,59 @@ use bamboo_forest_core::features::FeaturePipeline;
 use bamboo_forest_core::importance;
 use bamboo_forest_core::inspection;
 use bamboo_forest_core::io::Model;
+use bamboo_forest_core::metrics::{Progress, StopHook};
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1, PyUntypedArray, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyConnectionError, PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyTuple};
+use std::sync::{Arc, Mutex};
+
+/// Where a stop hook keeps the exception its Python callable raised.
+pub(crate) type HookError = Arc<Mutex<Option<PyErr>>>;
+
+/// A Python early stopping callable as a core stop hook. The callable gets
+/// `(iteration, loss, train_loss, eval_loss, metric_names, eval_metrics,
+/// best_iteration)` and returns `None` or the iteration to keep; an exception
+/// it raises (or a wrong return type) is kept in the slot, for `fit` to
+/// raise unchanged.
+pub(crate) fn stop_hook(f: Option<Py<PyAny>>) -> (Option<StopHook>, HookError) {
+    let slot: HookError = Arc::new(Mutex::new(None));
+    let hook = f.map(|f| {
+        let slot = slot.clone();
+        let call = move |p: &Progress<'_>| -> bamboo_forest_core::Result<Option<usize>> {
+            Python::attach(|py| {
+                let names: Vec<&str> = p.log.metrics.iter().map(|m| m.name.as_str()).collect();
+                let args = (
+                    p.iteration,
+                    p.log.loss.as_str(),
+                    p.train_loss,
+                    p.eval_loss,
+                    names,
+                    p.eval_metrics.to_vec(),
+                    p.best_iteration,
+                );
+                f.call1(py, args)
+                    .and_then(|v| v.bind(py).extract::<Option<usize>>())
+                    .map_err(|e| {
+                        *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                        BambooForestError::InvalidParameter(
+                            "the early_stopping function raised an exception".into(),
+                        )
+                    })
+            })
+        };
+        StopHook(Arc::new(call))
+    });
+    (hook, slot)
+}
+
+/// The hook's exception if it raised one, else the core's error.
+pub(crate) fn fit_error(e: BambooForestError, slot: &HookError) -> PyErr {
+    match slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        Some(raised) => raised,
+        None => to_py_err(e),
+    }
+}
 
 pub(crate) fn to_py_err(e: BambooForestError) -> PyErr {
     match e {
@@ -250,7 +299,7 @@ pub(crate) struct CoreModel {
 impl CoreModel {
     /// Fit a model of `kind` with JSON parameters. Releases the GIL while training.
     #[staticmethod]
-    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None, group=None, eval_group=None))]
+    #[pyo3(signature = (kind, columns, params_json, y=None, sample_weight=None, eval_columns=None, eval_y=None, eval_sample_weight=None, y_upper=None, eval_y_upper=None, pipeline=None, group=None, eval_group=None, early_stopping=None))]
     #[allow(clippy::too_many_arguments)]
     fn fit(
         py: Python<'_>,
@@ -267,7 +316,10 @@ impl CoreModel {
         pipeline: Option<PyRef<'_, CorePipeline>>,
         group: Option<&Bound<'_, PyAny>>,
         eval_group: Option<&Bound<'_, PyAny>>,
+        early_stopping: Option<Py<PyAny>>,
     ) -> PyResult<Self> {
+        let (stop, raised) = stop_hook(early_stopping);
+        let hooks = api::Hooks { stop };
         let (g, eg) = (group_ids(group)?, group_ids(eval_group)?);
         let pipeline = pipeline.map(|p| p.inner.clone());
         let cols = extract_columns(columns)?;
@@ -290,7 +342,7 @@ impl CoreModel {
                 }),
                 _ => None,
             };
-            api::fit(
+            api::fit_with(
                 &kind,
                 &ds,
                 y.as_deref(),
@@ -300,10 +352,11 @@ impl CoreModel {
                 eval,
                 &params,
                 pipeline.as_ref(),
+                &hooks,
             )
         });
         Ok(Self {
-            inner: model.map_err(to_py_err)?,
+            inner: model.map_err(|e| fit_error(e, &raised))?,
         })
     }
 

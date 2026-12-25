@@ -13,7 +13,7 @@ use crate::collective::{
 use crate::data::{ColumnData, Dataset, FeatureSpec};
 use crate::distributed::ShardData;
 use crate::error::{Result, ensure_data, ensure_param};
-use crate::metrics::{EarlyStopping, Metric};
+use crate::metrics::{Metric, Progress, StopHook, StopRule, Stopper, TrainingLog};
 use crate::objective::rank::{Groups, missing_groups};
 use crate::objective::{Loss, weighted_quantile};
 use crate::parallel;
@@ -180,12 +180,20 @@ pub struct BoostConfig {
     /// How rows are sampled: uniformly, or by minimal variance sampling.
     pub sampling: Sampling,
     pub binning: BinningConfig,
-    /// Stop when the eval metric has not improved for this many iterations.
+    /// Stop when the eval metrics have not improved for this many iterations
+    /// (which metrics: `early_stopping_rule`).
     pub early_stopping_rounds: Option<usize>,
-    /// Metric for early stopping and history (`None` = loss default).
-    pub eval_metric: Option<Metric>,
-    /// Minimum improvement counted by early stopping.
-    pub tolerance: f64,
+    /// Metrics on the eval set, the first one choosing the best iteration
+    /// (empty = the loss's natural metric).
+    pub eval_metrics: Vec<Metric>,
+    /// Minimum improvement counted by early stopping: one for every metric,
+    /// or one for all.
+    pub tolerance: Vec<f64>,
+    /// Which stale metrics stop training.
+    pub early_stopping_rule: StopRule,
+    /// A user's rule called after each iteration (not a parameter: the
+    /// bindings set it).
+    pub stop_hook: Option<StopHook>,
     /// Categorical features: native splits or ordered target statistics.
     pub cat_encoding: CatEncoding,
     /// Prior weight `a` of the target statistics.
@@ -237,8 +245,10 @@ impl BoostConfig {
                 ..BinningConfig::default()
             },
             early_stopping_rounds: None,
-            eval_metric: None,
-            tolerance: 0.0,
+            eval_metrics: Vec::new(),
+            tolerance: vec![0.0],
+            early_stopping_rule: StopRule::First,
+            stop_hook: None,
             cat_encoding: CatEncoding::Auto,
             cat_prior_weight: 1.0,
             cat_priors: Vec::new(),
@@ -251,7 +261,7 @@ impl BoostConfig {
 }
 
 /// Held-out data for monitoring / early stopping.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct EvalSet<'a, 'b> {
     pub data: &'b Dataset<'a>,
     pub y: &'b [f64],
@@ -271,6 +281,9 @@ pub struct Booster {
     pub best_iteration: Option<usize>,
     /// Eval metric after each iteration.
     pub eval_history: Vec<f64>,
+    /// Loss on the training rows and the eval set after each iteration, and
+    /// the names of the loss and eval metric.
+    pub log: TrainingLog,
     pub feature_importances: Vec<f64>,
     /// Target statistics replacing some categorical features (empty = none).
     pub cat_encoding: TargetEncoding,
@@ -364,6 +377,7 @@ pub(crate) struct Trained {
     pub base_score: Vec<f64>,
     pub trees: Vec<TreeModel>,
     pub history: Vec<f64>,
+    pub log: TrainingLog,
     pub best_iteration: Option<usize>,
 }
 
@@ -401,31 +415,41 @@ pub(crate) fn train(
     };
     let mut raw: Vec<f64> = (0..n).flat_map(|_| base_score.iter().copied()).collect();
 
-    let metric = cfg.eval_metric.unwrap_or_else(|| cfg.loss.default_metric());
+    let loss_metric = cfg.loss.default_metric();
+    let metrics: Vec<Metric> = if cfg.eval_metrics.is_empty() {
+        vec![loss_metric]
+    } else {
+        cfg.eval_metrics.clone()
+    };
     let rank_loss = match cfg.loss {
         Loss::Rank(r) => Some(r),
         _ => None,
     };
     if rank_loss.is_some() {
         ensure_data!(groups.is_some(), "{}", missing_groups());
+    }
+    for metric in &metrics {
+        if rank_loss.is_some() {
+            ensure_param!(
+                metric.is_ranking(),
+                "ranking losses are evaluated by ranking metrics (ndcg, map, mrr, err, \
+                 precision@k, recall@k, query_auc), not '{}'",
+                metric.name()
+            );
+        } else {
+            ensure_param!(
+                !metric.is_ranking(),
+                "metric '{}' ranks the rows of query groups: it needs a ranking loss",
+                metric.name()
+            );
+        }
         ensure_param!(
-            metric.is_ranking(),
-            "ranking losses are evaluated by ranking metrics (ndcg, map, mrr, err, \
-             precision@k, recall@k, query_auc), not '{}'",
-            metric.name()
-        );
-    } else {
-        ensure_param!(
-            !metric.is_ranking(),
-            "metric '{}' ranks the rows of query groups: it needs a ranking loss",
+            tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
+            "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
             metric.name()
         );
     }
-    ensure_param!(
-        tw == 1 || matches!(metric, Metric::Rmse | Metric::Mae | Metric::R2),
-        "metric '{}' is not available for multi-output regression (rmse, mae, r2)",
-        metric.name()
-    );
+    crate::metrics::ensure_tolerances(&cfg.tolerance, metrics.len())?;
     let mut eval_state = match eval {
         Some(e) => {
             ensure_data!(
@@ -439,9 +463,18 @@ pub(crate) fn train(
         }
         None => None,
     };
-    let mut stopper = cfg
-        .early_stopping_rounds
-        .map(|p| EarlyStopping::new(p, cfg.tolerance, metric.higher_is_better()));
+    // Trackers run whenever there is an eval set (the best iteration is
+    // reported to a stop hook); they stop training only with
+    // `early_stopping_rounds`.
+    let mut stopper = match eval_state {
+        Some(_) => Some(Stopper::new(
+            cfg.early_stopping_rounds.unwrap_or(usize::MAX / 2),
+            &cfg.tolerance,
+            &metrics,
+            cfg.early_stopping_rule,
+        )?),
+        None => None,
+    };
 
     // Leaf refitting: absolute error and quantile losses without monotone
     // constraints (refitted values would ignore the constraints' bounds).
@@ -488,7 +521,7 @@ pub(crate) fn train(
         None => (Vec::new(), Vec::new()),
     };
     let mut trees = Vec::with_capacity(cfg.n_iter);
-    let mut history = Vec::new();
+    let mut log = TrainingLog::for_metrics(loss_metric, &metrics);
     let mut best_iteration = None;
 
     for it in 0..cfg.n_iter {
@@ -715,44 +748,172 @@ pub(crate) fn train(
                 cfg.learning_rate,
             );
         }
+        // The loss on every training row (shards' parts summed across workers).
+        let mut parts = train_parts(
+            cfg.loss,
+            loss_metric,
+            y,
+            &raw,
+            (k, tw),
+            sample_weight,
+            groups,
+            threads,
+        );
+        red.sum(&mut parts);
+        log.train_loss.push(loss_metric.finish(parts));
+        let mut scores = Vec::new();
         if let Some((eb, er)) = eval_state.as_mut() {
             add_tree_binned(&tree, eb, er, k, threads);
             let e = eval.expect("eval state implies eval set");
             let mut pred = er.clone();
             cfg.loss.transform(&mut pred);
-            let score = if let Some(eg) = &e.groups {
-                metric.evaluate_ranking(e.y, &pred, eg)
-            } else if tw > 1 {
-                // Multi-output regression: the metric pools every target.
-                let w: Option<Vec<f64>> = e
-                    .sample_weight
-                    .map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
-                metric.evaluate(e.y, &pred, 1, w.as_deref())
-            } else {
-                metric.evaluate(e.y, &pred, k, e.sample_weight)
-            };
-            history.push(score);
-            trees.push(tree);
-            if let Some(s) = stopper.as_mut() {
-                let stop = s.update(it, score);
-                best_iteration = Some(s.best_iteration);
-                if stop {
-                    break;
+            let evaluate = |m: Metric| {
+                if let Some(eg) = &e.groups {
+                    m.evaluate_ranking(e.y, &pred, eg)
+                } else if tw > 1 {
+                    // Multi-output regression: the metric pools every target.
+                    let w: Option<Vec<f64>> = e
+                        .sample_weight
+                        .map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
+                    m.evaluate(e.y, &pred, 1, w.as_deref())
+                } else {
+                    m.evaluate(e.y, &pred, k, e.sample_weight)
                 }
+            };
+            scores = metrics.iter().map(|&m| evaluate(m)).collect();
+            let loss_score = match metrics.iter().position(|&m| m == loss_metric) {
+                Some(i) => scores[i],
+                None => evaluate(loss_metric),
+            };
+            log.eval_loss.push(loss_score);
+            for (l, &s) in log.metrics.iter_mut().zip(&scores) {
+                l.values.push(s);
             }
-        } else {
-            trees.push(tree);
+        }
+        trees.push(tree);
+        let mut stop = false;
+        let mut tracked_best = None;
+        if let Some(s) = stopper.as_mut() {
+            stop = s.update(it, &scores);
+            tracked_best = Some(s.best_iteration());
+            if cfg.early_stopping_rounds.is_some() {
+                best_iteration = tracked_best;
+            }
+        }
+        if let Some(hook) = &cfg.stop_hook {
+            let progress = Progress {
+                iteration: it,
+                train_loss: *log.train_loss.last().expect("pushed above"),
+                eval_loss: log
+                    .eval_loss
+                    .last()
+                    .copied()
+                    .filter(|_| eval_state.is_some()),
+                eval_metrics: &scores,
+                best_iteration: tracked_best,
+                log: &log,
+            };
+            if let Some(b) = call_stop_hook(hook, &progress, red)? {
+                best_iteration = Some(b);
+                break;
+            }
+        }
+        if stop {
+            break;
         }
     }
     if let Some(b) = best_iteration {
         trees.truncate(b + 1);
     }
+    let history = log
+        .metrics
+        .first()
+        .map(|m| m.values.clone())
+        .unwrap_or_default();
     Ok(Trained {
         base_score,
         trees,
         history,
+        log,
         best_iteration,
     })
+}
+
+/// Call a user's stop hook. Distributed, only the first worker calls it and
+/// every worker gets its decision, so that all stop at the same iteration
+/// even when the rule depends on time or state.
+pub(crate) fn call_stop_hook(
+    hook: &StopHook,
+    progress: &Progress<'_>,
+    red: &dyn Reducer,
+) -> Result<Option<usize>> {
+    if !red.is_distributed() {
+        return hook.call(progress);
+    }
+    let first = red.rank() == 0;
+    let local = first.then(|| hook.call(progress));
+    // -1: continue, -2: the hook failed, b >= 0: stop at b; other workers add 0.
+    let mut code = [match &local {
+        None => 0.0,
+        Some(Ok(None)) => -1.0,
+        Some(Ok(Some(b))) => *b as f64,
+        Some(Err(_)) => -2.0,
+    }];
+    red.sum(&mut code);
+    if let Some(Err(e)) = local {
+        return Err(e);
+    }
+    let c = code[0];
+    if c == -1.0 {
+        Ok(None)
+    } else if c == -2.0 {
+        Err(crate::error::BambooForestError::InvalidParameter(
+            "the early_stopping function failed on the first worker".into(),
+        ))
+    } else {
+        Ok(Some(c as usize))
+    }
+}
+
+/// [`Metric::parts`] of `metric` on the training rows for raw scores `raw`
+/// (`n x k`, targets `n x tw`), by chunks of rows summed in a fixed order.
+#[allow(clippy::too_many_arguments)]
+fn train_parts(
+    loss: Loss,
+    metric: Metric,
+    y: &[f64],
+    raw: &[f64],
+    (k, tw): (usize, usize),
+    w: Option<&[f64]>,
+    groups: Option<&Groups>,
+    threads: usize,
+) -> [f64; 2] {
+    if let Some(g) = groups {
+        let mut pred = raw.to_vec();
+        loss.transform(&mut pred);
+        return metric.parts(y, &pred, k, w, Some(g)).unwrap_or([0.0; 2]);
+    }
+    const CHUNK: usize = 8192;
+    let n = raw.len() / k.max(1);
+    let threads = if n >= 4 * CHUNK { threads } else { 1 };
+    let parts = parallel::map_indexed(n.div_ceil(CHUNK), threads, |c| {
+        let (st, en) = (c * CHUNK, ((c + 1) * CHUNK).min(n));
+        let mut pred = raw[st * k..en * k].to_vec();
+        loss.transform(&mut pred);
+        let (ys, ws) = (&y[st * tw..en * tw], w.map(|w| &w[st..en]));
+        let p = if tw > 1 {
+            // Multi-output regression: the metric pools every target.
+            let rep: Option<Vec<f64>> =
+                ws.map(|w| w.iter().flat_map(|&v| std::iter::repeat_n(v, tw)).collect());
+            metric.parts(ys, &pred, 1, rep.as_deref(), None)
+        } else {
+            metric.parts(ys, &pred, k, ws, None)
+        };
+        p.unwrap_or([0.0; 2])
+    });
+    parts
+        .iter()
+        .fold([0.0; 2], |a, p| [a[0] + p[0], a[1] + p[1]])
 }
 
 impl Booster {
@@ -840,6 +1001,7 @@ impl Booster {
             base_score,
             trees,
             history,
+            log,
             best_iteration,
         } = train(
             cfg,
@@ -862,6 +1024,7 @@ impl Booster {
             trees,
             best_iteration,
             eval_history: history,
+            log,
             feature_importances,
             cat_encoding: TargetEncoding::default(),
         })
@@ -1031,6 +1194,7 @@ impl Booster {
             base_score,
             trees,
             history,
+            log,
             best_iteration,
         } = train(
             cfg,
@@ -1061,6 +1225,7 @@ impl Booster {
             trees,
             best_iteration,
             eval_history: history,
+            log,
             feature_importances,
             cat_encoding: encoding,
         })
@@ -1326,7 +1491,7 @@ mod tests {
         assert!(Booster::fit(&ds, &y0, None, None, &cfg).is_err());
         assert!(Loss::parse("poisson", 2, 2, None).is_err());
         let mut auc = cfg.clone();
-        auc.eval_metric = Some(Metric::Auc);
+        auc.eval_metrics = vec![Metric::Auc];
         let ev = EvalSet {
             data: &ds,
             y: &y,
@@ -1670,7 +1835,7 @@ mod tests {
         assert!(Booster::fit(&ds, &y, None, None, &cfg).is_err());
         // Ranking metrics need a ranking loss, and the other way round.
         let mut reg = BoostConfig::default_for(Loss::SquaredError);
-        reg.eval_metric = Some(ndcg10);
+        reg.eval_metrics = vec![ndcg10];
         let ev = EvalSet {
             data: &dt,
             y: &yt,
@@ -1690,5 +1855,286 @@ mod tests {
         let mut cfg = BoostConfig::default_for(Loss::MultiLogLoss { n_classes: 3 });
         cfg.tree.monotone = vec![1];
         assert!(Booster::fit(&ds, &[0.0, 1.0, 2.0, 1.0], None, None, &cfg).is_err());
+    }
+
+    #[test]
+    fn the_training_log_records_the_loss_on_both_sets() {
+        let mut rng = Rng::new(11);
+        let n = 600;
+        let x: Vec<f64> = (0..n * 3).map(|_| rng.next_f64()).collect();
+        let y: Vec<f64> = (0..n)
+            .map(|i| f64::from(u8::from(x[i * 3] + 0.4 * rng.next_f64() > 0.7)))
+            .collect();
+        let ds = Dataset::from_row_major_f64(&x[..400 * 3], 400, 3).unwrap();
+        let dt = Dataset::from_row_major_f64(&x[400 * 3..], 200, 3).unwrap();
+        let (yd, yt) = y.split_at(400);
+        let eval = || EvalSet {
+            data: &dt,
+            y: yt,
+            sample_weight: None,
+            group: None,
+        };
+        let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+        cfg.n_iter = 30;
+        cfg.eval_metrics = vec![Metric::Auc];
+        let m = Booster::fit(&ds, yd, None, Some(eval()), &cfg).unwrap();
+        let log = &m.log;
+        assert_eq!(
+            (log.loss.as_str(), log.metrics[0].name.as_str()),
+            ("log_loss", "auc")
+        );
+        assert!(!log.loss_higher_is_better && log.metrics[0].higher_is_better);
+        assert_eq!(log.metrics[0].values, m.eval_history);
+        assert_eq!((log.train_loss.len(), log.eval_loss.len()), (30, 30));
+        assert!(log.train_loss[29] < log.train_loss[0]);
+        // The losses are those of the final model's predictions.
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9 * b.abs().max(1.0);
+        let p = m.predict(&ds, None, 1).unwrap();
+        assert!(close(
+            log.train_loss[29],
+            Metric::LogLoss.evaluate(yd, &p, 1, None)
+        ));
+        let pt = m.predict(&dt, None, 1).unwrap();
+        assert!(close(
+            log.eval_loss[29],
+            Metric::LogLoss.evaluate(yt, &pt, 1, None)
+        ));
+        assert!(close(
+            m.eval_history[29],
+            Metric::Auc.evaluate(yt, &pt, 1, None)
+        ));
+        // With the default metric, the eval loss is the eval history.
+        cfg.eval_metrics = Vec::new();
+        let d = Booster::fit(&ds, yd, None, Some(eval()), &cfg).unwrap();
+        assert_eq!(d.log.eval_loss, d.eval_history);
+        assert_eq!(d.log.metrics[0].name, "log_loss");
+        // Without an eval set, the training loss only.
+        let alone = Booster::fit(&ds, yd, None, None, &cfg).unwrap();
+        assert!(alone.log.eval_loss.is_empty() && alone.eval_history.is_empty());
+        assert_eq!(alone.log.train_loss.len(), 30);
+
+        // Rankers log NDCG on their training groups.
+        let (x, y, g) = ltr_data(40, 5);
+        let ds = Dataset::from_row_major_f64(&x, y.len(), 5).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::Rank(RankLoss::parse("lambdarank").unwrap()));
+        cfg.n_iter = 5;
+        let m = Booster::fit_grouped(&ds, &y, Some(&g), None, None, &cfg).unwrap();
+        assert_eq!(m.log.loss, "ndcg");
+        assert!(m.log.loss_higher_is_better);
+        let p = m.predict(&ds, None, 1).unwrap();
+        let groups = Groups::new(&g, None, None).unwrap();
+        let ndcg = cfg.loss.default_metric().evaluate_ranking(&y, &p, &groups);
+        assert!(close(m.log.train_loss[4], ndcg));
+    }
+
+    /// Binary labels of `d` uniform features, noisy so that early stopping has
+    /// something to stop.
+    fn noisy_binary(n: usize, d: usize, seed: u64) -> (Vec<f64>, Vec<f64>) {
+        let mut rng = Rng::new(seed);
+        let x: Vec<f64> = (0..n * d).map(|_| rng.next_f64()).collect();
+        let y = (0..n)
+            .map(|i| f64::from(u8::from(x[i * d] + 0.8 * rng.next_f64() > 0.9)))
+            .collect();
+        (x, y)
+    }
+
+    #[test]
+    fn several_eval_metrics_and_stopping_rules() {
+        let (x, y) = noisy_binary(900, 3, 41);
+        let ds = Dataset::from_row_major_f64(&x[..600 * 3], 600, 3).unwrap();
+        let dt = Dataset::from_row_major_f64(&x[600 * 3..], 300, 3).unwrap();
+        let (yd, yt) = y.split_at(600);
+        let eval = || EvalSet {
+            data: &dt,
+            y: yt,
+            sample_weight: None,
+            group: None,
+        };
+        let fit = |metrics: Vec<Metric>, rule: StopRule| {
+            let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+            cfg.n_iter = 400;
+            cfg.learning_rate = 0.1;
+            cfg.early_stopping_rounds = Some(15);
+            cfg.eval_metrics = metrics;
+            cfg.early_stopping_rule = rule;
+            Booster::fit(&ds, yd, None, Some(eval()), &cfg).unwrap()
+        };
+        let both = vec![Metric::LogLoss, Metric::Auc];
+        let alone = fit(vec![Metric::LogLoss], StopRule::First);
+        let first = fit(both.clone(), StopRule::First);
+        // Recording a second metric changes nothing under "first".
+        assert_eq!(first.trees, alone.trees);
+        assert_eq!(first.eval_history, alone.eval_history);
+        let names: Vec<&str> = first.log.metrics.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["log_loss", "auc"]);
+        let n = first.log.train_loss.len();
+        assert!(first.log.metrics.iter().all(|m| m.values.len() == n));
+        // The loss is the first metric: its values are the eval loss.
+        assert_eq!(first.log.eval_loss, first.log.metrics[0].values);
+        let any = fit(both.clone(), StopRule::Any);
+        let all = fit(both, StopRule::All);
+        let len = |m: &Booster| m.log.train_loss.len();
+        assert!(len(&any) <= len(&first) && len(&first) <= len(&all));
+        assert!(len(&any) < len(&all), "{} {}", len(&any), len(&all));
+        // Each rule truncates at the first metric's best iteration so far.
+        for m in [&any, &all] {
+            let v = &m.log.metrics[0].values;
+            let best = m.best_iteration.unwrap();
+            assert_eq!(m.trees.len(), best + 1);
+            assert!(v[..=best].iter().all(|&s| s >= v[best]));
+        }
+        // "all": stops only once neither metric improved for 15 rounds.
+        let stale = |values: &[f64], higher: bool, end: usize| {
+            let best = (0..=end)
+                .reduce(|a, b| {
+                    let better = if higher {
+                        values[b] > values[a]
+                    } else {
+                        values[b] < values[a]
+                    };
+                    if better { b } else { a }
+                })
+                .unwrap();
+            end >= best + 15
+        };
+        let end = len(&all) - 1;
+        assert!(stale(&all.log.metrics[0].values, false, end));
+        assert!(stale(&all.log.metrics[1].values, true, end));
+        assert!(
+            !(stale(&all.log.metrics[0].values, false, end - 1)
+                && stale(&all.log.metrics[1].values, true, end - 1))
+        );
+    }
+
+    #[test]
+    fn tolerances_are_checked_per_metric() {
+        let (x, y) = noisy_binary(200, 2, 5);
+        let ds = Dataset::from_row_major_f64(&x, 200, 2).unwrap();
+        let eval = EvalSet {
+            data: &ds,
+            y: &y,
+            sample_weight: None,
+            group: None,
+        };
+        let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+        cfg.n_iter = 5;
+        cfg.eval_metrics = vec![Metric::LogLoss, Metric::Auc];
+        for (tol, ok) in [
+            (vec![0.0], true),
+            (vec![1e-3, 1e-4], true),
+            (vec![1e-3, 1e-4, 0.0], false),
+            (vec![-1.0], false),
+            (vec![f64::NAN], false),
+        ] {
+            cfg.tolerance = tol.clone();
+            let out = Booster::fit(&ds, &y, None, Some(eval), &cfg);
+            assert_eq!(out.is_ok(), ok, "{tol:?}");
+        }
+    }
+
+    #[test]
+    fn a_stop_hook_stops_where_it_says() {
+        use std::sync::{Arc, Mutex};
+        let (x, y) = noisy_binary(600, 3, 9);
+        let ds = Dataset::from_row_major_f64(&x[..400 * 3], 400, 3).unwrap();
+        let dt = Dataset::from_row_major_f64(&x[400 * 3..], 200, 3).unwrap();
+        let (yd, yt) = y.split_at(400);
+        let eval = EvalSet {
+            data: &dt,
+            y: yt,
+            sample_weight: None,
+            group: None,
+        };
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = seen.clone();
+        let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+        cfg.n_iter = 50;
+        cfg.eval_metrics = vec![Metric::Auc, Metric::LogLoss];
+        cfg.stop_hook = Some(StopHook(Arc::new(move |p: &Progress<'_>| {
+            record.lock().unwrap().push((
+                p.iteration,
+                p.train_loss,
+                p.eval_loss,
+                p.eval_metrics.to_vec(),
+                p.best_iteration,
+            ));
+            Ok((p.iteration == 12).then_some(7))
+        })));
+        let m = Booster::fit(&ds, yd, None, Some(eval), &cfg).unwrap();
+        assert_eq!(m.best_iteration, Some(7));
+        assert_eq!(m.trees.len(), 8);
+        assert_eq!(m.log.train_loss.len(), 13);
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 13);
+        for (it, train, eval_loss, metrics, best) in seen.iter() {
+            assert_eq!(*train, m.log.train_loss[*it]);
+            assert_eq!(*eval_loss, Some(m.log.eval_loss[*it]));
+            assert_eq!(
+                metrics,
+                &vec![m.log.metrics[0].values[*it], m.log.metrics[1].values[*it]]
+            );
+            // The best AUC so far, without early stopping.
+            let auc = &m.log.metrics[0].values[..=*it];
+            assert_eq!(
+                auc[best.unwrap()],
+                auc.iter().copied().fold(f64::MIN, f64::max)
+            );
+        }
+        // Without early stopping, a hook that never stops keeps every tree.
+        cfg.stop_hook = Some(StopHook(Arc::new(|_: &Progress<'_>| Ok(None))));
+        let all = Booster::fit(&ds, yd, None, Some(eval), &cfg).unwrap();
+        assert_eq!((all.trees.len(), all.best_iteration), (50, None));
+        // Without an eval set, the hook sees the training loss only.
+        cfg.stop_hook = Some(StopHook(Arc::new(|p: &Progress<'_>| {
+            assert!(p.eval_loss.is_none() && p.eval_metrics.is_empty());
+            assert!(p.best_iteration.is_none());
+            Ok((p.iteration == 3).then_some(3))
+        })));
+        let short = Booster::fit(&ds, yd, None, None, &cfg).unwrap();
+        assert_eq!((short.trees.len(), short.best_iteration), (4, Some(3)));
+        // Errors and iterations not yet grown end the fit.
+        cfg.stop_hook = Some(StopHook(Arc::new(|_: &Progress<'_>| {
+            Err(crate::error::BambooForestError::InvalidParameter(
+                "user".into(),
+            ))
+        })));
+        let err = Booster::fit(&ds, yd, None, None, &cfg).unwrap_err();
+        assert!(err.to_string().contains("user"));
+        cfg.stop_hook = Some(StopHook(Arc::new(|p: &Progress<'_>| {
+            Ok(Some(p.iteration + 1))
+        })));
+        assert!(Booster::fit(&ds, yd, None, None, &cfg).is_err());
+    }
+
+    #[test]
+    fn the_training_loss_does_not_depend_on_n_jobs() {
+        // Enough rows for the loss to be summed by chunks in parallel.
+        let mut rng = Rng::new(12);
+        let n = 40_000;
+        let x: Vec<f64> = (0..n * 2).map(|_| rng.next_f64()).collect();
+        let y: Vec<f64> = (0..n)
+            .map(|i| x[i * 2] * 3.0 + rng.normal() * 0.1)
+            .collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.n_iter = 3;
+        let fit = |n_jobs| {
+            let cfg = BoostConfig {
+                n_jobs,
+                ..cfg.clone()
+            };
+            Booster::fit(&ds, &y, None, None, &cfg)
+                .unwrap()
+                .log
+                .train_loss
+        };
+        let one = fit(1);
+        assert_eq!(one, fit(4));
+        assert!(one[2] < one[0]);
+        cfg.n_iter = 1;
+        let first = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        let p = first.predict(&ds, None, 1).unwrap();
+        let rmse = Metric::Rmse.evaluate(&y, &p, 1, None);
+        assert!((first.log.train_loss[0] - rmse).abs() < 1e-9);
     }
 }

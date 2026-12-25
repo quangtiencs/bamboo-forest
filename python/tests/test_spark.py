@@ -258,7 +258,9 @@ def test_rankers_get_whole_groups_on_spark(spark):
         eval_set=(valid[features], valid["rel"], valid["qid"]),
     )
     np.testing.assert_allclose(model.predict(pdf[features]), ref.predict(pdf[features]), atol=1e-9)
-    np.testing.assert_allclose(model.evals_result_, ref.evals_result_, atol=1e-12)
+    for part, curves in ref.evals_result_.items():
+        for name, values in curves.items():
+            np.testing.assert_allclose(model.evals_result_[part][name], values, atol=1e-12)
     # Integer ids, rows shuffled over the input partitions. Ties in the first
     # ranking are broken by row number: the reference fit takes the rows in the
     # order Spark numbers them.

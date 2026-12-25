@@ -161,7 +161,7 @@ impl PyListener {
 /// `peers` (every worker's listener address, in rank order), then fit. Every
 /// worker returns the same model. Consumes `listener`. Releases the GIL.
 #[pyfunction]
-#[pyo3(signature = (plan, shard, listener, rank, peers, lanes, timeout, session, memory_limit=None, eval_columns=None, eval_y=None, eval_sample_weight=None, eval_group=None))]
+#[pyo3(signature = (plan, shard, listener, rank, peers, lanes, timeout, session, memory_limit=None, eval_columns=None, eval_y=None, eval_sample_weight=None, eval_group=None, early_stopping=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn distributed_fit(
     py: Python<'_>,
@@ -178,7 +178,10 @@ pub(crate) fn distributed_fit(
     eval_y: Option<PyReadonlyArray1<'_, f64>>,
     eval_sample_weight: Option<PyReadonlyArray1<'_, f64>>,
     eval_group: Option<&Bound<'_, PyAny>>,
+    early_stopping: Option<Py<PyAny>>,
 ) -> PyResult<CoreModel> {
+    // Only the first worker calls it; the others follow its decision.
+    let (stop, raised) = crate::stop_hook(early_stopping);
     let eg = crate::group_ids(eval_group)?;
     let listener = listener
         .inner
@@ -215,11 +218,12 @@ pub(crate) fn distributed_fit(
         };
         let fit_opts = FitOptions {
             memory_limit,
+            stop,
             ..FitOptions::default()
         };
         distributed::fit(&plan.inner, shard, eval, &comm, &fit_opts)
     });
     Ok(CoreModel {
-        inner: model.map_err(to_py_err)?,
+        inner: model.map_err(|e| crate::fit_error(e, &raised))?,
     })
 }

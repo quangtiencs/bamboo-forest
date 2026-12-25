@@ -99,6 +99,10 @@ pub trait Reducer: Sync {
     /// distributed fit forced on one worker): the learner then takes every
     /// decision from reduced statistics only.
     fn is_distributed(&self) -> bool;
+    /// This worker's number (0 for a standalone fit).
+    fn rank(&self) -> usize {
+        0
+    }
     /// Sum `buf` across workers, in place.
     fn sum(&self, buf: &mut [f64]);
     /// Element-wise minimum across workers, in place.
@@ -211,6 +215,9 @@ impl<'a> Lane<'a> {
 impl Reducer for Lane<'_> {
     fn is_distributed(&self) -> bool {
         self.forced || self.comm.world_size() > 1
+    }
+    fn rank(&self) -> usize {
+        self.comm.rank()
     }
     fn sum(&self, buf: &mut [f64]) {
         self.reduce(buf, ReduceOp::Sum);

@@ -5,8 +5,53 @@
 //! the rows of each query group and average over groups
 //! ([`Metric::evaluate_ranking`]).
 
+use std::sync::Arc;
+
 use crate::error::{BambooForestError, Result};
 use crate::objective::rank::{Groups, discount, gain, sort_desc};
+
+/// What a boosting model recorded at each iteration: its loss (the loss's
+/// natural metric, [`crate::objective::Loss::default_metric`]) on the training
+/// rows and on the eval set, and the eval metrics on the eval set (the first
+/// one's values are also the model's `eval_history`). Empty for models saved
+/// before format 11.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrainingLog {
+    pub loss: String,
+    pub loss_higher_is_better: bool,
+    pub train_loss: Vec<f64>,
+    pub eval_loss: Vec<f64>,
+    /// Eval metrics in the order given, the first one choosing the best
+    /// iteration; their values are empty without an eval set.
+    pub metrics: Vec<MetricLog>,
+}
+
+/// An eval metric's name ([`Metric::label`]), direction and values.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MetricLog {
+    pub name: String,
+    pub higher_is_better: bool,
+    pub values: Vec<f64>,
+}
+
+impl TrainingLog {
+    /// Log of `metrics` with no value yet.
+    pub fn for_metrics(loss: Metric, metrics: &[Metric]) -> Self {
+        Self {
+            loss: loss.label(),
+            loss_higher_is_better: loss.higher_is_better(),
+            metrics: metrics
+                .iter()
+                .map(|m| MetricLog {
+                    name: m.label(),
+                    higher_is_better: m.higher_is_better(),
+                    values: Vec::new(),
+                })
+                .collect(),
+            ..Self::default()
+        }
+    }
+}
 
 /// An evaluation metric.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -59,9 +104,14 @@ pub enum Metric {
 }
 
 impl Metric {
-    /// Parse a metric name.
+    /// Parse a metric name. Metrics with a parameter take it after a colon:
+    /// `pinball:0.9` (quantile level), `huber:1.0` (threshold),
+    /// `tweedie_deviance:1.5` (power).
     pub fn parse(name: &str) -> Result<Self> {
         if let Some(m) = Self::parse_ranking(name)? {
+            return Ok(m);
+        }
+        if let Some(m) = Self::parse_with_parameter(name)? {
             return Ok(m);
         }
         Ok(match name {
@@ -80,6 +130,68 @@ impl Metric {
                 )));
             }
         })
+    }
+
+    /// Parse `name` against a loss whose natural metric is `natural`: a metric
+    /// with a parameter named without it (`pinball`) takes the loss's
+    /// parameter when it is the loss's metric.
+    pub fn parse_for(name: &str, natural: Self) -> Result<Self> {
+        let bare = matches!(
+            natural,
+            Self::Pinball { .. } | Self::Huber { .. } | Self::TweedieDeviance { .. }
+        ) && name == natural.name();
+        if bare { Ok(natural) } else { Self::parse(name) }
+    }
+
+    /// `pinball`, `huber` or `tweedie_deviance` with or without `:parameter`;
+    /// `None` for other names.
+    fn parse_with_parameter(name: &str) -> Result<Option<Self>> {
+        let (base, param) = match name.split_once(':') {
+            Some((b, v)) => (b, Some(v)),
+            None => (name, None),
+        };
+        let example = match base {
+            "pinball" => "pinball:0.9",
+            "huber" => "huber:1.0",
+            "tweedie_deviance" => "tweedie_deviance:1.5",
+            _ if param.is_some() => {
+                return Err(BambooForestError::InvalidParameter(format!(
+                    "metric '{name}': only pinball, huber and tweedie_deviance take a \
+                     parameter after ':'"
+                )));
+            }
+            _ => return Ok(None),
+        };
+        let Some(v) = param else {
+            return Err(BambooForestError::InvalidParameter(format!(
+                "metric '{base}' needs its parameter, e.g. '{example}' (without it, only \
+                 as the eval metric of the matching loss)"
+            )));
+        };
+        let value: f64 = v.trim().parse().map_err(|_| {
+            BambooForestError::InvalidParameter(format!(
+                "metric '{name}': '{v}' is not a number (e.g. '{example}')"
+            ))
+        })?;
+        let (ok, range, m) = match base {
+            "pinball" => (
+                value > 0.0 && value < 1.0,
+                "in (0, 1)",
+                Self::Pinball { alpha: value },
+            ),
+            "huber" => (value > 0.0, "> 0", Self::Huber { delta: value }),
+            _ => (
+                value > 1.0 && value < 2.0,
+                "in (1, 2)",
+                Self::TweedieDeviance { power: value },
+            ),
+        };
+        if !ok {
+            return Err(BambooForestError::InvalidParameter(format!(
+                "metric '{name}': the parameter must be {range}"
+            )));
+        }
+        Ok(Some(m))
     }
 
     /// Parse a ranking metric (`name` or `name@k`); `None` for other names.
@@ -177,6 +289,28 @@ impl Metric {
         matches!(self, Self::R2 | Self::Accuracy | Self::Auc) || self.is_ranking()
     }
 
+    /// Name with its cut-off (`ndcg@10`) or parameter (`pinball:0.9`), as
+    /// [`Self::parse`] reads it.
+    pub fn label(&self) -> String {
+        match *self {
+            Self::Pinball { alpha: v }
+            | Self::Huber { delta: v }
+            | Self::TweedieDeviance { power: v } => return format!("{}:{v:?}", self.name()),
+            _ => {}
+        }
+        let top = match *self {
+            Self::Ndcg { top, .. } | Self::Map { top } | Self::Mrr { top } | Self::Err { top } => {
+                top
+            }
+            Self::Precision { top } | Self::Recall { top } => Some(top),
+            _ => None,
+        };
+        match top {
+            Some(t) => format!("{}@{t}", self.name()),
+            None => self.name().to_string(),
+        }
+    }
+
     /// Evaluate the metric (a ranking metric treats every row as one group).
     pub fn evaluate(&self, y: &[f64], pred: &[f64], k: usize, w: Option<&[f64]>) -> f64 {
         if self.is_ranking() {
@@ -187,10 +321,8 @@ impl Metric {
         let wt = |i: usize| w.map_or(1.0, |w| w[i]);
         let sw: f64 = (0..n).map(wt).sum::<f64>().max(f64::MIN_POSITIVE);
         let mean_of = |f: &dyn Fn(usize) -> f64| (0..n).map(|i| wt(i) * f(i)).sum::<f64>() / sw;
-        const EPS: f64 = 1e-15;
         match *self {
-            Self::Rmse => mean_of(&|i| (y[i] - pred[i]).powi(2)).sqrt(),
-            Self::Mae => mean_of(&|i| (y[i] - pred[i]).abs()),
+            Self::Rmse => mean_of(&|i| self.row_value(y, pred, k, i)).sqrt(),
             Self::R2 => {
                 let ybar = mean_of(&|i| y[i]);
                 let ss_res = mean_of(&|i| (y[i] - pred[i]).powi(2));
@@ -201,32 +333,44 @@ impl Metric {
                     0.0
                 }
             }
-            Self::Huber { delta } => mean_of(&|i| {
+            Self::Auc => auc(y, pred, k, w),
+            _ => mean_of(&|i| self.row_value(y, pred, k, i)),
+        }
+    }
+
+    /// Value of row `i` for metrics that are a weighted mean over the rows (the
+    /// squared error for RMSE, before the root).
+    fn row_value(&self, y: &[f64], pred: &[f64], k: usize, i: usize) -> f64 {
+        const EPS: f64 = 1e-15;
+        match *self {
+            Self::Rmse => (y[i] - pred[i]).powi(2),
+            Self::Mae => (y[i] - pred[i]).abs(),
+            Self::Huber { delta } => {
                 let r = (y[i] - pred[i]).abs();
                 if r <= delta {
                     0.5 * r * r
                 } else {
                     delta * (r - 0.5 * delta)
                 }
-            }),
-            Self::Pinball { alpha } => mean_of(&|i| {
+            }
+            Self::Pinball { alpha } => {
                 let r = y[i] - pred[i];
                 if r >= 0.0 {
                     alpha * r
                 } else {
                     (alpha - 1.0) * r
                 }
-            }),
-            Self::PoissonDeviance => mean_of(&|i| {
+            }
+            Self::PoissonDeviance => {
                 let (yi, mu) = (y[i], pred[i].max(EPS));
                 let t = if yi > 0.0 { yi * (yi / mu).ln() } else { 0.0 };
                 2.0 * (t - (yi - mu))
-            }),
-            Self::GammaDeviance => mean_of(&|i| {
+            }
+            Self::GammaDeviance => {
                 let (yi, mu) = (y[i].max(EPS), pred[i].max(EPS));
                 2.0 * ((mu / yi).ln() + yi / mu - 1.0)
-            }),
-            Self::TweedieDeviance { power: p } => mean_of(&|i| {
+            }
+            Self::TweedieDeviance { power: p } => {
                 let (yi, mu) = (y[i], pred[i].max(EPS));
                 let a = if yi > 0.0 {
                     yi.powf(2.0 - p) / ((1.0 - p) * (2.0 - p))
@@ -234,22 +378,62 @@ impl Metric {
                     0.0
                 };
                 2.0 * (a - yi * mu.powf(1.0 - p) / (1.0 - p) + mu.powf(2.0 - p) / (2.0 - p))
-            }),
-            Self::LogLoss => mean_of(&|i| {
+            }
+            Self::LogLoss => {
                 let p = pred[i].clamp(EPS, 1.0 - EPS);
                 -(y[i] * p.ln() + (1.0 - y[i]) * (1.0 - p).ln())
-            }),
-            Self::MultiLogLoss => mean_of(&|i| -(pred[i * k + y[i] as usize].clamp(EPS, 1.0)).ln()),
-            Self::Accuracy => mean_of(&|i| {
+            }
+            Self::MultiLogLoss => -(pred[i * k + y[i] as usize].clamp(EPS, 1.0)).ln(),
+            Self::Accuracy => {
                 let label = if k == 1 {
                     if pred[i] >= 0.5 { 1 } else { 0 }
                 } else {
                     argmax(&pred[i * k..(i + 1) * k])
                 };
                 if label == y[i] as usize { 1.0 } else { 0.0 }
-            }),
-            Self::Auc => auc(y, pred, k, w),
-            _ => unreachable!("ranking metrics are handled above"),
+            }
+            _ => unreachable!("not a mean over rows"),
+        }
+    }
+
+    /// The metric as a numerator and a denominator that add up over disjoint
+    /// sets of rows (groups for ranking metrics), so workers holding parts of
+    /// the data can sum them before [`Metric::finish`]: the weighted sum of
+    /// the row (group) values and the total weight. `None` for metrics that are
+    /// not such means (R², AUC).
+    pub fn parts(
+        &self,
+        y: &[f64],
+        pred: &[f64],
+        k: usize,
+        w: Option<&[f64]>,
+        groups: Option<&Groups>,
+    ) -> Option<[f64; 2]> {
+        if self.is_ranking() {
+            return groups.map(|g| self.ranking_parts(y, pred, g));
+        }
+        if matches!(self, Self::R2 | Self::Auc) {
+            return None;
+        }
+        let (mut total, mut weight) = (0.0, 0.0);
+        for i in 0..y.len() {
+            let wi = w.map_or(1.0, |w| w[i]);
+            total += wi * self.row_value(y, pred, k, i);
+            weight += wi;
+        }
+        Some([total, weight])
+    }
+
+    /// The metric from summed [`Metric::parts`] (NaN without weight).
+    pub fn finish(&self, [total, weight]: [f64; 2]) -> f64 {
+        if weight <= 0.0 {
+            return f64::NAN;
+        }
+        let mean = total / weight;
+        if matches!(self, Self::Rmse) {
+            mean.sqrt()
+        } else {
+            mean
         }
     }
 
@@ -259,6 +443,17 @@ impl Metric {
     /// undefined (recall and query AUC without two labels) are left out; NDCG
     /// and MAP score 1 for a group without relevant rows (any order is ideal).
     pub fn evaluate_ranking(&self, y: &[f64], pred: &[f64], groups: &Groups) -> f64 {
+        let [total, weight] = self.ranking_parts(y, pred, groups);
+        if weight > 0.0 {
+            total / weight
+        } else {
+            f64::NAN
+        }
+    }
+
+    /// Weighted sum of a ranking metric over `groups` and the total weight of
+    /// the groups where it is defined.
+    fn ranking_parts(&self, y: &[f64], pred: &[f64], groups: &Groups) -> [f64; 2] {
         let max = y.iter().copied().fold(0.0, f64::max);
         let (mut total, mut weight) = (0.0, 0.0);
         let (mut yg, mut pg) = (Vec::new(), Vec::new());
@@ -274,11 +469,7 @@ impl Metric {
                 weight += w;
             }
         }
-        if weight > 0.0 {
-            total / weight
-        } else {
-            f64::NAN
-        }
+        [total, weight]
     }
 
     /// Value of a ranking metric on one group (`max`: largest label overall,
@@ -504,6 +695,155 @@ impl EarlyStopping {
     }
 }
 
+/// When early stopping watches several metrics, the stale ones (no
+/// improvement for `patience` iterations) that stop training.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StopRule {
+    /// The first metric is stale (the others are only recorded).
+    #[default]
+    First,
+    /// Any metric is stale.
+    Any,
+    /// Every metric is stale.
+    All,
+}
+
+impl StopRule {
+    pub fn parse(name: &str) -> Result<Self> {
+        match name {
+            "first" => Ok(Self::First),
+            "any" => Ok(Self::Any),
+            "all" => Ok(Self::All),
+            other => Err(BambooForestError::InvalidParameter(format!(
+                "early_stopping_rule must be 'first', 'any' or 'all', got '{other}'"
+            ))),
+        }
+    }
+}
+
+/// Early stopping on several metrics: a tracker per metric, combined by a
+/// [`StopRule`]. The best iteration is the first metric's.
+#[derive(Debug, Clone)]
+pub struct Stopper {
+    trackers: Vec<EarlyStopping>,
+    rule: StopRule,
+}
+
+impl Stopper {
+    /// `tolerances` has one value for every metric, or one for all.
+    pub fn new(
+        patience: usize,
+        tolerances: &[f64],
+        metrics: &[Metric],
+        rule: StopRule,
+    ) -> Result<Self> {
+        ensure_tolerances(tolerances, metrics.len())?;
+        Ok(Self {
+            trackers: metrics
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let tol = tolerances[if tolerances.len() == 1 { 0 } else { i }];
+                    EarlyStopping::new(patience, tol, m.higher_is_better())
+                })
+                .collect(),
+            rule,
+        })
+    }
+
+    /// Record the metrics' scores of `iteration`; `true` when training should stop.
+    pub fn update(&mut self, iteration: usize, scores: &[f64]) -> bool {
+        let stale: Vec<bool> = self
+            .trackers
+            .iter_mut()
+            .zip(scores)
+            .map(|(t, &s)| t.update(iteration, s))
+            .collect();
+        match self.rule {
+            StopRule::First => stale[0],
+            StopRule::Any => stale.iter().any(|&s| s),
+            StopRule::All => stale.iter().all(|&s| s),
+        }
+    }
+
+    /// Best iteration of the first metric so far.
+    pub fn best_iteration(&self) -> usize {
+        self.trackers[0].best_iteration
+    }
+}
+
+/// Check early stopping tolerances: finite, non-negative, one for every
+/// metric or one for all.
+pub fn ensure_tolerances(tolerances: &[f64], n_metrics: usize) -> Result<()> {
+    if tolerances.iter().any(|t| !(t.is_finite() && *t >= 0.0)) {
+        return Err(BambooForestError::InvalidParameter(format!(
+            "tolerance must be finite and >= 0, got {tolerances:?}"
+        )));
+    }
+    if tolerances.len() != 1 && tolerances.len() != n_metrics {
+        return Err(BambooForestError::InvalidParameter(format!(
+            "tolerance has {} values for {n_metrics} eval metrics: give one, or one per metric",
+            tolerances.len()
+        )));
+    }
+    Ok(())
+}
+
+/// What a training loop reports to a [`StopHook`] after each iteration.
+#[derive(Debug, Clone, Copy)]
+pub struct Progress<'a> {
+    /// Iteration just finished (the index of its tree, from 0).
+    pub iteration: usize,
+    /// Loss on the training rows.
+    pub train_loss: f64,
+    /// Loss on the eval set (`None` without one).
+    pub eval_loss: Option<f64>,
+    /// Eval metrics on the eval set, in the log's order (empty without one).
+    pub eval_metrics: &'a [f64],
+    /// Best iteration of the first eval metric so far (`None` without an eval set).
+    pub best_iteration: Option<usize>,
+    /// The log so far (names, and the values up to this iteration).
+    pub log: &'a TrainingLog,
+}
+
+/// Signature of a [`StopHook`].
+pub type StopFn = dyn Fn(&Progress<'_>) -> Result<Option<usize>> + Send + Sync;
+
+/// A user's early stopping rule, called after each iteration: `Ok(None)`
+/// continues, `Ok(Some(b))` stops and keeps the trees up to iteration `b`
+/// (at most the current one), an error ends the fit with it.
+#[derive(Clone)]
+pub struct StopHook(pub Arc<StopFn>);
+
+impl std::fmt::Debug for StopHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StopHook")
+    }
+}
+
+impl PartialEq for StopHook {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl StopHook {
+    /// Call the hook; checks that a returned iteration is at most the current one.
+    pub fn call(&self, p: &Progress<'_>) -> Result<Option<usize>> {
+        let out = (self.0)(p)?;
+        if let Some(b) = out
+            && b > p.iteration
+        {
+            return Err(BambooForestError::InvalidParameter(format!(
+                "early_stopping returned iteration {b} after iteration {} (it must keep \
+                 trees already grown)",
+                p.iteration
+            )));
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -580,5 +920,62 @@ mod tests {
         assert!(!es.update(2, 0.6));
         assert!(es.update(3, 0.7));
         assert_eq!(es.best_iteration, 1);
+    }
+
+    #[test]
+    fn parts_add_up_over_rows_and_give_the_metric() {
+        let y = [0.0, 1.0, 1.0, 0.0, 1.0, 0.0];
+        let p = [0.2, 0.7, 0.9, 0.4, 0.6, 0.1];
+        let w = [1.0, 2.0, 0.5, 1.0, 3.0, 1.5];
+        for m in [
+            Metric::Rmse,
+            Metric::Mae,
+            Metric::LogLoss,
+            Metric::Huber { delta: 0.3 },
+            Metric::Pinball { alpha: 0.8 },
+            Metric::Accuracy,
+        ] {
+            let whole = m.parts(&y, &p, 1, Some(&w), None).unwrap();
+            let a = m.parts(&y[..2], &p[..2], 1, Some(&w[..2]), None).unwrap();
+            let b = m.parts(&y[2..], &p[2..], 1, Some(&w[2..]), None).unwrap();
+            assert!((whole[0] - a[0] - b[0]).abs() < 1e-12 && whole[1] == a[1] + b[1]);
+            let v = m.evaluate(&y, &p, 1, Some(&w));
+            assert!((m.finish(whole) - v).abs() < 1e-12, "{m:?}");
+        }
+        assert!(Metric::Auc.parts(&y, &p, 1, None, None).is_none());
+        assert!(Metric::Rmse.finish([1.0, 0.0]).is_nan());
+        let ndcg = Metric::Ndcg {
+            top: Some(3),
+            exp_gain: true,
+        };
+        assert_eq!(ndcg.label(), "ndcg@3");
+        assert_eq!(Metric::Precision { top: 5 }.label(), "precision@5");
+        assert_eq!(Metric::LogLoss.label(), "log_loss");
+        // Metrics with a parameter: read back from their label.
+        for name in ["pinball:0.9", "huber:2.0", "tweedie_deviance:1.3"] {
+            assert_eq!(Metric::parse(name).unwrap().label(), name);
+        }
+        assert_eq!(
+            Metric::parse("pinball:0.25").unwrap(),
+            Metric::Pinball { alpha: 0.25 }
+        );
+        for bad in [
+            "pinball",
+            "pinball:1.5",
+            "pinball:x",
+            "huber:0",
+            "tweedie_deviance:2",
+            "rmse:1",
+        ] {
+            assert!(Metric::parse(bad).is_err(), "{bad}");
+        }
+        // Without its parameter, only the loss's own metric.
+        let natural = Metric::Pinball { alpha: 0.9 };
+        assert_eq!(Metric::parse_for("pinball", natural).unwrap(), natural);
+        assert_eq!(Metric::parse_for("mae", natural).unwrap(), Metric::Mae);
+        assert!(Metric::parse_for("huber", natural).is_err());
+        let groups = Groups::new(&[1, 1, 1, 2, 2, 2], None, None).unwrap();
+        let parts = ndcg.parts(&y, &p, 1, None, Some(&groups)).unwrap();
+        assert!((ndcg.finish(parts) - ndcg.evaluate_ranking(&y, &p, &groups)).abs() < 1e-12);
     }
 }

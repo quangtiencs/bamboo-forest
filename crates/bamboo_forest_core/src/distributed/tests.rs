@@ -405,6 +405,88 @@ fn early_stopping_stops_where_the_standalone_fit_stops() {
     assert!(b.trees.len() < 400, "the reference stops early");
     assert_eq!(a.best_iteration, b.best_iteration);
     assert_close(&a.eval_history, &b.eval_history, 1e-7, "eval history");
+    // The training loss sums every worker's rows.
+    assert_eq!(a.log.train_loss.len(), b.log.train_loss.len());
+    assert_close(&a.log.train_loss, &b.log.train_loss, 1e-7, "training loss");
+    assert_close(&a.log.eval_loss, &b.log.eval_loss, 1e-7, "eval loss");
+}
+
+#[test]
+fn a_stop_hook_runs_on_the_first_worker_and_every_worker_follows_it() {
+    use crate::metrics::{Progress, StopHook};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let d = data(900, 12);
+    let valid = dataset(&d, 600..900);
+    let head = Data {
+        x: d.x.iter().map(|c| c[..600].to_vec()).collect(),
+        c: d.c[..600].to_vec(),
+        y_reg: d.y_reg[..600].to_vec(),
+        y_cls: Vec::new(),
+        y_multi: Vec::new(),
+        w: Vec::new(),
+    };
+    let params = r#"{"n_iter":60,"subsample":1.0,"cat_encoding":"native",
+                     "eval_metric":"rmse,mae","seed":2}"#;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    // A rule with state: only one worker may run it, or the workers would
+    // disagree.
+    let hook = StopHook(Arc::new(move |p: &Progress<'_>| {
+        assert_eq!(p.eval_metrics.len(), 2);
+        let n = counter.fetch_add(1, Ordering::SeqCst);
+        Ok((n == 9).then(|| p.iteration - 2))
+    }));
+    let opts = |_: usize| FitOptions {
+        force_distributed: true,
+        stop: Some(hook.clone()),
+        ..FitOptions::default()
+    };
+    let y_valid = &d.y_reg[600..900];
+    let models = fit_workers_with(
+        &head,
+        &head.y_reg,
+        1,
+        false,
+        "boost",
+        params,
+        3,
+        Some((&valid, y_valid)),
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 10, "called by one worker");
+    for m in &models {
+        let Model::Boost(b) = m else {
+            panic!("boosters expected")
+        };
+        assert_eq!((b.trees.len(), b.best_iteration), (8, Some(7)));
+        assert_eq!(b.log.metrics.len(), 2);
+    }
+    assert!(models.windows(2).all(|w| w[0] == w[1]));
+    // A failing rule fails every worker.
+    let fail = StopHook(Arc::new(|_: &Progress<'_>| {
+        Err(crate::error::BambooForestError::InvalidParameter(
+            "user rule".into(),
+        ))
+    }));
+    let opts = |_: usize| FitOptions {
+        force_distributed: true,
+        stop: Some(fail.clone()),
+        ..FitOptions::default()
+    };
+    let out = fit_workers_with(
+        &head,
+        &head.y_reg,
+        1,
+        false,
+        "boost",
+        params,
+        3,
+        Some((&valid, y_valid)),
+        &opts,
+    );
+    assert!(out.is_err());
 }
 
 #[test]
@@ -496,6 +578,7 @@ fn workers_with_different_memory_limits_grow_trees_alike() {
     let tight = |rank: usize| FitOptions {
         force_distributed: true,
         memory_limit: (rank == 1).then_some(fixed + per_tree + per_tree / 2),
+        ..FitOptions::default()
     };
     let many = fit_workers_with(&d, &d.y_cls, 1, false, "forest", params, 3, None, &tight).unwrap();
     check(&many, &one[0], &all, 1e-9, "uneven memory limits");
@@ -564,7 +647,7 @@ fn fit_dealt(d: &Data, y: &[f64], kind: &str, params: &str, world: usize) -> Res
             .iter()
             .enumerate()
             .map(|(rank, comm)| {
-                let (plan, chunks) = (&plan, &chunks);
+                let (plan, chunks, opts) = (&plan, &chunks, &opts);
                 s.spawn(move || {
                     let mut shard = Shard::new(plan)?;
                     for r in chunks.iter().skip(rank).step_by(world).rev() {
@@ -592,7 +675,7 @@ fn fit_dealt(d: &Data, y: &[f64], kind: &str, params: &str, world: usize) -> Res
                             None,
                         )?;
                     }
-                    fit(plan, &shard, None, comm, &opts)
+                    fit(plan, &shard, None, comm, opts)
                 })
             })
             .collect();

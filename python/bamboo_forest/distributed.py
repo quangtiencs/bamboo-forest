@@ -58,6 +58,7 @@ from bamboo_forest._boost import (
 )
 from bamboo_forest._data import CoreColumn, Schema, to_core_columns
 from bamboo_forest._forest import RandomForestClassifier, RandomForestRegressor
+from bamboo_forest._history import StopInfo, _StopAdapter
 
 __all__ = [
     "SUPPORTED",
@@ -139,6 +140,9 @@ class Job:
     timeout: float
     #: Bytes a worker may use for training, or ``None`` (no limit).
     memory_limit: int | None
+    #: The estimator's ``early_stopping`` function (boosting), called by the
+    #: first worker only; it travels with the job, so it must be picklable.
+    early_stopping: Callable[[StopInfo], int | None] | None = None
 
 
 _UNITS = {"": 1, "b": 1, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30, "t": 1 << 40}
@@ -408,6 +412,7 @@ def prepare(
         lanes=int(lanes),
         timeout=float(timeout),
         memory_limit=parse_bytes(memory_limit),
+        early_stopping=getattr(est, "early_stopping", None),
     )
 
 
@@ -591,6 +596,7 @@ def fit_worker(
         eval_y=None if ev is None else ev[1],
         eval_sample_weight=None if ev is None else ev[2],
         eval_group=None if ev is None else ev[3],
+        early_stopping=None if job.early_stopping is None else _StopAdapter(job.early_stopping),
     )
     return model.to_bytes(job.metadata)
 
@@ -664,7 +670,10 @@ def fit_in_threads(
     assert isinstance(first, bytes)
     if any(r != first for r in results):
         raise RuntimeError("internal error: workers returned different models")
-    return BambooForestEstimator.from_bytes(first)
+    model = BambooForestEstimator.from_bytes(first)
+    if job.early_stopping is not None:
+        model.set_params(early_stopping=job.early_stopping)
+    return model
 
 
 # -- rendezvous -----------------------------------------------------------------

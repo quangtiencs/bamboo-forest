@@ -42,6 +42,11 @@ Implemented
   predictions of input columns, computed in the core; one-feature and grid
   charts (ADR-34); a self-contained interactive view for notebooks and pages
   (ADR-35). Planned: two-way partial dependence of feature pairs.
+* Training history of boosters and probabilistic regression: training and
+  validation loss and eval metrics after each iteration, stored with the model
+  (``training_history_``, ``plotting.plot_training_history``; ADR-36). Early
+  stopping on several metrics (first, any or all of them) and with a function
+  of the user's own (ADR-37).
 * Exact SHAP values (path-dependent and interventional) and SHAP interaction values (TreeSHAP) for forests, boosters
   and probabilistic regression; leaf indices (``apply``), one-hot leaf embeddings
   and proximities (in bag, or out of bag for bagged forests); monotone and

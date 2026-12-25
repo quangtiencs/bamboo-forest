@@ -3,7 +3,8 @@
 use bamboo_forest_core::data::{CategoricalView, ColumnData, Dataset, NumericView};
 use bamboo_forest_core::distribution::Distribution;
 use bamboo_forest_core::io::Model;
-use bamboo_forest_core::models::boosting::{BoostConfig, Booster};
+use bamboo_forest_core::metrics::{Metric, TrainingLog};
+use bamboo_forest_core::models::boosting::{BoostConfig, Booster, EvalSet};
 use bamboo_forest_core::models::density::{DensityConfig, DensityModel};
 use bamboo_forest_core::models::embedding::{EmbeddingConfig, RandomTreesEmbedding};
 use bamboo_forest_core::models::forest::{ForestConfig, ForestTask, RandomForest};
@@ -257,14 +258,14 @@ fn booster_with_combinations_roundtrips_and_version_7_boosters_load() {
     // Version 7 boosters end before the (empty) combination count.
     cfg.cat_combinations = 1;
     let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
-    let v8 = Model::Boost(plain.clone()).to_bytes();
+    let (v8, plain) = as_version_10(Model::Boost(plain));
     let n = v8.len();
     // ... | combination count u64 (0) | metadata length u64 (empty) | checksum u64
     let mut v7 = [&v8[..n - 24], &v8[n - 16..n - 8]].concat();
     v7[8..12].copy_from_slice(&7u32.to_le_bytes());
     let sum = fnv1a(&v7);
     v7.extend_from_slice(&sum.to_le_bytes());
-    assert_eq!(Model::from_bytes(&v7).unwrap(), Model::Boost(plain));
+    assert_eq!(Model::from_bytes(&v7).unwrap(), plain);
 }
 
 #[test]
@@ -290,7 +291,7 @@ fn booster_with_counters_roundtrips_and_version_8_boosters_load() {
     // Version 8 boosters end before the frequency flags (one per encoded feature).
     cfg.cat_counter = false;
     let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
-    let v9 = Model::Boost(plain.clone()).to_bytes();
+    let (v9, plain) = as_version_10(Model::Boost(plain));
     let n = v9.len();
     // ... | flag u8 (0) | metadata length u64 (empty) | checksum u64
     assert_eq!(v9[n - 17], 0);
@@ -298,7 +299,7 @@ fn booster_with_counters_roundtrips_and_version_8_boosters_load() {
     v8[8..12].copy_from_slice(&8u32.to_le_bytes());
     let sum = fnv1a(&v8);
     v8.extend_from_slice(&sum.to_le_bytes());
-    assert_eq!(Model::from_bytes(&v8).unwrap(), Model::Boost(plain));
+    assert_eq!(Model::from_bytes(&v8).unwrap(), plain);
 }
 
 #[test]
@@ -641,4 +642,58 @@ fn oblique_models_roundtrip_and_store_the_bin_edges_once() {
     pc.tree.oblique = oblique(ObliqueSpace::Standardized);
     let pr = ProbabilisticRegressor::fit(&ds, &cols[2], None, None, None, &pc).unwrap();
     roundtrip(Model::ProbReg(pr));
+}
+
+/// A booster's or probabilistic regressor's bytes in format 10 (no training
+/// log), and the model that file loads as.
+fn as_version_10(m: Model) -> (Vec<u8>, Model) {
+    let m = match m {
+        Model::Boost(mut b) => {
+            b.log = TrainingLog::default();
+            Model::Boost(b)
+        }
+        Model::ProbReg(mut p) => {
+            p.log = TrainingLog::default();
+            Model::ProbReg(p)
+        }
+        other => panic!("no training log in {other:?}"),
+    };
+    let v11 = m.to_bytes();
+    let n = v11.len();
+    // ... | empty log: empty loss name, flag, two empty lists, no metric
+    // (33 bytes) | metadata length u64 (empty) | checksum u64
+    const LOG: usize = 8 + 1 + 2 * 8 + 8;
+    let mut v10 = [&v11[..n - 16 - LOG], &v11[n - 16..n - 8]].concat();
+    v10[8..12].copy_from_slice(&10u32.to_le_bytes());
+    let sum = fnv1a(&v10);
+    v10.extend_from_slice(&sum.to_le_bytes());
+    (v10, m)
+}
+
+#[test]
+fn training_logs_roundtrip_and_version_10_files_load() {
+    let (x, _, y) = data();
+    let ds = Dataset::from_row_major_f64(&x, x.len(), 1).unwrap();
+    let mut cfg = BoostConfig::default_for(Loss::BinaryLogLoss);
+    cfg.n_iter = 5;
+    cfg.eval_metrics = vec![Metric::Auc, Metric::LogLoss];
+    let eval = EvalSet {
+        data: &ds,
+        y: &y,
+        sample_weight: None,
+        group: None,
+    };
+    let b = Booster::fit(&ds, &y, None, Some(eval), &cfg).unwrap();
+    assert_eq!(b.log.train_loss.len(), 5);
+    assert_eq!(b.log.metrics.len(), 2);
+    assert_eq!(b.log.metrics[1].values.len(), 5);
+    let mut pcfg = ProbRegConfig::default_for(Distribution::Normal);
+    pcfg.n_iter = 5;
+    let p = ProbabilisticRegressor::fit(&ds, &x, None, None, None, &pcfg).unwrap();
+    assert!(!p.log.train_loss.is_empty());
+    for m in [Model::Boost(b), Model::ProbReg(p)] {
+        roundtrip(m.clone());
+        let (v10, old) = as_version_10(m);
+        assert_eq!(Model::from_bytes(&v10).unwrap(), old);
+    }
 }

@@ -1,12 +1,14 @@
-"""Charts of feature importances, SHAP values and feature effects (needs matplotlib).
+"""Charts of feature importances, SHAP values, feature effects and training (needs matplotlib).
 
 matplotlib is an optional dependency (``pip install bamboo_forest[plot]``),
 imported when a function is called. Every function draws from the objects of
-:mod:`bamboo_forest.importance` or :mod:`bamboo_forest.inspection`, takes
+:mod:`bamboo_forest.importance` or :mod:`bamboo_forest.inspection` (or a
+:class:`~bamboo_forest.TrainingHistory`), takes
 ``ax`` (draw into existing axes) or ``figsize`` (size of a new figure, in
 inches), labels its axes with what the values measure, and returns the axes
-it drew on (:func:`plot_partial_dependence_grid` returns the axes of every
-panel). Figures use matplotlib's tight layout, so labels and colour bars fit.
+it drew on (:func:`plot_partial_dependence_grid` and
+:func:`plot_training_history` return the axes of every panel). Figures use
+matplotlib's tight layout, so labels and colour bars fit.
 
 >>> import matplotlib
 >>> matplotlib.use("Agg")
@@ -28,6 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from bamboo_forest._history import TrainingHistory
 from bamboo_forest._widget import MIN_GROUP, OUTPUT_COLORS
 from bamboo_forest.importance import Importance, ShapExplanation
 from bamboo_forest.inspection import FeatureEffect, PartialDependence
@@ -46,6 +49,7 @@ __all__ = [
     "plot_shap_interactions",
     "plot_shap_summary",
     "plot_shap_waterfall",
+    "plot_training_history",
 ]
 
 #: Colours: one per method, and for positive / negative contributions.
@@ -56,6 +60,8 @@ METHOD_COLORS = {
     "partial_dependence": "#1565c0",
 }
 POSITIVE, NEGATIVE, NEUTRAL = "#c62828", "#1565c0", "#9e9e9e"
+#: Training history: the training and validation series, the best iteration.
+HISTORY_COLORS = {"train": "#1565c0", "validation": "#ef6c00", "best": "#191919"}
 #: Points of categorical features, which have no colour scale.
 CATEGORICAL = "#616161"
 METHOD_NAMES = {
@@ -1270,4 +1276,143 @@ def plot_partial_dependence_grid(
     lines = -(-len(labels) // max(columns, 1)) + (len(outputs) > 1)
     bottom = min(0.3, (0.22 * lines + 0.15) / fig.get_size_inches()[1])
     fig.set_layout_engine("tight", rect=(0, bottom, 1, 1))
+    return np.asarray(axes, dtype=object)
+
+
+def _direction(higher: bool) -> str:
+    return "higher is better" if higher else "lower is better"
+
+
+def plot_training_history(
+    model: Any,
+    *,
+    title: str | None = None,
+    ax: Axes | Sequence[Axes] | None = None,
+    figsize: tuple[float, float] | None = None,
+) -> np.ndarray:
+    """Loss and eval metrics of a boosting model after each iteration.
+
+    The first panel shows the loss on the training rows and, with validation
+    data (``eval_set``), on those rows: a validation loss that rises while
+    the training loss falls is overfitting. Each eval metric that is not the
+    loss (``eval_metric="auc"`` for a classifier) gets a panel of its own, on
+    its own scale. When early stopping (or an ``early_stopping`` function)
+    stopped training, a dashed line marks the iteration whose trees the model
+    keeps and a grey band the rounds grown after it.
+
+    Parameters
+    ----------
+    model : fitted booster or TrainingHistory
+        A :class:`~bamboo_forest.BoostRegressor`,
+        :class:`~bamboo_forest.BoostClassifier`,
+        :class:`~bamboo_forest.BoostRanker` or
+        :class:`~bamboo_forest.ProbabilisticRegressor`, or its
+        ``training_history_``.
+    title : str, optional
+        Title (default: ``"Training history"`` and the estimator).
+    ax : matplotlib Axes or sequence of them, optional
+        Axes to draw into, one per panel (the loss, then each eval metric that
+        is not the loss); a new figure if ``None``.
+    figsize : (float, float), optional
+        Size of the figure in inches.
+
+    Returns
+    -------
+    ndarray of matplotlib Axes
+        The axes of the panels: the loss, then the eval metrics drawn.
+    """
+    plt = _pyplot()
+    history = model if isinstance(model, TrainingHistory) else model.training_history_
+    if history.loss is None or len(history.train_loss) == 0:
+        raise ValueError("no training history: the model was saved by Bamboo Forest 0.4 or earlier")
+    higher = dict(zip(history.metrics, history.metrics_higher_is_better, strict=True))
+    panels = [m for m in history.metrics if m != history.loss]
+    n_panels = 1 + len(panels)
+    if ax is None:
+        fig, grid = plt.subplots(
+            1,
+            n_panels,
+            figsize=figsize or (min(5.6, 15.0 / n_panels) * n_panels, 4.0),
+            squeeze=False,
+        )
+        axes = list(grid.flat)
+    else:
+        axes = [ax] if not isinstance(ax, Sequence) else list(ax)
+        if len(axes) != n_panels:
+            raise ValueError(f"ax must hold {n_panels} axes (one per panel), got {len(axes)}")
+        fig = _figure(axes[0])
+        if figsize is not None:
+            fig.set_size_inches(*figsize)
+    n = history.n_iterations
+    best = history.best_iteration
+    colors = HISTORY_COLORS
+    # The series whose best iteration the model keeps: the first eval metric.
+    chooser = history.metric
+
+    def best_marks(a: Axes, series: np.ndarray | None) -> None:
+        if best is None or best >= n:
+            return
+        if best + 1 < n:
+            a.axvspan(best + 1, n, color="#9e9e9e", alpha=0.15, lw=0, label="rounds after the best")
+        a.axvline(
+            best + 1,
+            color=colors["best"],
+            ls="--",
+            lw=1,
+            label=f"best iteration ({best + 1} trees kept)",
+        )
+        if series is not None and best < len(series):
+            a.plot(
+                [best + 1],
+                [series[best]],
+                "o",
+                color=colors["validation"],
+                ms=6,
+                mec="white",
+                mew=1.5,
+            )
+
+    def x_of(v: np.ndarray) -> np.ndarray:
+        return np.arange(1, len(v) + 1)
+
+    loss_ax = axes[0]
+    loss_ax.plot(
+        x_of(history.train_loss), history.train_loss, color=colors["train"], lw=2, label="training"
+    )
+    if history.validation_loss is not None:
+        loss_ax.plot(
+            x_of(history.validation_loss),
+            history.validation_loss,
+            color=colors["validation"],
+            lw=2,
+            label="validation",
+        )
+    best_marks(loss_ax, history.validation_loss if chooser == history.loss else None)
+    loss_ax.set_ylabel(f"{history.loss} ({_direction(history.loss_higher_is_better)})")
+    for name, metric_ax in zip(panels, axes[1:], strict=True):
+        values = history.validation_metrics[name]
+        metric_ax.plot(
+            x_of(values), values, color=colors["validation"], lw=2, label=f"validation {name}"
+        )
+        best_marks(metric_ax, values if name == chooser else None)
+        metric_ax.set_ylabel(f"{name} ({_direction(higher[name])})")
+        note = " (chooses the best iteration)" if name == chooser else ""
+        metric_ax.set_title(f"Eval metric{note}", loc="left", fontsize="medium")
+    if panels:
+        note = " (chooses the best iteration)" if chooser == history.loss else ""
+        loss_ax.set_title(f"Loss{note}", loc="left", fontsize="medium")
+    for a in axes:
+        a.set_xlabel("iteration (trees)")
+        a.set_xlim(0.5, n + 0.5)
+        a.grid(alpha=0.3)
+        a.legend(fontsize="small", frameon=False)
+    if title is None:
+        what = history.metadata.get("subtitle", "")
+        note = f", best iteration {best + 1} of {n}" if best is not None else f", {n} iterations"
+        title = f"{history.metadata.get('title', 'Training history')}\n{what}{note}"
+    if panels:
+        fig.suptitle(title, x=0.01, ha="left")
+    else:
+        loss_ax.set_title(title, loc="left")
+    fig.set_layout_engine("tight")
     return np.asarray(axes, dtype=object)

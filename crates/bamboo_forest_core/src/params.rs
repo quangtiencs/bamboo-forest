@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::binning::{BinningConfig, BinningMethod};
 use crate::distribution::Distribution;
 use crate::error::{BambooForestError, Result, ensure_param};
-use crate::metrics::Metric;
+use crate::metrics::{Metric, StopRule};
 use crate::models::boosting::{BoostConfig, BoostingType, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::{DensityConfig, LeafModel};
@@ -73,6 +73,20 @@ impl Params {
             Some(Value::Float(v)) => Ok(Some(*v)),
             Some(Value::Int(v)) => Ok(Some(*v as f64)),
             Some(v) => Err(invalid(key, "a number", v)),
+        }
+    }
+
+    /// A number, or `,`-separated numbers in a string.
+    pub fn f64_list(&mut self, key: &'static str, default: &[f64]) -> Result<Vec<f64>> {
+        match self.get(key) {
+            None => Ok(default.to_vec()),
+            Some(Value::Float(v)) => Ok(vec![*v]),
+            Some(Value::Int(v)) => Ok(vec![*v as f64]),
+            Some(Value::Str(s)) => {
+                let s = s.clone();
+                parse_f64_list(key, &s)
+            }
+            Some(v) => Err(invalid(key, "a number or a list of numbers", v)),
         }
     }
 
@@ -272,6 +286,22 @@ fn parse_usize_list(key: &str, text: &str) -> Result<Vec<usize>> {
 }
 
 /// A comma-separated list of numbers (empty: none).
+/// `,`-separated eval metrics for a loss whose natural metric is `natural`.
+fn parse_metrics(text: &str, natural: Metric) -> Result<Vec<Metric>> {
+    let mut out: Vec<Metric> = Vec::new();
+    for name in text.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let m = Metric::parse_for(name, natural)?;
+        if out.iter().any(|o| o.label() == m.label()) {
+            return Err(BambooForestError::InvalidParameter(format!(
+                "eval_metric: '{}' is given twice",
+                m.label()
+            )));
+        }
+        out.push(m);
+    }
+    Ok(out)
+}
+
 fn parse_f64_list(key: &str, text: &str) -> Result<Vec<f64>> {
     if text.trim().is_empty() {
         return Ok(Vec::new());
@@ -429,11 +459,13 @@ fn boost_config_for(p: &mut Params, loss: Loss, pointwise: bool) -> Result<Boost
         },
         binning: binning_config(p, &d.binning)?,
         early_stopping_rounds: p.opt_usize("early_stopping_rounds")?,
-        eval_metric: p
-            .opt_str("eval_metric")?
-            .map(|s| Metric::parse(&s))
-            .transpose()?,
-        tolerance: p.f64("tolerance", d.tolerance)?,
+        eval_metrics: match p.opt_str("eval_metric")? {
+            None => Vec::new(),
+            Some(text) => parse_metrics(&text, loss.default_metric())?,
+        },
+        tolerance: p.f64_list("tolerance", &d.tolerance)?,
+        early_stopping_rule: StopRule::parse(&p.str("early_stopping_rule", "first")?)?,
+        stop_hook: None,
         cat_encoding: match p.str("cat_encoding", "auto")?.as_str() {
             "auto" => CatEncoding::Auto,
             "native" => CatEncoding::Native,
@@ -602,6 +634,7 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
         subsample: p.f64("subsample", d.subsample)?,
         binning: binning_config(p, &d.binning)?,
         early_stopping_rounds: p.opt_usize("early_stopping_rounds")?,
+        stop_hook: None,
         seed: seed(p)?,
         n_jobs: n_jobs(p)?,
     })

@@ -87,6 +87,25 @@ CatBoost's recipe (symmetric trees, depth 6, L2 = 3). Early stopping uses
    >>> reg.n_trees_ == reg.best_iteration_ + 1
    True
 
+``training_history_`` records, after each iteration, the loss on the training
+rows and on the validation rows, and the eval metric that early stopping
+watches (``eval_metric``, by default the loss's metric);
+:func:`~bamboo_forest.plotting.plot_training_history` draws them, with the
+best iteration and the rounds grown after it:
+
+.. doctest::
+
+   >>> h = reg.training_history_
+   >>> h.loss, h.metric, h.n_iterations == h.best_iteration + 21
+   ('rmse', 'rmse', True)
+   >>> bool(h.train_loss[-1] < h.validation_loss[-1])
+   True
+
+``eval_metric`` may list several metrics (``["pinball:0.9", "mae"]``):
+``early_stopping_rule`` chooses whether the first one, any or all of them stop
+training, and ``early_stopping`` takes a function of your own
+(:doc:`../algorithms/boosting`, *Early stopping*).
+
 Learning to rank
 ----------------
 

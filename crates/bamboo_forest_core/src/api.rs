@@ -54,6 +54,42 @@ pub fn fit(
     params_json: &str,
     pipeline: Option<&FeaturePipeline>,
 ) -> Result<Model> {
+    fit_with(
+        kind,
+        data,
+        y,
+        group,
+        sample_weight,
+        y_upper,
+        eval,
+        params_json,
+        pipeline,
+        &Hooks::default(),
+    )
+}
+
+/// Callbacks of a fit that are not parameters (set by the bindings).
+#[derive(Debug, Clone, Default)]
+pub struct Hooks {
+    /// A user's early stopping rule (boosting and probabilistic regression),
+    /// called after each iteration.
+    pub stop: Option<crate::metrics::StopHook>,
+}
+
+/// [`fit`] with [`Hooks`].
+#[allow(clippy::too_many_arguments)]
+pub fn fit_with(
+    kind: &str,
+    data: &Dataset<'_>,
+    y: Option<&[f64]>,
+    group: Option<&[u64]>,
+    sample_weight: Option<&[f64]>,
+    y_upper: Option<&[f64]>,
+    eval: Option<Eval<'_, '_>>,
+    params_json: &str,
+    pipeline: Option<&FeaturePipeline>,
+    hooks: &Hooks,
+) -> Result<Model> {
     let Some(pipeline) = pipeline.filter(|p| !p.is_empty()) else {
         ensure_data!(
             data.texts().is_empty(),
@@ -68,6 +104,7 @@ pub fn fit(
             y_upper,
             eval,
             params_json,
+            hooks,
         );
     };
     let mut pipeline = pipeline.clone();
@@ -91,6 +128,7 @@ pub fn fit(
                 y_upper,
                 Some(ev),
                 params_json,
+                hooks,
             )?
         }
         None => fit_model(
@@ -102,6 +140,7 @@ pub fn fit(
             y_upper,
             None,
             params_json,
+            hooks,
         )?,
     };
     Ok(Model::Pipeline(Box::new(Pipelined::new(pipeline, model)?)))
@@ -136,8 +175,15 @@ fn fit_model(
     y_upper: Option<&[f64]>,
     eval: Option<Eval<'_, '_>>,
     params_json: &str,
+    hooks: &Hooks,
 ) -> Result<Model> {
     let mut p = Params::from_json(params_json)?;
+    if hooks.stop.is_some() && !["boost", "rank", "probreg"].contains(&kind) {
+        return Err(BambooForestError::InvalidParameter(format!(
+            "'{kind}' does not stop early (early_stopping is for boosting and \
+             probabilistic regression)"
+        )));
+    }
     let eval_censored = eval.as_ref().and_then(|e| e.y_upper).is_some();
     if kind != "probreg" && (y_upper.is_some() || eval_censored) {
         return Err(BambooForestError::InvalidData(format!(
@@ -177,7 +223,8 @@ fn fit_model(
             )?)
         }
         "boost" => {
-            let cfg = params::boost_config(&mut p)?;
+            let mut cfg = params::boost_config(&mut p)?;
+            cfg.stop_hook = hooks.stop.clone();
             p.finish()?;
             let ev = eval.map(|e| EvalSet {
                 data: e.data,
@@ -188,7 +235,8 @@ fn fit_model(
             Model::Boost(Booster::fit(data, need_y()?, sample_weight, ev, &cfg)?)
         }
         "rank" => {
-            let cfg = params::rank_config(&mut p)?;
+            let mut cfg = params::rank_config(&mut p)?;
+            cfg.stop_hook = hooks.stop.clone();
             p.finish()?;
             let ev = eval.map(|e| EvalSet {
                 data: e.data,
@@ -221,7 +269,8 @@ fn fit_model(
             Model::Density(DensityModel::fit(data, &cfg)?)
         }
         "probreg" => {
-            let cfg = params::probreg_config(&mut p)?;
+            let mut cfg = params::probreg_config(&mut p)?;
+            cfg.stop_hook = hooks.stop.clone();
             p.finish()?;
             let ev = eval.map(|e| (e.data, e.y, e.y_upper, e.sample_weight));
             Model::ProbReg(ProbabilisticRegressor::fit(
@@ -599,6 +648,35 @@ fn json_f64(v: f64) -> String {
     }
 }
 
+/// Summary fields of a training log: `loss`, `loss_higher_is_better`,
+/// `train_loss`, `eval_loss`, `eval_metrics`, `eval_metrics_higher_is_better`,
+/// `eval_metric_values` (one list per metric).
+fn push_log(fields: &mut Vec<(String, String)>, log: &crate::metrics::TrainingLog) {
+    fields.push(("loss".into(), json_str(&log.loss)));
+    fields.push((
+        "loss_higher_is_better".into(),
+        log.loss_higher_is_better.to_string(),
+    ));
+    fields.push(("train_loss".into(), json_list(&log.train_loss)));
+    fields.push(("eval_loss".into(), json_list(&log.eval_loss)));
+    let names: Vec<String> = log.metrics.iter().map(|m| json_str(&m.name)).collect();
+    fields.push(("eval_metrics".into(), format!("[{}]", names.join(","))));
+    let higher: Vec<String> = log
+        .metrics
+        .iter()
+        .map(|m| m.higher_is_better.to_string())
+        .collect();
+    fields.push((
+        "eval_metrics_higher_is_better".into(),
+        format!("[{}]", higher.join(",")),
+    ));
+    let values: Vec<String> = log.metrics.iter().map(|m| json_list(&m.values)).collect();
+    fields.push((
+        "eval_metric_values".into(),
+        format!("[{}]", values.join(",")),
+    ));
+}
+
 fn json_list(v: &[f64]) -> String {
     let items: Vec<String> = v.iter().map(|&x| json_f64(x)).collect();
     format!("[{}]", items.join(","))
@@ -689,6 +767,7 @@ pub fn summary_json(model: &Model) -> String {
             ));
             fields.push(("best_iteration".into(), opt_usize(m.best_iteration)));
             fields.push(("eval_history".into(), json_list(&m.eval_history)));
+            push_log(&mut fields, &m.log);
             fields.push(("base_score".into(), json_list(&m.base_score)));
             fields.push(("n_outputs".into(), m.n_outputs().to_string()));
         }
@@ -712,6 +791,7 @@ pub fn summary_json(model: &Model) -> String {
             ));
             fields.push(("best_iteration".into(), opt_usize(m.best_iteration)));
             fields.push(("eval_history".into(), json_list(&m.eval_history)));
+            push_log(&mut fields, &m.log);
             let pn: Vec<String> = m
                 .distribution
                 .param_names()

@@ -9,7 +9,7 @@ use crate::binning::{Binner, BinningConfig};
 use crate::data::{Dataset, FeatureSpec};
 use crate::distribution::Distribution;
 use crate::error::{Result, ensure_data, ensure_param};
-use crate::metrics::EarlyStopping;
+use crate::metrics::{EarlyStopping, MetricLog, Progress, StopHook, TrainingLog};
 use crate::parallel;
 use crate::rng::Rng;
 use crate::tree::learner::GrowContext;
@@ -29,6 +29,9 @@ pub struct ProbRegConfig {
     pub subsample: f64,
     pub binning: BinningConfig,
     pub early_stopping_rounds: Option<usize>,
+    /// A user's rule called after each kept tree (not a parameter: the
+    /// bindings set it).
+    pub stop_hook: Option<StopHook>,
     pub seed: u64,
     pub n_jobs: i32,
 }
@@ -52,6 +55,7 @@ impl ProbRegConfig {
             subsample: 1.0,
             binning: BinningConfig::default(),
             early_stopping_rounds: None,
+            stop_hook: None,
             seed: 0,
             n_jobs: -1,
         }
@@ -70,6 +74,8 @@ pub struct ProbabilisticRegressor {
     /// Mean eval NLL per iteration (when an eval set was given).
     pub eval_history: Vec<f64>,
     pub feature_importances: Vec<f64>,
+    /// Mean NLL on the training rows and the eval set after each kept tree.
+    pub log: TrainingLog,
 }
 
 /// Rows per parallel chunk. Chunks are fixed-size and reduced in order, so the
@@ -316,16 +322,31 @@ impl ProbabilisticRegressor {
             }
             None => None,
         };
-        let mut stopper = cfg
-            .early_stopping_rounds
-            .map(|r| EarlyStopping::new(r, 0.0, false));
+        // Tracks the best tree whenever there is an eval set (a stop hook sees
+        // it); stops training only with `early_stopping_rounds`.
+        let mut stopper = eval_state.as_ref().map(|_| {
+            EarlyStopping::new(
+                cfg.early_stopping_rounds.unwrap_or(usize::MAX / 2),
+                0.0,
+                false,
+            )
+        });
         let mut grad = vec![0.0; n * p];
         let hess: Vec<f64> = (0..n * p)
             .map(|i| sample_weight.map_or(1.0, |w| w[i / p]))
             .collect();
         let mut rng = Rng::new(cfg.seed);
         let mut trees = Vec::new();
-        let mut history = Vec::new();
+        let mut log = TrainingLog {
+            loss: "nll".into(),
+            loss_higher_is_better: false,
+            metrics: vec![MetricLog {
+                name: "nll".into(),
+                higher_is_better: false,
+                values: Vec::new(),
+            }],
+            ..TrainingLog::default()
+        };
         let mut best_iteration = None;
         let mut step = vec![0.0; n * p];
 
@@ -438,6 +459,9 @@ impl ProbabilisticRegressor {
             for i in 0..n * p {
                 theta[i] += factor * step[i];
             }
+            log.train_loss
+                .push(mean_nll(&d, y, upper, &theta, None, sample_weight, threads));
+            let mut score = None;
             if let Some((eb, et, ey, ec, ew)) = eval_state.as_mut() {
                 for i in 0..ey.len() / dim {
                     let v = tree.leaf_value(tree.leaf_index_binned(eb, i));
@@ -445,20 +469,40 @@ impl ProbabilisticRegressor {
                         et[i * p + j] += v[j];
                     }
                 }
-                let score = mean_nll(&d, ey, *ec, et, None, *ew, threads);
-                history.push(score);
-                trees.push(tree);
-                if let Some(s) = stopper.as_mut() {
-                    // Index of the tree just added (equal to `it` unless
-                    // iterations were skipped).
-                    let stop = s.update(trees.len() - 1, score);
-                    best_iteration = Some(s.best_iteration);
-                    if stop {
-                        break;
-                    }
+                let s = mean_nll(&d, ey, *ec, et, None, *ew, threads);
+                log.eval_loss.push(s);
+                log.metrics[0].values.push(s);
+                score = Some(s);
+            }
+            trees.push(tree);
+            // Index of the tree just added (equal to `it` unless iterations
+            // were skipped).
+            let index = trees.len() - 1;
+            let (mut stop, mut tracked_best) = (false, None);
+            if let (Some(s), Some(v)) = (stopper.as_mut(), score) {
+                stop = s.update(index, v);
+                tracked_best = Some(s.best_iteration);
+                if cfg.early_stopping_rounds.is_some() {
+                    best_iteration = tracked_best;
                 }
-            } else {
-                trees.push(tree);
+            }
+            if let Some(hook) = &cfg.stop_hook {
+                let metrics: Vec<f64> = score.into_iter().collect();
+                let progress = Progress {
+                    iteration: index,
+                    train_loss: *log.train_loss.last().expect("pushed above"),
+                    eval_loss: score,
+                    eval_metrics: &metrics,
+                    best_iteration: tracked_best,
+                    log: &log,
+                };
+                if let Some(b) = hook.call(&progress)? {
+                    best_iteration = Some(b);
+                    break;
+                }
+            }
+            if stop {
+                break;
             }
         }
         if let Some(b) = best_iteration {
@@ -471,7 +515,8 @@ impl ProbabilisticRegressor {
             base_params,
             trees,
             best_iteration,
-            eval_history: history,
+            eval_history: log.metrics[0].values.clone(),
+            log,
             feature_importances,
         })
     }
@@ -827,6 +872,17 @@ mod tests {
         for (a, b) in weighted.eval_history.iter().zip(&first.eval_history) {
             assert!((a - b).abs() < 1e-12, "{a} vs {b}");
         }
+        // One training and eval NLL per kept tree; the line search keeps the
+        // training NLL from rising.
+        let log = &first.log;
+        assert_eq!(
+            (log.loss.as_str(), log.metrics[0].name.as_str()),
+            ("nll", "nll")
+        );
+        assert_eq!(log.metrics[0].values, first.eval_history);
+        assert_eq!(log.train_loss.len(), first.trees.len());
+        assert_eq!(log.eval_loss, first.eval_history);
+        assert!(log.train_loss.windows(2).all(|w| w[1] <= w[0] + 1e-12));
         // Bad weights are errors, not panics.
         for bad in [vec![1.0; 3], vec![-1.0; n]] {
             assert!(ProbabilisticRegressor::fit(&ds, &y, Some(&bad), None, None, &cfg).is_err());

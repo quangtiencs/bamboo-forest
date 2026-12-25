@@ -1,5 +1,6 @@
 """Type stubs of the native extension module."""
 
+from collections.abc import Callable
 from typing import Any, Literal
 
 import numpy as np
@@ -20,6 +21,7 @@ class CoreModel:
         pipeline: FeaturePipeline | None = None,
         group: np.ndarray | None = None,
         eval_group: np.ndarray | None = None,
+        early_stopping: Callable[..., int | None] | None = None,
     ) -> CoreModel: ...
     def predict(
         self,
@@ -138,6 +140,7 @@ def distributed_fit(
     eval_y: np.ndarray | None = None,
     eval_sample_weight: np.ndarray | None = None,
     eval_group: np.ndarray | None = None,
+    early_stopping: Callable[..., int | None] | None = None,
 ) -> CoreModel: ...
 def ranking_metric(
     metric: str,

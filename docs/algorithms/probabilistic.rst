@@ -15,6 +15,9 @@ raises the training NLL (a tree grown on a row subsample can point uphill for
 the full data) is dropped; training ends there if the next tree would be the
 same (no row or feature sampling, no random splits). Early stopping monitors
 the validation NLL (weighted when the eval set has sample weights).
+``training_history_`` holds the training and validation NLL after each kept
+tree (trees the line search drops are not recorded); an ``early_stopping``
+function, as for boosting (:doc:`boosting`), is called after each kept tree.
 
 The scale parameters of a distribution overfit quickly (the training NLL keeps
 falling as predicted variances shrink), so early stopping is **on by default**:

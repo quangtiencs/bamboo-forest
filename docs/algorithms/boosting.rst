@@ -348,6 +348,71 @@ Early stopping
 With ``eval_set`` (or ``validation_fraction``) and ``early_stopping_rounds``,
 training stops when the validation metric has not improved by ``tolerance`` for
 that many rounds; the model is truncated to the best iteration
-(``best_iteration_``). The full metric history is in ``evals_result_``.
+(``best_iteration_``).
+
+``eval_metric`` may list several metrics, all recorded after each iteration.
+Metrics with a parameter take it after a colon (``pinball:0.9``,
+``huber:1.0``, ``tweedie_deviance:1.5``); without it, they take the loss's
+parameter, so ``eval_metric=["pinball", "mae"]`` for a 0.9-quantile loss
+watches ``pinball:0.9``. A tracker per metric counts the rounds since its last
+improvement, by its own ``tolerance`` (one value, or one per metric: their
+scales differ), and ``early_stopping_rule`` combines them:
+
+* ``"first"`` (default): the first metric alone stops training; the others
+  are only recorded, so adding metrics never changes the model.
+* ``"any"``: training stops as soon as one metric has not improved for
+  ``early_stopping_rounds`` rounds.
+* ``"all"``: training stops once no metric has improved for that many rounds
+  (every one is stale), for instance when neither the pinball loss nor the
+  absolute error keeps falling.
+
+Whatever the rule, the model keeps the trees up to the first metric's best
+iteration: a model can only be cut at one iteration, the rule decides when to
+stop and the first metric where to cut.
+
+For any other rule, ``early_stopping`` takes a function called after each
+iteration with a :class:`~bamboo_forest.StopInfo`: the iteration, the training
+and validation losses and metrics, the first metric's best iteration so far
+and the history. It returns ``None`` to go on, or the iteration whose trees
+to keep. It runs alone or with ``early_stopping_rounds`` (whichever stops
+first), with or without validation data:
+
+.. doctest::
+
+   >>> import numpy as np
+   >>> rng = np.random.default_rng(0)
+   >>> X = rng.random((2000, 4))
+   >>> y = (X[:, 0] + X[:, 1] * X[:, 2] + 0.5 * rng.random(2000) > 1).astype(int)
+   >>> def gap(info):
+   ...     # Stop when the validation loss is 0.05 above the training loss.
+   ...     if info.validation["log_loss"] - info.train["log_loss"] > 0.05:
+   ...         return info.best_iteration
+   ...     return None
+   >>> clf = bamboo_forest.BoostClassifier(n_estimators=1000, learning_rate=0.3,
+   ...                                     eval_metric="auc", early_stopping=gap)
+   >>> clf = clf.fit(X[:1500], y[:1500], eval_set=(X[1500:], y[1500:]))
+   >>> clf.n_trees_ == clf.best_iteration_ + 1 < 1000
+   True
+
+The core calls the function after each iteration with the values it has
+just computed; the history it passes grows by appending, so a call costs the
+same at every iteration (1 000 iterations on 20 000 rows: no measurable
+difference in training time). Its exceptions end ``fit`` unchanged. In a
+distributed fit, only the first worker calls it and every worker follows its
+decision, so that a rule depending on time or state cannot make the workers
+disagree.
+
+Every iteration records the loss on all training rows (those row
+subsampling left out included) and on the validation rows, measured by the
+loss's own metric (RMSE for squared error, log loss, NDCG for rankers...);
+``training_history_`` holds both curves with the eval metrics' values, names
+and directions (``evals_result_`` the same curves as a dict, by data set then
+metric name), and the native format stores them (version 11). The training
+loss costs one pass over the predictions per iteration, by chunks of rows
+summed in a fixed order; distributed, every worker sums its rows (or query
+groups) and the sums are reduced, so the curve is the same as on one machine.
+On 200 000 rows and 30 features, it adds about 9% to the training time of
+symmetric trees (the fastest growth) and 1 to 2% to depth-wise trees.
 Metrics: rmse, mae, r2, huber, pinball, Poisson / gamma / Tweedie deviance,
-log loss, multiclass log loss, accuracy, AUC.
+log loss, multiclass log loss, accuracy, AUC; rankers take ranking metrics
+(:doc:`ranking`).
