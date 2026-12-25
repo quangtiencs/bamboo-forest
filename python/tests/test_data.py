@@ -6,6 +6,7 @@ import pytest
 from bamboo_forest import (
     BoostClassifier,
     BoostRegressor,
+    NotFittedError,
     RandomForestClassifier,
     RandomForestRegressor,
 )
@@ -126,7 +127,13 @@ def test_text_features_come_after_the_inputs_and_follow_text_processing() -> Non
         n_estimators=2, text_features=["msg"], text_processing={"max_tokens": 2, "min_count": 5}
     ).fit(data, y)
     # a: 12 rows, b: 8, c: 8 (b before c), d: 4 (below min_count).
-    assert clf._schema.feature_names == ["x", "msg:a", "msg:b"]
+    assert clf.feature_names_.tolist() == ["x", "msg:a", "msg:b"]
+    assert len(clf.feature_names_) == len(clf.feature_importances_)
+    assert RandomForestClassifier.from_bytes(clf.to_bytes()).feature_names_.tolist() == [
+        "x",
+        "msg:a",
+        "msg:b",
+    ]
     assert clf.n_features_in_ == 2
     assert list(clf.feature_names_in_) == ["msg", "x"]
     assert clf.shap_values(data).shape == (20, 4, 2)  # x, msg:a, msg:b, expected; 2 classes
@@ -199,3 +206,12 @@ def test_unaligned_arrays_give_the_same_model(rng):
         _unaligned(X), _unaligned(y), sample_weight=_unaligned(w)
     )
     np.testing.assert_array_equal(got.predict(_unaligned(X)), ref.predict(X))
+
+
+def test_feature_names_need_a_fitted_model_and_default_to_f_indices() -> None:
+    with pytest.raises(NotFittedError):
+        _ = RandomForestClassifier().feature_names_
+    x = np.random.default_rng(0).random((20, 3))
+    clf = RandomForestClassifier(n_estimators=2).fit(x, np.arange(20) % 2)
+    assert clf.feature_names_.tolist() == ["f0", "f1", "f2"]
+    assert not hasattr(clf, "feature_names_in_")

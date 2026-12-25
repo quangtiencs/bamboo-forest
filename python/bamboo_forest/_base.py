@@ -659,6 +659,19 @@ class BambooForestEstimator:
     # -- common fitted attributes ---------------------------------------------------
 
     @property
+    def feature_names_(self) -> np.ndarray:
+        """Names of the model's features, in the core's order.
+
+        One per entry of ``feature_importances_`` and per column of
+        ``shap_values``: the input columns (``f0``, ``f1``, ... for arrays),
+        a vector column's dimensions (``emb[0]``), then the derived features
+        (``column:token`` for text, ``point:layer`` for geographic layers).
+        ``feature_names_in_`` lists the input columns instead.
+        """
+        self._check_fitted()
+        return np.array(self._schema.feature_names, dtype=object)
+
+    @property
     def feature_importances_(self) -> np.ndarray:
         """Normalised total split gain per core feature."""
         self._check_fitted()

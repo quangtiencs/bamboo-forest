@@ -90,6 +90,17 @@ Text
       >>> clf.fit(data, spam).predict({"title": np.array(["CHEAP stuff"], dtype=object)})
       array([1])
 
+Feature names
+   ``feature_names_in_`` holds the input columns (named inputs only), and
+   ``feature_names_`` the model's features, the order of
+   ``feature_importances_`` and of the columns of ``shap_values``: numerical and
+   categorical columns, vector dimensions, then text and geographic features.
+
+   .. doctest::
+
+      >>> clf.feature_names_in_.tolist(), clf.feature_names_.tolist()
+      (['title'], ['title:cheap', 'title:meeting', 'title:notes', 'title:pills', 'title:team', 'title:watches'])
+
 .. _geographic-features:
 
 Geographic features
@@ -167,7 +178,7 @@ Layers
       ... ]}
       >>> reg = bamboo_forest.RandomForestRegressor(n_estimators=5, geo_features=[("lat", "lng")],
       ...                                    geo_processing=road_layers).fit(X, X["lat"])
-      >>> reg._schema.feature_names
+      >>> reg.feature_names_.tolist()
       ['lat', 'lng', 'lat_lng:road', 'lat_lng:road:distance']
 
 Coordinates

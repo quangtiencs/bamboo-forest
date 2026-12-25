@@ -6,6 +6,14 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [Unreleased]
+
+### Added
+
+- `feature_names_` on every fitted estimator: the names of the model's
+  features (inputs, vector dimensions, then text and geographic features), in
+  the order of `feature_importances_` and of the columns of `shap_values`.
+
 ## [0.4.1] - 2026-12-25
 
 The first PyPI release of the 0.4 features: 0.4.0 was tagged but never
