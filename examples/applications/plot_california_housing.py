@@ -104,12 +104,39 @@ ax_bar.set(xlim=(0.6, 0.9), xlabel="held-out R²", title="Boosting, default para
 plt.show()
 
 # %%
-# The derived features are named after the point and the layer; the booster
-# uses them heavily.
-names = geo.feature_names_
-order = np.argsort(geo.feature_importances_)[::-1][:6]
-for i in order:
-    print(f"{names[i]:>20}: {geo.feature_importances_[i]:.3f}")
+# New places
+# ----------
+# A random split puts every test block group next to training ones, so even
+# coordinates alone interpolate well. A model is also used where it has seen
+# no data: hold out whole 1° squares of latitude and longitude (spatial block
+# cross-validation), so that each fold predicts regions absent from training.
+from sklearn.model_selection import GroupKFold
+
+blocks = np.floor(X["Latitude"]) * 1000 + np.floor(X["Longitude"])
+spatial = {name: [] for name in scores}
+for train, test in GroupKFold(5).split(X, y, blocks):
+    for name, model in [
+        ("coordinates", bamboo_forest.BoostRegressor()),
+        (
+            "+ coast and cities",
+            bamboo_forest.BoostRegressor(
+                geo_features={"home": ("Latitude", "Longitude")}, geo_processing=layers
+            ),
+        ),
+    ]:
+        model.fit(X.iloc[train], y[train])
+        spatial[name].append(model.score(X.iloc[test], y[test]))
+for name, r2 in spatial.items():
+    print(f"{name:>20}: R² = {np.mean(r2):.3f} on new regions, by fold {np.round(r2, 3)}")
+
+# %%
+# Every score drops on new regions. On average the layers help there at
+# least as much as on the random split (+0.019 against +0.012): the distance
+# to the coast and to the cities carries over to places without training
+# data, while the effect of the coordinates has to be learned region by
+# region. The folds vary widely, though: +0.16 in one, -0.17 in another.
+# Predicting a region without data stays uncertain, with or without the
+# layers; random splits hide this, so evaluate geographic models by regions.
 
 # %%
 # Prediction intervals

@@ -192,3 +192,14 @@ model file: a loaded model, in Python or JavaScript, predicts from the raw
 coordinates alone. The parameters saved with the model omit the geometries, so
 refitting a loaded model needs ``geo_processing`` again. See
 :doc:`../algorithms/geo` for the algorithms.
+
+Evaluate a geographic model by regions. A random split puts every test row
+next to training rows, where even raw coordinates interpolate well; a model
+used in places without training data does worse, and features that only
+re-encode the coordinates (fine cells, many small regions) can make it worse
+still. Group the rows by region (e.g. squares of one degree) and use a
+grouped cross-validation such as scikit-learn's ``GroupKFold``: layers that
+bring outside information, such as the distance to a coastline, should help
+on held-out regions too. The example
+:ref:`sphx_glr_auto_examples_applications_plot_california_housing.py` does
+both.

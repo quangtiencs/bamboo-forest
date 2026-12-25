@@ -39,37 +39,27 @@ print(f"held-out AUC: {roc_auc_score(y_test, model.predict_proba(X_test)[:, 1]):
 # %%
 # SHAP values
 # -----------
-# ``shap_values`` returns one column per feature plus the expected value; for a
-# classifier they explain the log-odds. Each row sums to that row's log-odds.
+# :func:`bamboo_forest.importance.shap` returns the SHAP values with the
+# feature values they explain and their unit: for a binary classifier, the
+# log-odds of the positive class. Each row adds up to that row's log-odds.
+from bamboo_forest import importance, plotting
+
 sample = X_test.iloc[:2000]
-shap = model.shap_values(sample)
-contributions, base = shap[:, :-1], shap[0, -1]
-names = model.feature_names_
-log_odds = np.log(model.predict_proba(sample)[:, 1] / model.predict_proba(sample)[:, 0])
-print(f"rows sum to the log-odds: {np.allclose(contributions.sum(axis=1) + base, log_odds)}")
+explanation = importance.shap(model, sample)
+proba = model.predict_proba(sample)[:, 1]
+log_odds = np.log(proba / (1 - proba))
+total = explanation.values.sum(axis=1) + explanation.base_values
+print(f"unit: {explanation.metadata['output_label']}")
+print(f"rows sum to the log-odds: {np.allclose(total, log_odds)}")
 
 # %%
-# Three views of the same values: the mean absolute contribution of every
-# feature, the contribution of age against age (one dot per person), and the
-# explanation of one person's prediction.
-importance = np.abs(contributions).mean(axis=0)
-order = np.argsort(importance)
-age = names.tolist().index("age")
-person = int(np.argmax(model.predict_proba(sample)[:, 1] > 0.9))
-top = np.argsort(np.abs(contributions[person]))[-8:]
-
-fig, axes = plt.subplots(1, 3, figsize=(13, 4.2), layout="constrained")
-axes[0].barh(names[order], importance[order], color="#257de0")
-axes[0].set(title="Mean |SHAP| (log-odds)", xlabel="mean absolute contribution")
-axes[1].scatter(sample["age"], contributions[:, age], s=4, alpha=0.4, color="#257de0")
-axes[1].axhline(0, color="#999999", lw=0.8)
-axes[1].set(title="Effect of age", xlabel="age", ylabel="SHAP value of age (log-odds)")
-colors = ["#b8292a" if v > 0 else "#1757ac" for v in contributions[person, top]]
-labels = [f"{names[i]} = {sample.iloc[person, i]}" for i in top]
-axes[2].barh(labels, contributions[person, top], color=colors)
-axes[2].axvline(0, color="#999999", lw=0.8)
-p = model.predict_proba(sample.iloc[[person]])[0, 1]
-axes[2].set(title=f"One person: P(>50k) = {p:.2f}", xlabel="contribution (log-odds)")
+# The beeswarm shows every person's contribution of every feature (colour:
+# the value of a numerical feature, high in red; categories have no order and
+# stay grey); the dependence plot shows the contribution of age against age,
+# one colour per sex.
+fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+plotting.plot_shap_summary(explanation, top=10, ax=axes[0])
+plotting.plot_shap_dependence(explanation, "age", color_by="sex", ax=axes[1])
 plt.show()
 
 # %%
@@ -77,3 +67,18 @@ plt.show()
 # education. Age lowers the odds sharply below 25 and raises them most between
 # 45 and 55, a little less after; the vertical spread at a given age is its
 # interaction with the other features.
+
+# %%
+# Why one person got their score
+# ------------------------------
+# The waterfall starts from the expected log-odds over the training data and
+# adds the contributions of one person's features, largest first, up to their
+# own log-odds: here a person the model gives about a 70% chance.
+person = int(np.argmin(np.abs(proba - 0.7)))
+print(f"P(>50k) = {proba[person]:.2f}")
+plotting.plot_shap_waterfall(explanation, row=person, top=8, figsize=(8, 4.5))
+plt.show()
+
+# %%
+# A master's degree, marriage and a 50-hour week raise this person's odds
+# most; having no capital gains lowers them a little.

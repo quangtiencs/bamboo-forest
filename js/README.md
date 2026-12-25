@@ -45,8 +45,10 @@ The library provides:
 - **20 predictive distributions**, plus multivariate normal and Student-t for correlated
   outputs, fitted by natural gradients: densities, CDF, quantiles, intervals and CRPS;
   right-, left- and interval-censored targets.
-- **Explanations:** exact TreeSHAP values and interaction values, leaf indices,
-  proximities.
+- **Feature importance and explanations** (`bamboo_forest.importance`): mean decrease
+  in impurity, permutation importance of input columns or groups of them, exact
+  TreeSHAP values and interaction values; ready-made charts with optional matplotlib
+  (`bamboo_forest.plotting`); leaf indices, proximities.
 - **Portable models:** one versioned binary format shared by Python and JavaScript, and
   exact ONNX export of forests, boosters and isolation forests.
 - **scikit-learn compatibility** (estimator checks, pipelines, `clone`) without
@@ -59,8 +61,9 @@ pip install bamboo_forest
 ```
 
 Wheels cover Python 3.10+ on Linux (x86_64, aarch64), macOS (x86_64, arm64) and
-Windows (x64); numpy is the only dependency. Extras add the distributed front ends:
-`pip install "bamboo_forest[spark]"` (or `[dask]`, `[ray]`). The JavaScript package
+Windows (x64); numpy is the only dependency. Extras add the distributed front ends,
+`pip install "bamboo_forest[spark]"` (or `[dask]`, `[ray]`), and charts, `[plot]`
+(matplotlib). The JavaScript package
 `bamboo_forest` (Node.js 22.6+, browsers) is not on npm yet: build it from a clone.
 
 To build everything from a clone (needs Rust, `uv` and Node.js):
@@ -186,8 +189,8 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 | Random tree embedding | `RandomTreesEmbedding` | One-hot code of the leaves, as a dense array or a sparse CSR matrix |
 | Categorical encoders | `OrderedTargetEncoder`, `FrequencyEncoder` | Ordered target statistics without target leakage in `fit_transform`; category frequencies |
 
-Every supervised model also gives exact SHAP values and interaction values, leaf indices
-(`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
+Every supervised model also gives permutation importance, exact SHAP values and
+interaction values, leaf indices (`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
 constraints except in the forest classifier. Forests, boosters and isolation forests
 export to ONNX.
 
