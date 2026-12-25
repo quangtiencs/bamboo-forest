@@ -34,7 +34,7 @@ dask = ["dask[distributed,dataframe]>=2024.1"]
 ray = ["ray[data]>=2.9"]
 
 [dependency-groups]
-dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2", "matplotlib>=3.8", "pyspark>=3.5", "pyarrow>=14", "dask[distributed,dataframe]>=2024.1", "ray[data]>=2.9"]
+dev = ["maturin>=1.7", "pytest>=8", "ruff>=0.8", "ty", "sphinx>=7", "scikit-learn>=1.4", "pandas>=2", "polars>=1", "shapely>=2", "matplotlib>=3.8", "pydata-sphinx-theme>=0.16", "sphinx-gallery>=0.19", "sphinx-design>=0.6", "pyspark>=3.5", "pyarrow>=14", "dask[distributed,dataframe]>=2024.1", "ray[data]>=2.9"]
 
 [tool.maturin]
 manifest-path = "../crates/bamboo_forest_python/Cargo.toml"
@@ -56,6 +56,9 @@ ignore = ["D105", "D107", "D203", "D213", "D413", "N803", "N806"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
 "../examples/*" = ["D103", "N816"]
+# Gallery scripts open with an underlined reStructuredText title, and a bare
+# expression at the end of a cell is displayed in the rendered page.
+"../examples/**/plot_*.py" = ["B018", "D103", "D205", "D400", "E402", "N816"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["bamboo_forest", "_gallery"]

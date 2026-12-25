@@ -15,3 +15,5 @@ js/dist/
 js/wasm/
 catboost_info/
 /dist
+docs/auto_examples/
+docs/gen_modules/

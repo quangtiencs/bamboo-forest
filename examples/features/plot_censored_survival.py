@@ -1,4 +1,8 @@
-"""Right-censored durations: the censored likelihood against two naive fits."""
+"""Right-censored durations
+========================
+
+The censored likelihood against two naive fits.
+"""
 
 import numpy as np
 

@@ -1,5 +1,13 @@
-Python API
-==========
+API reference
+=============
+
+The estimators follow scikit-learn's conventions; the core's parameter names
+(used by JavaScript and by saved models) are listed in :doc:`parameters`.
+
+.. toctree::
+   :hidden:
+
+   parameters
 
 .. currentmodule:: bamboo_forest
 
@@ -7,18 +15,63 @@ Supervised
 ----------
 
 .. autoclass:: RandomForestClassifier
+
+.. minigallery:: bamboo_forest.RandomForestClassifier
+   :add-heading: Examples using RandomForestClassifier
+   :heading-level: ^
+
 .. autoclass:: RandomForestRegressor
+
+.. minigallery:: bamboo_forest.RandomForestRegressor
+   :add-heading: Examples using RandomForestRegressor
+   :heading-level: ^
+
 .. autoclass:: BoostClassifier
+
+.. minigallery:: bamboo_forest.BoostClassifier
+   :add-heading: Examples using BoostClassifier
+   :heading-level: ^
+
 .. autoclass:: BoostRegressor
+
+.. minigallery:: bamboo_forest.BoostRegressor
+   :add-heading: Examples using BoostRegressor
+   :heading-level: ^
+
 .. autoclass:: BoostRanker
+
+.. minigallery:: bamboo_forest.BoostRanker
+   :add-heading: Examples using BoostRanker
+   :heading-level: ^
+
 .. autoclass:: ProbabilisticRegressor
+
+.. minigallery:: bamboo_forest.ProbabilisticRegressor
+   :add-heading: Examples using ProbabilisticRegressor
+   :heading-level: ^
+
 
 Unsupervised
 ------------
 
 .. autoclass:: IsolationForest
+
+.. minigallery:: bamboo_forest.IsolationForest
+   :add-heading: Examples using IsolationForest
+   :heading-level: ^
+
 .. autoclass:: RandomTreesEmbedding
+
+.. minigallery:: bamboo_forest.RandomTreesEmbedding
+   :add-heading: Examples using RandomTreesEmbedding
+   :heading-level: ^
+
 .. autoclass:: DensityForest
+
+.. minigallery:: bamboo_forest.DensityForest
+   :add-heading: Examples using DensityForest
+   :heading-level: ^
+
 
 Encoders
 --------
@@ -32,6 +85,11 @@ Distributed training
 .. autofunction:: bamboo_forest.spark.fit
 .. autofunction:: bamboo_forest.spark.transform
 .. autofunction:: bamboo_forest.dask.fit
+
+.. minigallery:: bamboo_forest.dask.fit
+   :add-heading: Examples using bamboo_forest.dask.fit
+   :heading-level: ^
+
 .. autofunction:: bamboo_forest.dask.predict
 .. autofunction:: bamboo_forest.ray.fit
 .. autofunction:: bamboo_forest.ray.transform

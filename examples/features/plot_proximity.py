@@ -1,4 +1,8 @@
-"""Random forest proximities as a map of the wine data: in bag against out of bag."""
+"""Random forest proximities
+=========================
+
+A map of the wine data from forest proximities: in bag against out of bag.
+"""
 
 import numpy as np
 from sklearn.datasets import load_wine

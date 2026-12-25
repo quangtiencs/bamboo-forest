@@ -1,4 +1,8 @@
-"""Decision boundaries: random forest, extra trees and gradient boosting on two moons."""
+"""Decision boundaries
+===================
+
+Random forest, extra trees and gradient boosting on two moons.
+"""
 
 import numpy as np
 

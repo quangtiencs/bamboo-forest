@@ -35,7 +35,7 @@ The library provides:
   geometry and distance to reference layers (WKT, WKB, GeoJSON), stored in the model
   file, so predictions take raw coordinates in Python, Node.js and browsers.
 - **Sparse oblique trees** (`oblique=True`): splits on sparse combinations of features.
-- **Distributed training** on Spark, Ray and Dask, exact as on one machine.
+- **Distributed training** on Spark, Ray and Dask: exact histogram sums, no approximation.
 - **Configurable trees:** depth-wise, leaf-wise or oblivious growth; best or random
   splits; shared or honest leaves; monotone and interaction constraints.
 - **Boosting** with ten losses (squared, absolute, Huber, quantile, Poisson, gamma,
@@ -75,66 +75,66 @@ make dist    # wheel, sdist and npm tarball in dist/
 
 Each figure comes from a script in [`examples/`](https://github.com/quangtiencs/bamboo-forest/tree/main/examples); click a figure to read
 its script. `make gallery` redraws
-them all (`python examples/plot_<topic>.py` runs one).
+them all (`python examples/features/plot_<topic>.py` runs one).
 
 <table>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_decision_boundaries.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_decision_boundaries.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/decision_boundaries.png" alt="Decision boundaries: random forest, extra trees and boosting"></a><br>
 <sub>Decision boundaries: random forest, extra trees and boosting</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_prediction_intervals.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_prediction_intervals.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/prediction_intervals.png" alt="Prediction intervals when the noise grows with x"></a><br>
 <sub>Prediction intervals when the noise grows with x</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_geographic_features.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_geographic_features.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/geographic_features.png" alt="Districts and a river as geographic layers"></a><br>
 <sub>Districts and a river as geographic layers</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_multivariate_regression.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_multivariate_regression.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/multivariate_regression.png" alt="Correlated outputs: predicted covariance"></a><br>
 <sub>Correlated outputs: predicted covariance</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_censored_survival.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_censored_survival.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/censored_survival.png" alt="Right-censored durations: censored likelihood"></a><br>
 <sub>Right-censored durations: censored likelihood</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_monotone_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_monotone_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/monotone_constraints.png" alt="Monotone constraints: demand falls with price"></a><br>
 <sub>Monotone constraints: demand falls with price</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_isolation_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_isolation_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/isolation_forest.png" alt="Anomaly scores: standard, extended, generalized"></a><br>
 <sub>Anomaly scores: standard, extended, generalized</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_density_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_density_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/density_forest.png" alt="Density estimation: one tree against forests"></a><br>
 <sub>Density estimation: one tree against forests</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_shap_values.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_shap_values.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/shap_values.png" alt="Exact TreeSHAP values on California housing"></a><br>
 <sub>Exact TreeSHAP values on California housing</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_interaction_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_interaction_constraints.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/interaction_constraints.png" alt="Interaction constraints: an additive fit fills an unseen region"></a><br>
 <sub>Interaction constraints: an additive fit fills an unseen region</sub>
 </td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_tree_embedding.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_tree_embedding.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/tree_embedding.png" alt="Random tree embedding: a linear model on leaves"></a><br>
 <sub>Random tree embedding: a linear model on leaves</sub>
 </td>
 <td width="50%" align="center" valign="top">
-<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/plot_proximity.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_proximity.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/proximity.png" alt="Forest proximities: in-bag against out-of-bag"></a><br>
 <sub>Forest proximities: in-bag against out-of-bag</sub>
 </td>
 </tr>

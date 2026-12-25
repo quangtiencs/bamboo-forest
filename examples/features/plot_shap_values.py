@@ -1,4 +1,8 @@
-"""Exact SHAP values of a booster on the California housing data."""
+"""SHAP values
+===========
+
+Exact SHAP values of a booster on the California housing data.
+"""
 
 import numpy as np
 from sklearn.datasets import fetch_california_housing

@@ -14,10 +14,18 @@ break the API). Each section is also the release's notes on
   features (inputs, vector dimensions, then text and geographic features), in
   the order of `feature_importances_` and of the columns of `shap_values`.
 
+### Changed
+
+- The documentation uses pydata-sphinx-theme and has an example gallery run at
+  build time: ten applications on real datasets (OpenML and scikit-learn
+  loaders) next to the feature scripts on synthetic data, which move to
+  `examples/features/`.
+
 ## [0.4.1] - 2026-12-25
 
-The first PyPI release of the 0.4 features: 0.4.0 was tagged but never
-published (its build waited for a macOS runner and was cancelled).
+0.4.0 was tagged first, but its build waited for a macOS runner and was
+cancelled, so 0.4.1 reached PyPI first; 0.4.0 was published later from the
+same tag.
 
 ### Changed
 

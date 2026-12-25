@@ -1,4 +1,8 @@
-"""Geographic features: districts and a river, learned from raw coordinates or as layers."""
+"""Geographic features
+===================
+
+Districts and a river, learned from raw coordinates or as layers.
+"""
 
 import itertools
 

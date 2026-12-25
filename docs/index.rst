@@ -1,58 +1,115 @@
+:html_theme.sidebar_secondary.remove:
+
 Bamboo Forest
 =============
 
-Bamboo Forest is a family of tree-based learners with a dependency-free Rust core and
-thin bindings for **Python** (primary), **Node.js** and **browsers**
-(WebAssembly).
+.. rst-class:: bf-hero
 
-========================================  =============================================================================================
-Product                                   Estimators
-========================================  =============================================================================================
-Random forest                             :class:`~bamboo_forest.RandomForestClassifier`, :class:`~bamboo_forest.RandomForestRegressor`
-Gradient boosting                         :class:`~bamboo_forest.BoostClassifier`, :class:`~bamboo_forest.BoostRegressor`
-Learning to rank                          :class:`~bamboo_forest.BoostRanker`
-Density estimation                        :class:`~bamboo_forest.DensityForest`
-Probabilistic regression                  :class:`~bamboo_forest.ProbabilisticRegressor`
-Isolation forest                          :class:`~bamboo_forest.IsolationForest`
-Random tree embedding                     :class:`~bamboo_forest.RandomTreesEmbedding`
-Categorical encoding                      :class:`~bamboo_forest.OrderedTargetEncoder`
-========================================  =============================================================================================
+   Tree ensembles for **Python**, **Node.js** and **browsers**, on one
+   dependency-free Rust core: random forests, gradient boosting, learning to
+   rank, probabilistic regression, density estimation and anomaly detection.
+   Every model is deterministic, explains its predictions with exact SHAP values
+   and loads unchanged in Python and JavaScript.
+
+.. code-block:: console
+
+   $ pip install bamboo_forest
+
+.. grid:: 1 2 3 3
+   :gutter: 3
+
+   .. grid-item-card:: Random forests
+      :link: api/index
+      :link-type: doc
+
+      :class:`~bamboo_forest.RandomForestClassifier`,
+      :class:`~bamboo_forest.RandomForestRegressor`: bagging, extra trees,
+      sparse oblique splits, honest trees, quantile regression forests,
+      proximities.
+
+   .. grid-item-card:: Gradient boosting
+      :link: algorithms/boosting
+      :link-type: doc
+
+      :class:`~bamboo_forest.BoostClassifier`,
+      :class:`~bamboo_forest.BoostRegressor`: ten losses, oblivious or
+      depth-wise trees, ordered target statistics, early stopping.
+
+   .. grid-item-card:: Learning to rank
+      :link: algorithms/ranking
+      :link-type: doc
+
+      :class:`~bamboo_forest.BoostRanker`: YetiRank, LambdaMART, RankNet,
+      XE-NDCG and query losses; NDCG, MAP, MRR and ERR.
+
+   .. grid-item-card:: Probabilistic regression
+      :link: algorithms/probabilistic
+      :link-type: doc
+
+      :class:`~bamboo_forest.ProbabilisticRegressor`: 20 distributions,
+      quantiles, intervals, CRPS, censored targets.
+
+   .. grid-item-card:: Unsupervised models
+      :link: algorithms/unsupervised
+      :link-type: doc
+
+      :class:`~bamboo_forest.IsolationForest`,
+      :class:`~bamboo_forest.DensityForest`,
+      :class:`~bamboo_forest.RandomTreesEmbedding`: anomalies, densities,
+      embeddings.
+
+   .. grid-item-card:: Distributed training
+      :link: user_guide/distributed
+      :link-type: doc
+
+      Spark, Dask and Ray: workers sum exact histograms, so nothing is
+      approximated.
+
+.. grid:: 1 2 4 4
+   :gutter: 2
+
+   .. grid-item::
+
+      .. button-ref:: getting_started
+         :color: primary
+         :expand:
+
+         Get started
+
+   .. grid-item::
+
+      .. button-ref:: user_guide/index
+         :color: secondary
+         :outline:
+         :expand:
+
+         User guide
+
+   .. grid-item::
+
+      .. button-ref:: auto_examples/index
+         :color: secondary
+         :outline:
+         :expand:
+
+         Examples
+
+   .. grid-item::
+
+      .. button-ref:: api/index
+         :color: secondary
+         :outline:
+         :expand:
+
+         API reference
 
 .. toctree::
+   :hidden:
    :maxdepth: 2
-   :caption: User guide
 
    getting_started
-   user_guide/data
-   user_guide/models
-   user_guide/persistence
-   user_guide/distributed
-   user_guide/javascript
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Algorithms
-
-   algorithms/binning
-   algorithms/geo
-   algorithms/trees
-   algorithms/boosting
-   algorithms/ranking
-   algorithms/probabilistic
-   algorithms/unsupervised
-   algorithms/distributed
-
-.. toctree::
-   :maxdepth: 2
-   :caption: Reference
-
+   user_guide/index
+   algorithms/index
+   auto_examples/index
    api/index
-   api/parameters
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Design
-
-   design/architecture
-   design/decisions
-   design/roadmap
+   design/index

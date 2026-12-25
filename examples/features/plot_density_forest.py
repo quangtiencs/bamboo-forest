@@ -1,4 +1,8 @@
-"""Density estimation on a banana-shaped sample: one tree against a forest."""
+"""Density forests
+===============
+
+Density estimation on a banana-shaped sample: one tree against a forest.
+"""
 
 import numpy as np
 

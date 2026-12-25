@@ -1,4 +1,8 @@
-"""Anomaly scores of the isolation forest variants on two round clusters."""
+"""Isolation forest variants
+=========================
+
+Anomaly scores of the isolation forest variants on two round clusters.
+"""
 
 import numpy as np
 

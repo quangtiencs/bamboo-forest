@@ -1,4 +1,8 @@
-"""Totally random trees embedding: a linear model on the leaves separates circles."""
+"""Random trees embedding
+======================
+
+Totally random trees: a linear model on the leaves separates circles.
+"""
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression

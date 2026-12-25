@@ -1,4 +1,8 @@
-"""Correlated outputs: a bivariate normal whose correlation and scales depend on x."""
+"""Correlated outputs
+==================
+
+A bivariate normal whose correlation and scales depend on x.
+"""
 
 import numpy as np
 

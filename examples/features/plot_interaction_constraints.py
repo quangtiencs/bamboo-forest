@@ -1,4 +1,8 @@
-"""Interaction constraints: an additive model fills in a region it never saw."""
+"""Interaction constraints
+=======================
+
+An additive model fills in a region it never saw.
+"""
 
 import numpy as np
 from matplotlib.patches import Rectangle

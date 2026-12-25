@@ -69,8 +69,12 @@ Implemented
   (``bamboo_forest.distributed``, with a driver-side TCP rendezvous); rows
   numbered by their position in the input, so sampled models do not depend on
   the layout (:doc:`../user_guide/distributed`).
-* Example gallery (``examples/plot_*.py``, ``make gallery``): twelve figures shown
-  in the README, each script run by the tests.
+* Documentation site in the layout of the scientific Python projects
+  (pydata-sphinx-theme) with an example gallery run at build time
+  (sphinx-gallery): ten applications on real datasets (OpenML and scikit-learn
+  loaders) and thirteen feature scripts on synthetic data, whose figures are
+  also the README gallery (``make gallery``, run by the tests). Each class's API
+  entry lists the examples that use it.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
   LightGBM, XGBoost and NGBoost (``benchmarks/real_data.py``), drawn in the README.
 

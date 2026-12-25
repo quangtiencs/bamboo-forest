@@ -1,0 +1,13 @@
+/* Bamboo green for links and accents, in both colour modes. */
+html[data-theme="light"] {
+  --pst-color-primary: #2e7d32;
+  --pst-color-secondary: #f47230;
+}
+html[data-theme="dark"] {
+  --pst-color-primary: #66bb6a;
+  --pst-color-secondary: #f9a26c;
+}
+.bf-hero {
+  font-size: 1.15rem;
+  max-width: 48rem;
+}

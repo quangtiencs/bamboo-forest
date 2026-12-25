@@ -1,4 +1,8 @@
-"""Prediction intervals when the noise grows with x: probabilistic regression and QRF."""
+"""Prediction intervals
+====================
+
+When the noise grows with x: probabilistic regression and quantile regression forests.
+"""
 
 import numpy as np
 

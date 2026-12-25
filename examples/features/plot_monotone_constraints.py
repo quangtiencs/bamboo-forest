@@ -1,4 +1,8 @@
-"""Monotone constraints: demand that may only fall as the price rises."""
+"""Monotone constraints
+====================
+
+Demand that may only fall as the price rises.
+"""
 
 import numpy as np
 

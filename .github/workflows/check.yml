@@ -25,6 +25,11 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v6.1.0 # datasets of the documentation's example gallery
+        with:
+          path: ~/scikit_learn_data
+          key: scikit-learn-data-${{ hashFiles('examples/applications/*.py') }}
+          restore-keys: scikit-learn-data-
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7.2.0
         with:

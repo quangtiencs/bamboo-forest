@@ -19,7 +19,7 @@ help: ## Show this help
 
 setup: ## Create .venv, install dev tools, wasm target and npm deps
 	$(UV) venv --python 3.12 $(VENV)
-	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime matplotlib pyspark pyarrow "dask[distributed,dataframe]" "ray[data]"
+	$(UV) pip install --python $(PY) maturin ruff ty pytest numpy pandas polars scikit-learn scipy shapely sphinx onnx onnxruntime matplotlib pyspark pyarrow "dask[distributed,dataframe]" "ray[data]" pydata-sphinx-theme sphinx-gallery sphinx-design
 	rustup target add $(WASM_TGT)
 	cd $(JSDIR) && $(NPM) install
 
@@ -78,7 +78,7 @@ test: test-rust test-python test-js test-interop ## All test suites
 
 docs: dev ## Build Sphinx docs (warnings are errors) and run doc examples
 	$(VENV)/bin/sphinx-build -W --keep-going -b html docs docs/_build/html
-	$(VENV)/bin/sphinx-build -W --keep-going -b doctest docs docs/_build/doctest
+	$(VENV)/bin/sphinx-build -W --keep-going -b doctest -D sphinx_gallery_conf.plot_gallery=0 docs docs/_build/doctest
 
 check: fmt-check lint typecheck test docs ## Everything CI runs
 
@@ -86,8 +86,8 @@ bench: ## Rough training timings of the core
 	cargo run --release -q --example bench -p bamboo_forest_core -- 500 30
 	cargo run --release -q --example bench -p bamboo_forest_core -- 50000 30
 
-gallery: ## Redraw the README gallery (examples/plot_*.py -> docs/_static/gallery/)
-	cd examples && for f in plot_*.py; do ../$(PY) $$f || exit 1; done
+gallery: ## Redraw the README gallery (examples/features/plot_*.py -> docs/_static/gallery/)
+	cd examples/features && for f in plot_*.py; do ../../$(PY) $$f || exit 1; done
 
 dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs
 	rm -rf dist && mkdir -p dist

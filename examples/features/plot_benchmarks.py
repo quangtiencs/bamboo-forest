@@ -1,4 +1,8 @@
-"""Real-data benchmark figures, drawn from ``benchmarks/results/real_data.json``.
+"""Benchmarks on real data
+=======================
+
+Default-parameter scores against scikit-learn, CatBoost, LightGBM, XGBoost and
+NGBoost on twelve datasets, drawn from ``benchmarks/results/real_data.json``.
 
 Run ``benchmarks/real_data.py`` first to refresh the results (several minutes; it
 needs the other libraries); this script only draws them.

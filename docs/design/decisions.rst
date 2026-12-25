@@ -335,3 +335,16 @@ ADR-31 — Unsupervised trees: random oblique cuts and per-tree rotations, both 
    rotations win on smooth, correlated densities, oblique embeddings almost
    never.
 
+ADR-32 — Documentation: pydata-sphinx-theme and a gallery run at build time
+   The documentation uses pydata-sphinx-theme (top navigation by section, page
+   table of contents on the right, light and dark modes), as the scientific
+   Python projects do, and sphinx-design for the cards and buttons of the home
+   page. Examples are a sphinx-gallery: every ``examples/**/plot_*.py`` runs
+   when ``make docs`` builds the HTML, and its page shows the code, outputs and
+   figures, with the script and a notebook to download, so an example cannot
+   drift from the library. Applications (``examples/applications``) fetch real
+   datasets through scikit-learn's loaders (cached in ``~/scikit_learn_data``)
+   and stay under about 30 seconds each; the synthetic feature scripts
+   (``examples/features``) also draw the README figures. The doctest build
+   skips the gallery (``plot_gallery=0``), which the HTML build has already
+   run.

@@ -1,4 +1,4 @@
-"""Shared style and output helpers of the gallery scripts (not an example itself)."""
+"""Shared style and output helpers of the feature scripts (not an example itself)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ DIVERGING = LinearSegmentedColormap.from_list(
 )
 CLASS_COLORS = ("#1757ac", "#b8292a")
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = ROOT / "docs" / "_static" / "gallery"
 
 
@@ -77,8 +77,14 @@ def bare(ax: Any) -> None:
         ax.spines[side].set_visible(False)
 
 
-def save(fig: Any, name: str) -> Path:
-    """Write `name.png` to the directory given as first argument, else the docs gallery."""
+def save(fig: Any, name: str) -> Path | None:
+    """Write `name.png` to the directory given as first argument, else the README gallery.
+
+    Inside a documentation build (sphinx-gallery) the figure stays open for the
+    gallery to capture, and nothing is written.
+    """
+    if "sphinx_gallery" in sys.modules:
+        return None
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_OUT
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}.png"
