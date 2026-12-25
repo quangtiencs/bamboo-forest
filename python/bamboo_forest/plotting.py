@@ -46,6 +46,8 @@ __all__ = [
 #: Colours: one per method, and for positive / negative contributions.
 METHOD_COLORS = {"mdi": "#2e7d32", "permutation": "#257de0", "shap": "#f47230"}
 POSITIVE, NEGATIVE, NEUTRAL = "#c62828", "#1565c0", "#9e9e9e"
+#: Points of categorical features, which have no colour scale.
+CATEGORICAL = "#616161"
 METHOD_NAMES = {
     "mdi": "Mean decrease in impurity",
     "permutation": "Permutation",
@@ -401,10 +403,15 @@ def plot_shap_summary(
     shown = _top(order, top)[::-1]
     ax = _axes(ax, figsize, (7.5, max(2.8, 0.36 * len(shown) + 1.4)))
     colormap = plt.get_cmap(cmap)
+    categorical = explanation.metadata.get("categories", {})
     for pos, j in enumerate(shown):
         v = values[rows, j]
-        c = _scaled(data[rows, j])
         y = pos + _spread(v, 0.38, rng)
+        if str(explanation.feature_names[j]) in categorical:
+            # Categories have no order: no colour scale.
+            ax.scatter(v, y, s=7, color=CATEGORICAL, alpha=0.6, linewidths=0)
+            continue
+        c = _scaled(data[rows, j])
         known = np.isfinite(c)
         ax.scatter(v[~known], y[~known], s=7, color=NEUTRAL, alpha=0.6, linewidths=0)
         ax.scatter(
@@ -430,9 +437,36 @@ def plot_shap_summary(
     scalar = plt.cm.ScalarMappable(cmap=colormap, norm=plt.Normalize(0, 1))
     bar = _figure(ax).colorbar(scalar, ax=ax, ticks=[0, 1], aspect=40, pad=0.02)
     bar.ax.set_yticklabels(["low", "high"])
-    bar.set_label("feature value (grey: missing)")
+    bar.set_label("feature value (grey: missing; dark grey: categorical)")
     bar.outline.set_visible(False)
     return _finish(ax)
+
+
+def _categorical_colors(
+    ax: Axes, x: np.ndarray, y: np.ndarray, explanation: ShapExplanation, c: int
+) -> None:
+    """Scatter ``(x, y)`` with one colour per category of feature ``c`` and a legend."""
+    name = str(explanation.feature_names[c])
+    categories = explanation.metadata["categories"][name]
+    codes = explanation.data[:, c]
+    present = [k for k in range(len(categories)) if np.any(codes == k)]
+    if len(present) > 10:
+        raise ValueError(
+            f"color_by: {name!r} has {len(present)} categories, too many to tell apart "
+            "(at most 10); pass color_by=None or a numerical feature"
+        )
+    palette = _pyplot().get_cmap("tab10")
+    missing = ~np.isfinite(codes)
+    if missing.any():
+        ax.scatter(
+            x[missing], y[missing], s=8, color=NEUTRAL, alpha=0.6, linewidths=0, label="missing"
+        )
+    for i, k in enumerate(present):
+        sel = codes == k
+        ax.scatter(
+            x[sel], y[sel], s=8, color=palette(i), alpha=0.7, linewidths=0, label=str(categories[k])
+        )
+    ax.legend(title=name, fontsize=8, title_fontsize=8, frameon=False, markerscale=2)
 
 
 def _feature_index(explanation: ShapExplanation, feature: Any) -> int:
@@ -484,9 +518,11 @@ def plot_shap_dependence(
     output : str or int, optional
         Output to draw; required when the model has several.
     color_by : str, int, "auto" or None, default="auto"
-        Feature whose value colours the points. ``"auto"`` picks the feature
-        with the strongest SHAP interaction when the explanation holds
-        interaction values, and no colour otherwise.
+        Feature whose value colours the points (a colour scale for a numerical
+        feature, one colour per category and a legend for a categorical one,
+        at most 10 categories). ``"auto"`` picks the feature with the
+        strongest SHAP interaction when the explanation holds interaction
+        values, and no colour otherwise.
     cmap : str, default="coolwarm"
         Colour map.
     title : str, optional
@@ -516,6 +552,8 @@ def plot_shap_dependence(
         ax.scatter(
             x, values[:, j], s=8, color=METHOD_COLORS["permutation"], alpha=0.6, linewidths=0
         )
+    elif str(explanation.feature_names[c]) in explanation.metadata.get("categories", {}):
+        _categorical_colors(ax, x, values[:, j], explanation, c)
     else:
         colors = _scaled(explanation.data[:, c])
         known = np.isfinite(colors)
@@ -559,6 +597,8 @@ def _format_value(v: float, categories: list[Any] | None) -> str:
         return "missing"
     if categories is not None and 0 <= int(v) < len(categories):
         return str(categories[int(v)])
+    if float(v).is_integer() and abs(v) < 1e15:
+        return str(int(v))
     return f"{v:.4g}"
 
 

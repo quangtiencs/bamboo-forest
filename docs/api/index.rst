@@ -87,7 +87,7 @@ Plotting
 --------
 
 .. automodule:: bamboo_forest.plotting
-   :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL
+   :exclude-members: METHOD_COLORS, METHOD_NAMES, POSITIVE, NEGATIVE, NEUTRAL, CATEGORICAL
 
 .. currentmodule:: bamboo_forest
 

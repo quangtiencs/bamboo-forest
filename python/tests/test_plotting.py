@@ -127,7 +127,18 @@ def test_shap_summary(fitted):
     assert len(ax.get_yticklabels()) == 3
     colorbar_axes = [a for a in ax.figure.axes if a is not ax]
     assert len(colorbar_axes) == 1
-    assert colorbar_axes[0].get_ylabel() == "feature value (grey: missing)"
+    assert colorbar_axes[0].get_ylabel() == "feature value (grey: missing; dark grey: categorical)"
+    # A categorical feature has no colour scale: one grey for all its points.
+    ax = plotting.plot_shap_summary(fitted["shap"])
+    row = [str(t.get_text()) for t in ax.get_yticklabels()].index("region")
+    colors = set()
+    for coll in ax.collections:
+        coll_any: Any = coll
+        offsets = np.asarray(coll_any.get_offsets(), dtype=float)
+        if len(offsets) and np.allclose(np.round(offsets[:, 1]), row):
+            colors |= {tuple(c) for c in np.round(np.asarray(coll_any.get_facecolors()), 3)}
+    expected = np.round(np.asarray(matplotlib.colors.to_rgba(plotting.CATEGORICAL, 0.6)), 3)
+    assert colors == {tuple(expected)}
 
 
 def test_shap_dependence_and_categories(fitted):
@@ -136,7 +147,13 @@ def test_shap_dependence_and_categories(fitted):
     _check(ax)
     assert ax.get_xlabel() == "income"
     assert "SHAP value of income" in ax.get_ylabel()
-    assert len(ax.figure.axes) == 2  # coloured by the strongest interaction
+    # Coloured by the strongest interaction, here the categorical region.
+    legend: Any = ax.get_legend()
+    assert legend.get_title().get_text() == "region"
+    plt.close("all")
+    ax = plotting.plot_shap_dependence(ex, "income", color_by="age")
+    assert len(ax.figure.axes) == 2  # a numerical feature: a colour bar
+    plt.close("all")
     plt.close("all")
     ax = plotting.plot_shap_dependence(ex, "region", color_by=None, figsize=(4, 3))
     _check(ax, (4, 3))
@@ -144,6 +161,31 @@ def test_shap_dependence_and_categories(fitted):
     assert len(ax.figure.axes) == 1
     with pytest.raises(ValueError, match="unknown feature"):
         plotting.plot_shap_dependence(ex, "height")
+    # Coloured by a categorical feature: one colour per category, in a legend.
+    ax = plotting.plot_shap_dependence(ex, "income", color_by="region")
+    _check(ax)
+    legend: Any = ax.get_legend()
+    assert legend.get_title().get_text() == "region"
+    assert [t.get_text() for t in legend.get_texts()] == ["east", "north", "south"]
+    assert len(ax.figure.axes) == 1  # no colour bar
+
+
+def test_dependence_refuses_too_many_categories():
+    rng = np.random.default_rng(1)
+    df = pd.DataFrame({"x": rng.random(200), "c": rng.choice([f"k{i}" for i in range(12)], 200)})
+    model = bamboo_forest.BoostRegressor(n_estimators=5).fit(df, df["x"])
+    ex = importance.shap(model, df)
+    with pytest.raises(ValueError, match="12 categories"):
+        plotting.plot_shap_dependence(ex, "x", color_by="c")
+
+
+def test_waterfall_prints_integers_without_exponent():
+    df = pd.DataFrame({"gain": [15024.0, 0.0] * 50, "share": [0.123456, 0.5] * 50})
+    model = bamboo_forest.BoostRegressor(n_estimators=5).fit(df, df["gain"])
+    ax = plotting.plot_shap_waterfall(importance.shap(model, df), 0)
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    assert "gain = 15024" in labels
+    assert "share = 0.1235" in labels
 
 
 def test_shap_waterfall_adds_up(fitted):
