@@ -367,6 +367,8 @@ pub fn tree_importances(model: &Model) -> Result<(Vec<f64>, usize)> {
                 Some(m.cat_encoding.column_sources(m.specs.len())),
             ),
             Model::ProbReg(m) => (&m.trees, m.specs.len(), None),
+            Model::Causal(m) => (&m.trees, m.specs.len(), None),
+            Model::Survival(m) => (&m.trees, m.specs.len(), None),
             other => {
                 return Err(BambooForestError::InvalidParameter(format!(
                     "gain importances need a supervised tree model, not a '{}' model",

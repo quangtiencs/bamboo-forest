@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import bamboo_forest
-from bamboo_forest import CausalForest
+from bamboo_forest import CausalForest, importance
 
 
 def _simulate(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -120,3 +120,23 @@ def test_dataframe_with_categories() -> None:
     cf = CausalForest(n_estimators=50).fit(df, y, w)
     assert cf.feature_names_in_.tolist() == ["a", "b"]
     assert np.all(np.isfinite(cf.predict(df.head(20))))
+
+
+def test_column_names_and_mdi() -> None:
+    pd = pytest.importorskip("pandas")
+    x, y, w, _ = _simulate(600, 4)
+    frame = pd.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "w": w, "y": y})
+    cf = CausalForest(n_estimators=20).fit(frame, "y", "w")
+    assert list(cf.feature_names_in_) == ["x0", "x1"]
+    again = CausalForest(n_estimators=20).fit(frame[["x0", "x1"]], y, w)
+    np.testing.assert_array_equal(cf.predict(frame), again.predict(frame[["x0", "x1"]]))
+    mdi = importance.mdi(cf)
+    np.testing.assert_allclose(mdi.importances_mean, cf.feature_importances_)
+
+
+def test_treatment_without_variation_is_rejected() -> None:
+    x, y, w, _ = _simulate(200, 5)
+    with pytest.raises(ValueError, match="does not vary"):
+        CausalForest(n_estimators=10).fit(x, y, np.ones_like(w))
+    with pytest.raises(ValueError, match="does not vary"):
+        CausalForest(n_estimators=10).fit(x, y, w, treatment_hat=w)

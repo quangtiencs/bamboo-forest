@@ -9,6 +9,7 @@ from typing import Any, ClassVar
 import numpy as np
 
 from bamboo_forest._base import BambooForestEstimator
+from bamboo_forest._data import column_as_array
 from bamboo_forest._docs import document
 
 _SHARED = {
@@ -140,11 +141,12 @@ class CausalForest(BambooForestEstimator):
         ----------
         X : array-like or DataFrame
             Covariates: numerical and categorical columns, missing values allowed.
-        y : array-like of shape (n_samples,)
-            Outcomes.
-        treatment : array-like of shape (n_samples,)
+        y : array-like of shape (n_samples,) or str
+            Outcomes, or the name of the column of ``X`` holding them.
+        treatment : array-like of shape (n_samples,) or str
             Treatments: 0/1 (or bool) for a binary treatment, any real values for a
-            continuous one.
+            continuous one; or the name of the column of ``X`` holding them (not a
+            feature then).
         y_hat : array-like of shape (n_samples,), optional
             Estimates of ``E[y | X]`` for the training rows, ideally out of fold.
             Estimated out of bag by a regression forest when not given.
@@ -159,7 +161,11 @@ class CausalForest(BambooForestEstimator):
         -------
         self
         """
-        columns, y = self._prepare_fit(X, y)
+        exclude: tuple[str, ...] = ()
+        if isinstance(treatment, str):
+            exclude = (treatment,)
+            treatment = column_as_array(X, treatment)
+        columns, y = self._prepare_fit(X, y, exclude)
         n = len(y)
         y = _vector(y, n, "y")
         w = _vector(treatment, n, "treatment")

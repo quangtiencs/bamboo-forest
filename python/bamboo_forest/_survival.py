@@ -10,6 +10,7 @@ import numpy as np
 from bamboo_forest import _core
 from bamboo_forest._base import BambooForestEstimator
 from bamboo_forest._causal import _SHARED
+from bamboo_forest._data import column_as_array
 from bamboo_forest._docs import document
 
 
@@ -88,12 +89,14 @@ class SurvivalForest(BambooForestEstimator):
         ----------
         X : array-like or DataFrame
             Features: numerical and categorical columns, missing values allowed.
-        y : array-like of shape (n_samples,)
+        y : array-like of shape (n_samples,) or str
             Durations (non-negative): the time of the event, or of the end of
-            follow-up for a censored row.
-        censored : array-like of bool, shape (n_samples,), optional
-            ``True`` where the event was not observed (right-censored). ``None``:
-            every event was observed.
+            follow-up for a censored row. Or the name of the column of ``X``
+            holding them.
+        censored : array-like of bool, shape (n_samples,), or str, optional
+            ``True`` where the event was not observed (right-censored), or the name
+            of the column of ``X`` holding these flags (not a feature then).
+            ``None``: every event was observed.
         sample_weight : array-like of shape (n_samples,), optional
             Row weights, used by the curves (splits count rows).
 
@@ -101,7 +104,11 @@ class SurvivalForest(BambooForestEstimator):
         -------
         self
         """
-        columns, y = self._prepare_fit(X, y)
+        exclude: tuple[str, ...] = ()
+        if isinstance(censored, str):
+            exclude = (censored,)
+            censored = column_as_array(X, censored)
+        columns, y = self._prepare_fit(X, y, exclude)
         y = _durations(y)
         upper = np.where(_censoring(censored, len(y)), np.inf, y)
         self._fit_core(columns, y, sample_weight, y_upper=upper)

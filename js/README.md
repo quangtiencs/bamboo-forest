@@ -228,10 +228,12 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 | Forest spectral embedding | `ForestSpectralEmbedding` | Diffusion map of the kernel of any forest, booster, probabilistic regressor, adversarial random forest or random trees embedding (the encoder of random forest autoencoders); new samples embedded by one prediction |
 | Categorical encoders | `OrderedTargetEncoder`, `FrequencyEncoder` | Ordered target statistics without target leakage in `fit_transform`; category frequencies |
 
-Every supervised model also gives permutation importance, partial dependence and ICE
-curves, exact SHAP values and interaction values, leaf indices (`apply`) and leaf embeddings, and accepts interaction constraints, plus monotone
-constraints except in the forest classifier. Forests, boosters and isolation forests
-export to ONNX.
+Forests, boosters, rankers and probabilistic regressors also give permutation importance,
+partial dependence and ICE curves, exact SHAP values and interaction values, leaf indices
+(`apply`) and leaf embeddings, and accept interaction constraints, plus monotone
+constraints except in the forest classifier. Causal and survival forests give split-gain
+importances, partial dependence and ICE curves and leaf indices. Forests, boosters and
+isolation forests export to ONNX.
 
 ## Benchmarks
 

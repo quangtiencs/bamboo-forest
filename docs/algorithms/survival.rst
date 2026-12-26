@@ -44,7 +44,10 @@ second part reaches is removed.
 Curves
 ------
 
-A tree keeps, for each leaf, its estimation rows. The curve at :math:`x` weights
+A tree keeps, for each leaf, its estimation rows, so the model holds about
+``4 × n_estimators × n × sample_fraction × (1 - honest_fraction)`` bytes of row
+indices (1 GB for a million training rows with the defaults; ``honest=False``
+doubles it). The curve at :math:`x` weights
 each training row by :math:`\alpha_i(x)`, how often it shares a leaf with
 :math:`x` (each tree's leaf weighing one), and takes the Kaplan–Meier estimate
 of the weighted rows,

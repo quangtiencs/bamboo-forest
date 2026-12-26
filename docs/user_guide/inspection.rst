@@ -22,9 +22,12 @@ with matplotlib (an optional dependency: ``pip install bamboo_forest[plot]``).
      - every feature's exact contribution to every prediction
      - the rows you explain
 
-All three run in the native core, so they work on every supervised model:
-forests, boosters, rankers and probabilistic regressors, with categorical,
-text, vector and geographic features. See :doc:`../algorithms/importance` for
+All three run in the native core, so they work on forests, boosters, rankers
+and probabilistic regressors, with categorical, text, vector and geographic
+features. Causal and survival forests give split-gain importances
+(:func:`~bamboo_forest.importance.mdi`) and partial dependence, but no
+permutation importance or SHAP values: they predict no observed target to score
+or decompose. See :doc:`../algorithms/importance` for
 the definitions.
 
 .. testsetup::

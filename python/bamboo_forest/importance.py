@@ -289,7 +289,7 @@ def mdi(model: Any) -> Importance:
 
     Parameters
     ----------
-    model : fitted random forest, booster, ranker or probabilistic regressor
+    model : fitted forest, booster, ranker, probabilistic regressor, causal or survival forest
         The model to inspect.
 
     Returns

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import bamboo_forest
-from bamboo_forest import SurvivalForest, concordance_index
+from bamboo_forest import SurvivalForest, concordance_index, importance
 
 
 def _simulate(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -98,3 +98,15 @@ def test_persistence_and_determinism(tmp_path, fitted) -> None:
     assert sf.apply(x[:5]).shape == (5, sf.n_trees_)
     with pytest.raises(NotImplementedError, match="survival forests"):
         sf.to_onnx()
+
+
+def test_column_names_and_mdi() -> None:
+    pd = pytest.importorskip("pandas")
+    x, y, censored, _ = _simulate(400, 6)
+    frame = pd.DataFrame({"x0": x[:, 0], "x1": x[:, 1], "t": y, "c": censored})
+    sf = SurvivalForest(n_estimators=20).fit(frame, "t", "c")
+    assert list(sf.feature_names_in_) == ["x0", "x1"]
+    again = SurvivalForest(n_estimators=20).fit(frame[["x0", "x1"]], y, censored)
+    np.testing.assert_array_equal(sf.predict(frame), again.predict(frame[["x0", "x1"]]))
+    mdi = importance.mdi(sf)
+    np.testing.assert_allclose(mdi.importances_mean, sf.feature_importances_)
