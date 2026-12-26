@@ -329,8 +329,10 @@ Density estimation, anomalies, embeddings
 :class:`~bamboo_forest.ForestSpectralEmbedding` turns the leaves of a tree model
 into a few dense coordinates (the encoder of random forest autoencoders): samples
 that share leaves land close together, and new samples are embedded by one
-prediction. Without ``estimator`` it uses totally random trees; a supervised
-forest makes an embedding shaped by the target.
+prediction. Without ``estimator`` it uses totally random trees; an
+:class:`~bamboo_forest.AdversarialRandomForest`, also fitted without labels,
+has leaves that follow the data more closely; a supervised forest makes an
+embedding shaped by the target.
 
 .. doctest::
 
@@ -354,7 +356,8 @@ sample: ``sample`` returns synthetic rows in the format of the training data.
    >>> table = pd.DataFrame(
    ...     {"size": Z[:, 0], "colour": pd.Categorical(np.where(Z[:, 1] > 0, "red", "blue"))}
    ... )
-   >>> arf = bamboo_forest.AdversarialRandomForest(n_estimators=20).fit(table)
+   >>> arf = bamboo_forest.AdversarialRandomForest(n_estimators=20, min_samples_leaf=5)
+   >>> arf = arf.fit(table)
    >>> synthetic = arf.sample(500, random_state=1)
    >>> synthetic.dtypes.astype(str).tolist()
    ['float64', 'category']

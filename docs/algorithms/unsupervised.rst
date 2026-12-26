@@ -402,10 +402,12 @@ univariate distributions:
 * a numerical feature follows a normal distribution truncated to the leaf's
   interval (from the splits on the path, unbounded at the edges), with the mean
   and standard deviation of the leaf's real values; the standard deviation is
-  floored at :math:`10^{-3}` of the feature's (floors of :math:`10^{-2}` to
-  :math:`10^{-1}` lowered the held-out log-likelihood on every real dataset
-  below, by up to 25 nats on house_sales, and raised it by at most 0.05 on the
-  smooth simulations);
+  floored at :math:`10^{-3}` of the feature's, or of :math:`\max(|\mu|, 1)` for
+  a constant feature, whose samples then spread around its value with that
+  standard deviation instead of repeating it (with leaves of at least 5 rows,
+  floors of :math:`10^{-2}` to :math:`10^{-1}` lowered the held-out
+  log-likelihood on every real dataset below, by up to 25 nats on house_sales,
+  and raised it by at most 0.05 on the smooth simulations);
 * a categorical feature follows the leaf's frequencies over the categories its
   path admits;
 * a missing value (NaN, a missing or unseen category) has the leaf's share of
@@ -418,7 +420,8 @@ frequencies, so a category or a missing value seen in training keeps a positive
 probability wherever it can fall, and the overall shares stay those of the data
 (a uniform pseudo-count doubled the share of missing values in small leaves).
 Plain frequencies (``smoothing=0``) gave a log-likelihood of :math:`-\infty` on
-about 1% of the test rows of the mixed datasets below. A category no training
+up to 0.8% of the test rows of the mixed datasets below (credit-g; adult 0.4%,
+bank-marketing 0.1%, one split), the default on none. A category no training
 row has, or a missing value in a feature without missing training values, still
 has probability zero.
 

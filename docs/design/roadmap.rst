@@ -31,7 +31,8 @@ Implemented
   sample weights); random trees
   embedding; density estimation forests (one class; a single tree is
   ``n_estimators=1``, ADR-23); spectral embeddings of the kernel of any forest,
-  booster or random trees embedding (``ForestSpectralEmbedding``, the encoder of
+  booster, probabilistic regressor, adversarial random forest or random trees
+  embedding (``ForestSpectralEmbedding``, the encoder of
   random forest autoencoders; Nyström extension as leaf vectors, loaded and
   applied from JavaScript too; ADR-38).
 * Adversarial random forests (``AdversarialRandomForest``): density and

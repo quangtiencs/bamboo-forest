@@ -25,8 +25,9 @@
 //! * a numerical feature follows a normal distribution truncated to the leaf's
 //!   interval (from the splits on the path; infinite when unbounded), with the
 //!   mean and standard deviation of the leaf's real values. The standard
-//!   deviation is floored at `1e-3` times the feature's overall one, so a leaf
-//!   of tied values keeps a finite density;
+//!   deviation is floored at `1e-3` times the feature's overall one (times
+//!   `max(|mean|, 1)` for a constant feature), so a leaf of tied values keeps a
+//!   finite density;
 //! * a categorical feature follows the frequencies of the leaf's real values
 //!   over the categories the path admits;
 //! * a missing value (NaN, a missing or unseen category) has the share of
@@ -752,7 +753,7 @@ impl AdversarialForest {
 /// Statistics of a feature over all the real rows.
 struct Overall {
     mean: f64,
-    /// Standard deviation (a scale of 1 for constant features).
+    /// Standard deviation (`max(|mean|, 1)` for constant features).
     scale: f64,
     /// Share of missing values.
     missing: f64,
