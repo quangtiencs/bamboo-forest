@@ -156,6 +156,12 @@ them all (`python examples/features/plot_<topic>.py` runs one).
 </tr>
 <tr>
 <td colspan="2" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_forest_embeddings.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/forest_embeddings.png" alt="A linear classifier on forest embeddings fitted without labels: moons, rings and spirals"></a><br>
+<sub>A linear classifier on forest embeddings fitted without labels: random tree leaves, and spectral embeddings of axis-aligned or oblique random trees and of an adversarial random forest</sub>
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center" valign="top">
 <a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/applications/plot_feature_effects.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/effects_widget.png" alt="The interactive view of feature effects in a notebook"></a><br>
 <sub>The interactive view of feature effects in a notebook: search, pick and compare features</sub>
 </td>
