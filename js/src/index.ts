@@ -476,6 +476,13 @@ export class BambooForest {
 
   /** Fit a model of `kind` on `x`. */
   fit(kind: ModelKind, input: Input, options: FitOptions = {}): Model {
+    if ((kind === "causal") !== (options.treatment !== undefined)) {
+      throw new BambooForestError(
+        kind === "causal"
+          ? "a causal forest needs treatment"
+          : `treatment is for causal forests, not '${kind}'`,
+      );
+    }
     const [x, texts] = unpack(input);
     const d = toDense(x);
     const [kinds, cards] = columnMeta(d.nCols, options.categorical);

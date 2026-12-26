@@ -373,6 +373,16 @@ impl CausalForest {
             .zip(&treatment_hat)
             .map(|(a, b)| a - b)
             .collect();
+        // Without treatment variation left after centring, no slope exists:
+        // every effect would be NaN.
+        let omega = |i: usize| sample_weight.map_or(1.0, |w| w[i]);
+        let total: f64 = (0..n).map(omega).sum();
+        let spread: f64 = (0..n).map(|i| omega(i) * wt[i] * wt[i]).sum();
+        ensure_data!(
+            spread > 1e-12 * total,
+            "the treatment does not vary once centred on its estimate (a constant \
+             treatment, or treatment_hat equal to it): no effect can be estimated"
+        );
 
         let binning = BinningConfig {
             seed: cfg.seed,
@@ -844,5 +854,15 @@ mod tests {
         )
         .unwrap();
         assert!(one_group.predict_with_variance(&ds, true, 1).is_err());
+        // A constant treatment, or a treatment estimate equal to it, leaves no
+        // variation to estimate a slope from.
+        let constant: Vec<f64> = y.chunks(2).flat_map(|c| [c[0], 1.0]).collect();
+        let err = CausalForest::fit(&ds, &constant, None, &small()).unwrap_err();
+        assert!(err.to_string().contains("does not vary"), "{err}");
+        let exact: Vec<f64> = y
+            .chunks(2)
+            .flat_map(|c| [c[0], c[1], f64::NAN, c[1]])
+            .collect();
+        assert!(CausalForest::fit(&ds, &exact, None, &small()).is_err());
     }
 }

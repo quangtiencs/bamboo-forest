@@ -252,6 +252,8 @@ test("causal and survival forests", () => {
   assert.ok((effect.values[2] ?? 0) - (effect.values[0] ?? 0) > 1);
   assert.ok((effect.values[1] ?? -1) > 0);
   assert.throws(() => bb.fit("causal", x, { y, treatment: [1, 0] }), /treatment/);
+  assert.throws(() => bb.fit("causal", x, { y }), /needs treatment/);
+  assert.throws(() => bb.fit("forest", x, { y, treatment }), /for causal forests/);
   cf.free();
 
   const durations = x.map(([a]) => 1 + 3 * (a ?? 0));
