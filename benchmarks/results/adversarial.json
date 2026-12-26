@@ -16,8 +16,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.6057322919368744,
-   "log_likelihood": -4.0061714607539445
+   "fit_seconds": 0.6067722500301898,
+   "n_iter": 1,
+   "log_likelihood": -4.269527558618739
   },
   {
    "part": "density",
@@ -26,7 +27,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.019555666018277407,
+   "fit_seconds": 0.019687958993017673,
+   "n_iter": null,
    "log_likelihood": -4.02925873658114
   },
   {
@@ -36,8 +38,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.5912787090055645,
-   "log_likelihood": -3.988796655550567
+   "fit_seconds": 0.6037472499301657,
+   "n_iter": 1,
+   "log_likelihood": -4.225806587620156
   },
   {
    "part": "density",
@@ -46,7 +49,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.019469749997369945,
+   "fit_seconds": 0.019679416087456048,
+   "n_iter": null,
    "log_likelihood": -4.022182778140466
   },
   {
@@ -56,8 +60,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.5894570839591324,
-   "log_likelihood": -4.006058165567624
+   "fit_seconds": 0.6032653340371326,
+   "n_iter": 1,
+   "log_likelihood": -4.250062116376407
   },
   {
    "part": "density",
@@ -66,7 +71,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.019359084079042077,
+   "fit_seconds": 0.019317040918394923,
+   "n_iter": null,
    "log_likelihood": -4.027352361307976
   },
   {
@@ -76,8 +82,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 1.3285920839989558,
-   "log_likelihood": -21.254726067073417
+   "fit_seconds": 1.3587190000107512,
+   "n_iter": 2,
+   "log_likelihood": -21.31409439983139
   },
   {
    "part": "density",
@@ -86,7 +93,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 0.10922099999152124,
+   "fit_seconds": 0.10866408294532448,
+   "n_iter": null,
    "log_likelihood": -23.945450175162993
   },
   {
@@ -96,8 +104,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 1.3432138749631122,
-   "log_likelihood": -21.260655352665218
+   "fit_seconds": 1.357489833026193,
+   "n_iter": 2,
+   "log_likelihood": -21.322554817917947
   },
   {
    "part": "density",
@@ -106,7 +115,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 0.11044070799835026,
+   "fit_seconds": 0.11022462497930974,
+   "n_iter": null,
    "log_likelihood": -23.873585753015277
   },
   {
@@ -116,8 +126,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 1.3433359580812976,
-   "log_likelihood": -21.29424079189622
+   "fit_seconds": 1.3618527089711279,
+   "n_iter": 2,
+   "log_likelihood": -21.35532506043077
   },
   {
    "part": "density",
@@ -126,7 +137,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 10,
-   "fit_seconds": 0.10933041700627655,
+   "fit_seconds": 0.11090479197446257,
+   "n_iter": null,
    "log_likelihood": -23.993590493099024
   },
   {
@@ -136,8 +148,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.6317626249510795,
-   "log_likelihood": -1.1297115601387686
+   "fit_seconds": 0.6417992080096155,
+   "n_iter": 1,
+   "log_likelihood": -1.346040299866635
   },
   {
    "part": "density",
@@ -146,7 +159,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.017171624931506813,
+   "fit_seconds": 0.016821417026221752,
+   "n_iter": null,
    "log_likelihood": -1.132329031440064
   },
   {
@@ -156,8 +170,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.6309976660413668,
-   "log_likelihood": -1.101892192896052
+   "fit_seconds": 0.6416356670670211,
+   "n_iter": 1,
+   "log_likelihood": -1.3100067085328895
   },
   {
    "part": "density",
@@ -166,7 +181,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.016730915987864137,
+   "fit_seconds": 0.016877708956599236,
+   "n_iter": null,
    "log_likelihood": -1.1016203357321381
   },
   {
@@ -176,8 +192,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.6294510409934446,
-   "log_likelihood": -1.1159665015587708
+   "fit_seconds": 0.6398889160482213,
+   "n_iter": 1,
+   "log_likelihood": -1.3473859268461095
   },
   {
    "part": "density",
@@ -186,7 +203,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 2,
-   "fit_seconds": 0.01683324994519353,
+   "fit_seconds": 0.01689279091078788,
+   "n_iter": null,
    "log_likelihood": -1.1194588667209509
   },
   {
@@ -196,8 +214,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 1.091471750056371,
-   "log_likelihood": -5.438067435976407
+   "fit_seconds": 1.105155875091441,
+   "n_iter": 2,
+   "log_likelihood": -5.590939132011671
   },
   {
    "part": "density",
@@ -206,7 +225,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 0.05501633300445974,
+   "fit_seconds": 0.05495204194448888,
+   "n_iter": null,
    "log_likelihood": -6.785949349548682
   },
   {
@@ -216,8 +236,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 1.11121187498793,
-   "log_likelihood": -5.431336063713919
+   "fit_seconds": 1.1257860839832574,
+   "n_iter": 2,
+   "log_likelihood": -5.5810953147897715
   },
   {
    "part": "density",
@@ -226,7 +247,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 0.05395858292467892,
+   "fit_seconds": 0.05304895807057619,
+   "n_iter": null,
    "log_likelihood": -6.768495259131945
   },
   {
@@ -236,8 +258,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 1.110313666984439,
-   "log_likelihood": -5.400345481576247
+   "fit_seconds": 1.1220198749797419,
+   "n_iter": 2,
+   "log_likelihood": -5.564153357885586
   },
   {
    "part": "density",
@@ -246,7 +269,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 5,
-   "fit_seconds": 0.05314245808403939,
+   "fit_seconds": 0.05242412502411753,
+   "n_iter": null,
    "log_likelihood": -6.65800797702983
   },
   {
@@ -256,8 +280,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.3718462910037488,
-   "log_likelihood": -0.10139366069000053
+   "fit_seconds": 0.38323283300269395,
+   "n_iter": 0,
+   "log_likelihood": -0.23552349157234925
   },
   {
    "part": "density",
@@ -266,7 +291,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.02568691608030349,
+   "fit_seconds": 0.025759333046153188,
+   "n_iter": null,
    "log_likelihood": -0.02482495054686214
   },
   {
@@ -276,8 +302,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.37204091693274677,
-   "log_likelihood": -0.10553934523316043
+   "fit_seconds": 0.3827115000458434,
+   "n_iter": 0,
+   "log_likelihood": -0.2432663383748117
   },
   {
    "part": "density",
@@ -286,7 +313,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.02778054098598659,
+   "fit_seconds": 0.028480624896474183,
+   "n_iter": null,
    "log_likelihood": -0.023798541937440798
   },
   {
@@ -296,8 +324,9 @@
    "model": "adversarial",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.37039249995723367,
-   "log_likelihood": -0.0882685041733886
+   "fit_seconds": 0.38187820895109326,
+   "n_iter": 0,
+   "log_likelihood": -0.22001099771821658
   },
   {
    "part": "density",
@@ -306,7 +335,8 @@
    "model": "density forest",
    "n_train": 5000,
    "dimension": 3,
-   "fit_seconds": 0.02805466705467552,
+   "fit_seconds": 0.02764591691084206,
+   "n_iter": null,
    "log_likelihood": -0.02241443594965946
   },
   {
@@ -316,8 +346,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 2.694973790901713,
-   "log_likelihood": -19.82022367263611
+   "fit_seconds": 2.7504544580588117,
+   "n_iter": 1,
+   "log_likelihood": -18.26205702114482
   },
   {
    "part": "density",
@@ -326,7 +357,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.07444791600573808,
+   "fit_seconds": 0.07373812492005527,
+   "n_iter": null,
    "log_likelihood": -32.75217667352121
   },
   {
@@ -336,8 +368,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 2.713116833008826,
-   "log_likelihood": -19.894000090160013
+   "fit_seconds": 2.751700749970041,
+   "n_iter": 1,
+   "log_likelihood": -18.219633864423958
   },
   {
    "part": "density",
@@ -346,7 +379,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.07771358406171203,
+   "fit_seconds": 0.07407887501176447,
+   "n_iter": null,
    "log_likelihood": -32.79131155780531
   },
   {
@@ -356,8 +390,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 2.706085457932204,
-   "log_likelihood": -19.663041654470202
+   "fit_seconds": 2.7479201670503244,
+   "n_iter": 1,
+   "log_likelihood": -18.061391444890738
   },
   {
    "part": "density",
@@ -366,7 +401,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.07356191601138562,
+   "fit_seconds": 0.0728635418927297,
+   "n_iter": null,
    "log_likelihood": -32.46029306755764
   },
   {
@@ -376,8 +412,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 2.5174201249610633,
-   "log_likelihood": -16.351615510193724
+   "fit_seconds": 2.554378250031732,
+   "n_iter": 1,
+   "log_likelihood": -15.089996878692624
   },
   {
    "part": "density",
@@ -386,7 +423,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.10303175006993115,
+   "fit_seconds": 0.10268120898399502,
+   "n_iter": null,
    "log_likelihood": -29.566155751318274
   },
   {
@@ -396,8 +434,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 2.504011332988739,
-   "log_likelihood": -15.979486381080548
+   "fit_seconds": 2.55804925004486,
+   "n_iter": 1,
+   "log_likelihood": -14.647385128562975
   },
   {
    "part": "density",
@@ -406,7 +445,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.1019067500019446,
+   "fit_seconds": 0.10171629197429866,
+   "n_iter": null,
    "log_likelihood": -29.013056760401337
   },
   {
@@ -416,8 +456,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 2.4960679170908406,
-   "log_likelihood": -15.82239668196862
+   "fit_seconds": 2.540400750003755,
+   "n_iter": 1,
+   "log_likelihood": -14.564003801469287
   },
   {
    "part": "density",
@@ -426,7 +467,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.10487762500997633,
+   "fit_seconds": 0.10359541606158018,
+   "n_iter": null,
    "log_likelihood": -29.095835040612112
   },
   {
@@ -436,8 +478,9 @@
    "model": "adversarial",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.10171579197049141,
-   "log_likelihood": -0.03824327660584473
+   "fit_seconds": 0.1054081249749288,
+   "n_iter": 1,
+   "log_likelihood": 2.799092984686526
   },
   {
    "part": "density",
@@ -446,7 +489,8 @@
    "model": "density forest",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.0028536670142784715,
+   "fit_seconds": 0.0027788339648395777,
+   "n_iter": null,
    "log_likelihood": -18.38326422632524
   },
   {
@@ -456,8 +500,9 @@
    "model": "adversarial",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.09984604199416935,
-   "log_likelihood": -0.17753495436970637
+   "fit_seconds": 0.10247899999376386,
+   "n_iter": 1,
+   "log_likelihood": 3.039999639493545
   },
   {
    "part": "density",
@@ -466,7 +511,8 @@
    "model": "density forest",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.0027172910049557686,
+   "fit_seconds": 0.0027220830088481307,
+   "n_iter": null,
    "log_likelihood": -18.363934850715037
   },
   {
@@ -476,8 +522,9 @@
    "model": "adversarial",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.10040645801927894,
-   "log_likelihood": -0.4502308717333698
+   "fit_seconds": 0.10354870895389467,
+   "n_iter": 1,
+   "log_likelihood": 2.6453963049825626
   },
   {
    "part": "density",
@@ -486,7 +533,8 @@
    "model": "density forest",
    "n_train": 750,
    "dimension": 7,
-   "fit_seconds": 0.002748208004049957,
+   "fit_seconds": 0.002746000071056187,
+   "n_iter": null,
    "log_likelihood": -18.803038701673266
   },
   {
@@ -496,8 +544,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 3.341502125025727,
-   "log_likelihood": 23.045734462747344
+   "fit_seconds": 3.398350958013907,
+   "n_iter": 2,
+   "log_likelihood": 24.311914127052184
   },
   {
    "part": "density",
@@ -506,7 +555,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.17769437504466623,
+   "fit_seconds": 0.18022529198788106,
+   "n_iter": null,
    "log_likelihood": 15.869776421486595
   },
   {
@@ -516,8 +566,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 3.342778957914561,
-   "log_likelihood": 23.400547932748253
+   "fit_seconds": 3.373152583022602,
+   "n_iter": 2,
+   "log_likelihood": 24.55752743042966
   },
   {
    "part": "density",
@@ -526,7 +577,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.18001979205291718,
+   "fit_seconds": 0.17987037496641278,
+   "n_iter": null,
    "log_likelihood": 15.98565501038247
   },
   {
@@ -536,8 +588,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 3.364013999933377,
-   "log_likelihood": 23.276075368462596
+   "fit_seconds": 3.3994201249442995,
+   "n_iter": 2,
+   "log_likelihood": 24.437415773788967
   },
   {
    "part": "density",
@@ -546,7 +599,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 7,
-   "fit_seconds": 0.1762924159411341,
+   "fit_seconds": 0.17716383398510516,
+   "n_iter": null,
    "log_likelihood": 15.895653530511499
   },
   {
@@ -556,8 +610,9 @@
    "model": "adversarial",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.5843039589235559,
-   "log_likelihood": -2.358440534018766
+   "fit_seconds": 0.5916187500115484,
+   "n_iter": 1,
+   "log_likelihood": -1.4858949411519007
   },
   {
    "part": "density",
@@ -566,7 +621,8 @@
    "model": "density forest",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.02971641707699746,
+   "fit_seconds": 0.029804833000525832,
+   "n_iter": null,
    "log_likelihood": -4.357520817869741
   },
   {
@@ -576,8 +632,9 @@
    "model": "adversarial",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.5777765420498326,
-   "log_likelihood": -2.4267107125668264
+   "fit_seconds": 0.5901133340084925,
+   "n_iter": 1,
+   "log_likelihood": -1.575108612448298
   },
   {
    "part": "density",
@@ -586,7 +643,8 @@
    "model": "density forest",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.030139958020299673,
+   "fit_seconds": 0.03016266704071313,
+   "n_iter": null,
    "log_likelihood": -4.3922377887103465
   },
   {
@@ -596,8 +654,9 @@
    "model": "adversarial",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.5879737499635667,
-   "log_likelihood": -2.2609315923665516
+   "fit_seconds": 0.5826126250904053,
+   "n_iter": 1,
+   "log_likelihood": -1.3791723017742366
   },
   {
    "part": "density",
@@ -606,7 +665,8 @@
    "model": "density forest",
    "n_train": 4053,
    "dimension": 5,
-   "fit_seconds": 0.030018041958101094,
+   "fit_seconds": 0.030322249978780746,
+   "n_iter": null,
    "log_likelihood": -4.359367700020621
   },
   {
@@ -616,8 +676,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 8.142950000008568,
-   "log_likelihood": 15.721772422906843
+   "fit_seconds": 8.179596874979325,
+   "n_iter": 5,
+   "log_likelihood": 17.296214961640835
   },
   {
    "part": "density",
@@ -626,7 +687,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 0.2459813340101391,
+   "fit_seconds": 0.24673858401365578,
+   "n_iter": null,
    "log_likelihood": 9.673019426221936
   },
   {
@@ -636,8 +698,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 6.636519375024363,
-   "log_likelihood": 15.561587498259538
+   "fit_seconds": 6.640477041946724,
+   "n_iter": 4,
+   "log_likelihood": 17.208020278048558
   },
   {
    "part": "density",
@@ -646,7 +709,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 0.24785862502176315,
+   "fit_seconds": 0.24666854098904878,
+   "n_iter": null,
    "log_likelihood": 9.646674403989804
   },
   {
@@ -656,8 +720,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 6.6885775830596685,
-   "log_likelihood": 15.98591906891774
+   "fit_seconds": 6.6792032500961795,
+   "n_iter": 4,
+   "log_likelihood": 17.617158042291464
   },
   {
    "part": "density",
@@ -666,7 +731,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 10,
-   "fit_seconds": 0.2517524999566376,
+   "fit_seconds": 0.25087229104246944,
+   "n_iter": null,
    "log_likelihood": 9.63020976484383
   },
   {
@@ -676,8 +742,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 2.286897834041156,
-   "log_likelihood": -15.336138626996116
+   "fit_seconds": 2.3131529160309583,
+   "n_iter": 1,
+   "log_likelihood": -15.086098404539882
   },
   {
    "part": "density",
@@ -686,7 +753,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 0.24638195894658566,
+   "fit_seconds": 0.2437067920109257,
+   "n_iter": null,
    "log_likelihood": -17.22996288577057
   },
   {
@@ -696,8 +764,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 2.2876609589438885,
-   "log_likelihood": -15.390294410054254
+   "fit_seconds": 2.3032708329847082,
+   "n_iter": 1,
+   "log_likelihood": -15.112305490015691
   },
   {
    "part": "density",
@@ -706,7 +775,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 0.24469441699329764,
+   "fit_seconds": 0.24538874998688698,
+   "n_iter": null,
    "log_likelihood": -17.756456457994588
   },
   {
@@ -716,8 +786,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 2.280092707951553,
-   "log_likelihood": -15.356807987054239
+   "fit_seconds": 2.321923917043023,
+   "n_iter": 1,
+   "log_likelihood": -15.069687786905748
   },
   {
    "part": "density",
@@ -726,7 +797,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 8,
-   "fit_seconds": 0.24430308293085545,
+   "fit_seconds": 0.2452765409834683,
+   "n_iter": null,
    "log_likelihood": -17.460901606709907
   },
   {
@@ -736,8 +808,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 12.082370457937941,
-   "log_likelihood": -26.44102072562247
+   "fit_seconds": 12.011309041990899,
+   "n_iter": 7,
+   "log_likelihood": -22.16786280512134
   },
   {
    "part": "density",
@@ -746,7 +819,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 0.3648066670866683,
+   "fit_seconds": 0.3646204579854384,
+   "n_iter": null,
    "log_likelihood": -69.24448456195738
   },
   {
@@ -756,8 +830,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 8.797623582999222,
-   "log_likelihood": -26.286796142830514
+   "fit_seconds": 8.821937792003155,
+   "n_iter": 5,
+   "log_likelihood": -22.03539645986753
   },
   {
    "part": "density",
@@ -766,7 +841,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 0.36454191606026143,
+   "fit_seconds": 0.3691469170153141,
+   "n_iter": null,
    "log_likelihood": -69.01205071796537
   },
   {
@@ -776,8 +852,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 13.64365658396855,
-   "log_likelihood": -26.105180716564174
+   "fit_seconds": 13.639118291903287,
+   "n_iter": 8,
+   "log_likelihood": -21.665595966428217
   },
   {
    "part": "density",
@@ -786,7 +863,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 20,
-   "fit_seconds": 0.36534412496257573,
+   "fit_seconds": 0.3658886249177158,
+   "n_iter": null,
    "log_likelihood": -68.88015994996493
   },
   {
@@ -796,8 +874,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 3.2401341249933466,
-   "log_likelihood": 6.410713630431866
+   "fit_seconds": 3.2900527078891173,
+   "n_iter": 2,
+   "log_likelihood": 8.225730324803394
   },
   {
    "part": "density",
@@ -806,7 +885,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.16925949999131262,
+   "fit_seconds": 0.16622141702100635,
+   "n_iter": null,
    "log_likelihood": -0.24085384013273825
   },
   {
@@ -816,8 +896,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 3.31483508402016,
-   "log_likelihood": 6.200843490094713
+   "fit_seconds": 3.3757042499491945,
+   "n_iter": 2,
+   "log_likelihood": 8.021641731852597
   },
   {
    "part": "density",
@@ -826,7 +907,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.168913708999753,
+   "fit_seconds": 0.1679502910701558,
+   "n_iter": null,
    "log_likelihood": -0.23215280155556284
   },
   {
@@ -836,8 +918,9 @@
    "model": "adversarial",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 3.2477195829851553,
-   "log_likelihood": 6.35497715008226
+   "fit_seconds": 3.3219929160550237,
+   "n_iter": 2,
+   "log_likelihood": 8.197100519245955
   },
   {
    "part": "density",
@@ -846,7 +929,8 @@
    "model": "density forest",
    "n_train": 15000,
    "dimension": 6,
-   "fit_seconds": 0.16638920805417,
+   "fit_seconds": 0.1646193340420723,
+   "n_iter": null,
    "log_likelihood": -0.176107376017402
   },
   {
@@ -856,8 +940,9 @@
    "model": "adversarial",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 2.4174168340396136,
-   "log_likelihood": 0.8869284583027641
+   "fit_seconds": 2.4753317499998957,
+   "n_iter": 2,
+   "log_likelihood": 6.6287981643580345
   },
   {
    "part": "density",
@@ -866,7 +951,8 @@
    "model": "density forest",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 0.09548120794352144,
+   "fit_seconds": 0.0950719170505181,
+   "n_iter": null,
    "log_likelihood": -14.940741061598318
   },
   {
@@ -876,8 +962,9 @@
    "model": "adversarial",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 2.420048875035718,
-   "log_likelihood": 0.5664458121482712
+   "fit_seconds": 2.453117166995071,
+   "n_iter": 2,
+   "log_likelihood": 6.395342982204999
   },
   {
    "part": "density",
@@ -886,7 +973,8 @@
    "model": "density forest",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 0.09473754197824746,
+   "fit_seconds": 0.09511466592084616,
+   "n_iter": null,
    "log_likelihood": -15.058884381053868
   },
   {
@@ -896,8 +984,9 @@
    "model": "adversarial",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 2.42993124993518,
-   "log_likelihood": 1.0392464679058107
+   "fit_seconds": 2.4648224170086905,
+   "n_iter": 2,
+   "log_likelihood": 6.656352764569362
   },
   {
    "part": "density",
@@ -906,7 +995,8 @@
    "model": "density forest",
    "n_train": 13034,
    "dimension": 8,
-   "fit_seconds": 0.09477233397774398,
+   "fit_seconds": 0.09317829192150384,
+   "n_iter": null,
    "log_likelihood": -15.01428510663812
   },
   {
@@ -916,8 +1006,9 @@
    "model": "adversarial",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.6947199160931632,
-   "log_likelihood": 15.297601638644679
+   "fit_seconds": 0.7072216250235215,
+   "n_iter": 2,
+   "log_likelihood": 15.860810721984112
   },
   {
    "part": "density",
@@ -926,7 +1017,8 @@
    "model": "density forest",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.046974999946542084,
+   "fit_seconds": 0.046986375004053116,
+   "n_iter": null,
    "log_likelihood": 11.948007695511652
   },
   {
@@ -936,8 +1028,9 @@
    "model": "adversarial",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.6700880840653554,
-   "log_likelihood": 14.983983574078401
+   "fit_seconds": 0.6852762911003083,
+   "n_iter": 2,
+   "log_likelihood": 15.517171557902854
   },
   {
    "part": "density",
@@ -946,7 +1039,8 @@
    "model": "density forest",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.0464685830520466,
+   "fit_seconds": 0.04622312495484948,
+   "n_iter": null,
    "log_likelihood": 11.844855923056857
   },
   {
@@ -956,8 +1050,9 @@
    "model": "adversarial",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.6768278339877725,
-   "log_likelihood": 15.060178386855563
+   "fit_seconds": 0.6905089160427451,
+   "n_iter": 2,
+   "log_likelihood": 15.660763816656004
   },
   {
    "part": "density",
@@ -966,7 +1061,8 @@
    "model": "density forest",
    "n_train": 3132,
    "dimension": 7,
-   "fit_seconds": 0.044612167053855956,
+   "fit_seconds": 0.044055750011466444,
+   "n_iter": null,
    "log_likelihood": 11.830289871520469
   },
   {
@@ -978,8 +1074,8 @@
    "dimension": 14,
    "categorical": 8,
    "missing_share": 0.009485714285714287,
-   "fit_seconds": 4.311075292062014,
-   "log_likelihood": -28.543428961353445,
+   "fit_seconds": 4.426284707966261,
+   "log_likelihood": -26.688681172922376,
    "zero_density_share": 0.0
   },
   {
@@ -991,8 +1087,8 @@
    "dimension": 14,
    "categorical": 8,
    "missing_share": 0.009476190476190477,
-   "fit_seconds": 4.274831249960698,
-   "log_likelihood": -28.45200448957585,
+   "fit_seconds": 4.368549249949865,
+   "log_likelihood": -26.651853098031896,
    "zero_density_share": 0.0
   },
   {
@@ -1004,8 +1100,8 @@
    "dimension": 14,
    "categorical": 8,
    "missing_share": 0.00919047619047619,
-   "fit_seconds": 4.226117167039774,
-   "log_likelihood": -28.45124173620634,
+   "fit_seconds": 4.3421842500101775,
+   "log_likelihood": -26.61546877563467,
    "zero_density_share": 0.0
   },
   {
@@ -1017,8 +1113,8 @@
    "dimension": 16,
    "categorical": 9,
    "missing_share": 0.0,
-   "fit_seconds": 2.745499499957077,
-   "log_likelihood": -25.266698836905785,
+   "fit_seconds": 2.786144250072539,
+   "log_likelihood": -24.29262757465665,
    "zero_density_share": 0.0
   },
   {
@@ -1030,8 +1126,8 @@
    "dimension": 16,
    "categorical": 9,
    "missing_share": 0.0,
-   "fit_seconds": 2.757142458925955,
-   "log_likelihood": -24.587379436109053,
+   "fit_seconds": 2.8113135839812458,
+   "log_likelihood": -23.699575746015082,
    "zero_density_share": 0.0
   },
   {
@@ -1043,8 +1139,8 @@
    "dimension": 16,
    "categorical": 9,
    "missing_share": 0.0,
-   "fit_seconds": 2.713930625002831,
-   "log_likelihood": -24.73750560196724,
+   "fit_seconds": 2.758845124975778,
+   "log_likelihood": -23.767725283414737,
    "zero_density_share": 0.0
   },
   {
@@ -1056,8 +1152,8 @@
    "dimension": 20,
    "categorical": 13,
    "missing_share": 0.0,
-   "fit_seconds": 0.12359000009018928,
-   "log_likelihood": -18.80066005436433,
+   "fit_seconds": 0.1265277499333024,
+   "log_likelihood": -15.314424679329358,
    "zero_density_share": 0.0
   },
   {
@@ -1069,8 +1165,8 @@
    "dimension": 20,
    "categorical": 13,
    "missing_share": 0.0,
-   "fit_seconds": 0.12411845906171948,
-   "log_likelihood": -18.77827409620613,
+   "fit_seconds": 0.12632058293092996,
+   "log_likelihood": -15.109243643798983,
    "zero_density_share": 0.0
   },
   {
@@ -1082,8 +1178,8 @@
    "dimension": 20,
    "categorical": 13,
    "missing_share": 0.0,
-   "fit_seconds": 0.12308074999600649,
-   "log_likelihood": -19.197495091310913,
+   "fit_seconds": 0.12601399992126971,
+   "log_likelihood": -15.657435946316593,
    "zero_density_share": 0.0
   },
   {
@@ -1095,8 +1191,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 3.3185955829685554,
-   "log_likelihood": 21.131634923133202,
+   "fit_seconds": 3.3718952500494197,
+   "log_likelihood": 22.518700441009692,
    "zero_density_share": 0.0
   },
   {
@@ -1108,8 +1204,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 3.3166136250365525,
-   "log_likelihood": 21.497662208120833,
+   "fit_seconds": 3.368016624939628,
+   "log_likelihood": 22.804260441939782,
    "zero_density_share": 0.0
   },
   {
@@ -1121,8 +1217,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 3.300894833053462,
-   "log_likelihood": 21.39510396809298,
+   "fit_seconds": 3.3513707499951124,
+   "log_likelihood": 22.701770855504215,
    "zero_density_share": 0.0
   },
   {
@@ -1134,8 +1230,8 @@
    "dimension": 5,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 0.5810603749705479,
-   "log_likelihood": -2.358440534018766,
+   "fit_seconds": 0.5897836670046672,
+   "log_likelihood": -1.4858949411519007,
    "zero_density_share": 0.0
   },
   {
@@ -1147,8 +1243,8 @@
    "dimension": 5,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 0.5763956250157207,
-   "log_likelihood": -2.4267107125668264,
+   "fit_seconds": 0.5855510419933125,
+   "log_likelihood": -1.575108612448298,
    "zero_density_share": 0.0
   },
   {
@@ -1160,8 +1256,8 @@
    "dimension": 5,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 0.5817469999892637,
-   "log_likelihood": -2.2609315923665516,
+   "fit_seconds": 0.5827215419849381,
+   "log_likelihood": -1.3791723017742366,
    "zero_density_share": 0.0
   },
   {
@@ -1173,8 +1269,8 @@
    "dimension": 54,
    "categorical": 44,
    "missing_share": 0.0,
-   "fit_seconds": 13.874363083043136,
-   "log_likelihood": 11.59738495203916,
+   "fit_seconds": 13.929371749982238,
+   "log_likelihood": 13.005534287711589,
    "zero_density_share": 0.0
   },
   {
@@ -1186,7 +1282,7 @@
    "dimension": 54,
    "categorical": 44,
    "missing_share": 0.0,
-   "fit_seconds": 16.34270170808304,
+   "fit_seconds": 16.464839333086275,
    "log_likelihood": -Infinity,
    "zero_density_share": 0.0004
   },
@@ -1199,8 +1295,8 @@
    "dimension": 54,
    "categorical": 44,
    "missing_share": 0.0,
-   "fit_seconds": 16.384768459014595,
-   "log_likelihood": 11.618916278774623,
+   "fit_seconds": 16.51246999995783,
+   "log_likelihood": 13.070106917966587,
    "zero_density_share": 0.0
   },
   {
@@ -1212,8 +1308,8 @@
    "dimension": 8,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 2.272738500032574,
-   "log_likelihood": -15.336138626996116,
+   "fit_seconds": 2.3211875840788707,
+   "log_likelihood": -15.086098404539882,
    "zero_density_share": 0.0
   },
   {
@@ -1225,8 +1321,8 @@
    "dimension": 8,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 2.267112832982093,
-   "log_likelihood": -15.390294410054254,
+   "fit_seconds": 2.3107283329591155,
+   "log_likelihood": -15.112305490015691,
    "zero_density_share": 0.0
   },
   {
@@ -1238,8 +1334,8 @@
    "dimension": 8,
    "categorical": 0,
    "missing_share": 0.0,
-   "fit_seconds": 2.2613461249275133,
-   "log_likelihood": -15.356807987054239,
+   "fit_seconds": 2.306843459024094,
+   "log_likelihood": -15.069687786905748,
    "zero_density_share": 0.0
   },
   {
@@ -1251,8 +1347,8 @@
    "dimension": 21,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 9.762396667036228,
-   "log_likelihood": -30.92892480628873,
+   "fit_seconds": 9.74482162494678,
+   "log_likelihood": -26.12887552515498,
    "zero_density_share": 0.0
   },
   {
@@ -1264,8 +1360,8 @@
    "dimension": 21,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 11.26553541701287,
-   "log_likelihood": -30.371650701130257,
+   "fit_seconds": 11.252329625072889,
+   "log_likelihood": -25.54929480684156,
    "zero_density_share": 0.0
   },
   {
@@ -1277,8 +1373,8 @@
    "dimension": 21,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 11.322013417026028,
-   "log_likelihood": -30.451758130303187,
+   "fit_seconds": 11.310619374969974,
+   "log_likelihood": -25.65753796494915,
    "zero_density_share": 0.0
   },
   {
@@ -1290,8 +1386,8 @@
    "dimension": 9,
    "categorical": 3,
    "missing_share": 0.0,
-   "fit_seconds": 3.4279531670035794,
-   "log_likelihood": -0.43955394844183127,
+   "fit_seconds": 3.4905903328908607,
+   "log_likelihood": 1.4486216732109554,
    "zero_density_share": 0.0
   },
   {
@@ -1303,8 +1399,8 @@
    "dimension": 9,
    "categorical": 3,
    "missing_share": 0.0,
-   "fit_seconds": 3.411345375003293,
-   "log_likelihood": -0.42671906501206974,
+   "fit_seconds": 3.472240291070193,
+   "log_likelihood": 1.3764172671071115,
    "zero_density_share": 0.0
   },
   {
@@ -1316,8 +1412,8 @@
    "dimension": 9,
    "categorical": 3,
    "missing_share": 0.0,
-   "fit_seconds": 3.4000553330406547,
-   "log_likelihood": -0.20271459891874619,
+   "fit_seconds": 3.454128292039968,
+   "log_likelihood": 1.5622327155852374,
    "zero_density_share": 0.0
   },
   {
@@ -1329,8 +1425,8 @@
    "dimension": 12,
    "categorical": 4,
    "missing_share": 0.0,
-   "fit_seconds": 2.635247625061311,
-   "log_likelihood": -0.8230983499945399,
+   "fit_seconds": 2.6876584579003975,
+   "log_likelihood": 4.859821303994237,
    "zero_density_share": 0.0
   },
   {
@@ -1342,8 +1438,8 @@
    "dimension": 12,
    "categorical": 4,
    "missing_share": 0.0,
-   "fit_seconds": 2.6131450830725953,
-   "log_likelihood": -1.0957948529728279,
+   "fit_seconds": 2.6615451249526814,
+   "log_likelihood": 4.699121703027187,
    "zero_density_share": 0.0
   },
   {
@@ -1355,8 +1451,8 @@
    "dimension": 12,
    "categorical": 4,
    "missing_share": 0.0,
-   "fit_seconds": 2.6326592080295086,
-   "log_likelihood": -1.1222906924397127,
+   "fit_seconds": 2.663500916911289,
+   "log_likelihood": 4.492390463079382,
    "zero_density_share": 0.0
   },
   {
@@ -1368,8 +1464,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 0.6606208749581128,
-   "log_likelihood": 14.261557356243502,
+   "fit_seconds": 0.6776322909863666,
+   "log_likelihood": 14.815144388470582,
    "zero_density_share": 0.0
   },
   {
@@ -1381,8 +1477,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 0.6594405000796542,
-   "log_likelihood": 14.030768513672344,
+   "fit_seconds": 0.6722766669699922,
+   "log_likelihood": 14.548449242575789,
    "zero_density_share": 0.0
   },
   {
@@ -1394,8 +1490,8 @@
    "dimension": 8,
    "categorical": 1,
    "missing_share": 0.0,
-   "fit_seconds": 0.6664657910587266,
-   "log_likelihood": 13.457787274263477,
+   "fit_seconds": 0.6766196670942008,
+   "log_likelihood": 14.24618356333203,
    "zero_density_share": 0.0
   },
   {
@@ -1404,7 +1500,7 @@
    "seed": 0,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 1.6600824892520905e-07,
+   "generate_seconds": 1.25030055642128e-07,
    "accuracy": 0.8466,
    "auc": 0.8928006430555396
   },
@@ -1414,7 +1510,7 @@
    "seed": 0,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.019866792019456625,
+   "generate_seconds": 0.019999000011011958,
    "accuracy": 0.755,
    "auc": 0.48256036825364257
   },
@@ -1424,9 +1520,9 @@
    "seed": 0,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 4.280972459004261,
-   "accuracy": 0.8338,
-   "auc": 0.8833114397918028
+   "generate_seconds": 4.347977375029586,
+   "accuracy": 0.8388,
+   "auc": 0.875341556933672
   },
   {
    "part": "synthesis",
@@ -1434,7 +1530,7 @@
    "seed": 1,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 1.25030055642128e-07,
+   "generate_seconds": 1.6705598682165146e-07,
    "accuracy": 0.8572,
    "auc": 0.9089695806325675
   },
@@ -1444,7 +1540,7 @@
    "seed": 1,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.019762499956414104,
+   "generate_seconds": 0.019754458917304873,
    "accuracy": 0.7534,
    "auc": 0.5552513891310069
   },
@@ -1454,9 +1550,9 @@
    "seed": 1,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 4.284321042010561,
-   "accuracy": 0.848,
-   "auc": 0.8890512460033968
+   "generate_seconds": 4.338145415997133,
+   "accuracy": 0.845,
+   "auc": 0.8892010461262858
   },
   {
    "part": "synthesis",
@@ -1464,7 +1560,7 @@
    "seed": 2,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 1.25030055642128e-07,
+   "generate_seconds": 2.9103830456733704e-07,
    "accuracy": 0.8574,
    "auc": 0.9018418111868608
   },
@@ -1474,7 +1570,7 @@
    "seed": 2,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.019658250035718083,
+   "generate_seconds": 0.019538332941010594,
    "accuracy": 0.7452,
    "auc": 0.49039233049920056
   },
@@ -1484,9 +1580,9 @@
    "seed": 2,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 4.300237708026543,
-   "accuracy": 0.8272,
-   "auc": 0.8781054933644079
+   "generate_seconds": 4.365329040912911,
+   "accuracy": 0.8414,
+   "auc": 0.884711503029313
   },
   {
    "part": "synthesis",
@@ -1494,7 +1590,7 @@
    "seed": 0,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 2.0803418010473251e-07,
+   "generate_seconds": 1.2491364032030106e-07,
    "accuracy": 0.9086,
    "auc": 0.9230604597905528
   },
@@ -1504,7 +1600,7 @@
    "seed": 0,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.018439540988765657,
+   "generate_seconds": 0.018214415991678834,
    "accuracy": 0.8816,
    "auc": 0.6447646248221907
   },
@@ -1514,9 +1610,9 @@
    "seed": 0,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 2.830943541950546,
-   "accuracy": 0.8906,
-   "auc": 0.8758286913842155
+   "generate_seconds": 2.830186416977085,
+   "accuracy": 0.8902,
+   "auc": 0.8845687509197038
   },
   {
    "part": "synthesis",
@@ -1524,7 +1620,7 @@
    "seed": 1,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 8.300412446260452e-08,
+   "generate_seconds": 1.2491364032030106e-07,
    "accuracy": 0.907,
    "auc": 0.9392790859915633
   },
@@ -1534,7 +1630,7 @@
    "seed": 1,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.01838016603142023,
+   "generate_seconds": 0.01823608297854662,
    "accuracy": 0.8768,
    "auc": 0.6608944346028061
   },
@@ -1544,9 +1640,9 @@
    "seed": 1,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 2.8034572079777718,
-   "accuracy": 0.8878,
-   "auc": 0.901609083206939
+   "generate_seconds": 2.856430875021033,
+   "accuracy": 0.8888,
+   "auc": 0.9035947942340505
   },
   {
    "part": "synthesis",
@@ -1554,7 +1650,7 @@
    "seed": 2,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 1.25030055642128e-07,
+   "generate_seconds": 2.0803418010473251e-07,
    "accuracy": 0.9006,
    "auc": 0.9220399192111204
   },
@@ -1564,7 +1660,7 @@
    "seed": 2,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.018495625001378357,
+   "generate_seconds": 0.01839250000193715,
    "accuracy": 0.886,
    "auc": 0.6366221139756841
   },
@@ -1574,9 +1670,9 @@
    "seed": 2,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 2.785556291928515,
-   "accuracy": 0.8904,
-   "auc": 0.8885137222288226
+   "generate_seconds": 2.8237303330097347,
+   "accuracy": 0.8908,
+   "auc": 0.8901362322284266
   },
   {
    "part": "synthesis",
@@ -1584,7 +1680,7 @@
    "seed": 0,
    "generator": "real",
    "n_train": 750,
-   "generate_seconds": 1.25030055642128e-07,
+   "generate_seconds": 2.9103830456733704e-07,
    "accuracy": 0.764,
    "auc": 0.7742628992628993
   },
@@ -1594,7 +1690,7 @@
    "seed": 0,
    "generator": "marginals",
    "n_train": 750,
-   "generate_seconds": 0.003354332991875708,
+   "generate_seconds": 0.0032991250045597553,
    "accuracy": 0.692,
    "auc": 0.503301597051597
   },
@@ -1604,9 +1700,9 @@
    "seed": 0,
    "generator": "adversarial",
    "n_train": 750,
-   "generate_seconds": 0.1289958329871297,
-   "accuracy": 0.728,
-   "auc": 0.6924140049140048
+   "generate_seconds": 0.1323034999659285,
+   "accuracy": 0.712,
+   "auc": 0.7214373464373464
   },
   {
    "part": "synthesis",
@@ -1614,7 +1710,7 @@
    "seed": 1,
    "generator": "real",
    "n_train": 750,
-   "generate_seconds": 1.6705598682165146e-07,
+   "generate_seconds": 1.6693957149982452e-07,
    "accuracy": 0.78,
    "auc": 0.782516891891892
   },
@@ -1624,7 +1720,7 @@
    "seed": 1,
    "generator": "marginals",
    "n_train": 750,
-   "generate_seconds": 0.0032276249257847667,
+   "generate_seconds": 0.0032226248877123,
    "accuracy": 0.712,
    "auc": 0.5727886977886978
   },
@@ -1634,9 +1730,9 @@
    "seed": 1,
    "generator": "adversarial",
    "n_train": 750,
-   "generate_seconds": 0.12801562494132668,
-   "accuracy": 0.728,
-   "auc": 0.6730651105651105
+   "generate_seconds": 0.1311760840471834,
+   "accuracy": 0.724,
+   "auc": 0.659781941031941
   },
   {
    "part": "synthesis",
@@ -1644,7 +1740,7 @@
    "seed": 2,
    "generator": "real",
    "n_train": 750,
-   "generate_seconds": 1.25030055642128e-07,
+   "generate_seconds": 0.0,
    "accuracy": 0.724,
    "auc": 0.795933734939759
   },
@@ -1654,7 +1750,7 @@
    "seed": 2,
    "generator": "marginals",
    "n_train": 750,
-   "generate_seconds": 0.003224042011424899,
+   "generate_seconds": 0.0032930830493569374,
    "accuracy": 0.66,
    "auc": 0.4950516351118761
   },
@@ -1664,9 +1760,9 @@
    "seed": 2,
    "generator": "adversarial",
    "n_train": 750,
-   "generate_seconds": 0.1280537920538336,
-   "accuracy": 0.672,
-   "auc": 0.7010542168674699
+   "generate_seconds": 0.13068804191425443,
+   "accuracy": 0.712,
+   "auc": 0.7647375215146299
   },
   {
    "part": "synthesis",
@@ -1674,7 +1770,7 @@
    "seed": 0,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 2.0908191800117493e-07,
+   "generate_seconds": 1.25030055642128e-07,
    "accuracy": 0.8858,
    "auc": 0.9519282096492027
   },
@@ -1684,7 +1780,7 @@
    "seed": 0,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.0015847909962758422,
+   "generate_seconds": 0.0015408749459311366,
    "accuracy": 0.5696,
    "auc": 0.5285119850351622
   },
@@ -1694,9 +1790,9 @@
    "seed": 0,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 3.637549916980788,
-   "accuracy": 0.798,
-   "auc": 0.8759904838879758
+   "generate_seconds": 3.6811465000500903,
+   "accuracy": 0.8054,
+   "auc": 0.889426776894364
   },
   {
    "part": "synthesis",
@@ -1714,7 +1810,7 @@
    "seed": 1,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.0016052500577643514,
+   "generate_seconds": 0.001548083033412695,
    "accuracy": 0.537,
    "auc": 0.4653876592614658
   },
@@ -1724,9 +1820,9 @@
    "seed": 1,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 3.6811345000751317,
-   "accuracy": 0.793,
-   "auc": 0.875325235038045
+   "generate_seconds": 3.7191123749362305,
+   "accuracy": 0.8048,
+   "auc": 0.8833395881673565
   },
   {
    "part": "synthesis",
@@ -1734,7 +1830,7 @@
    "seed": 2,
    "generator": "real",
    "n_train": 15000,
-   "generate_seconds": 8.300412446260452e-08,
+   "generate_seconds": 1.25030055642128e-07,
    "accuracy": 0.873,
    "auc": 0.9461778799276573
   },
@@ -1744,7 +1840,7 @@
    "seed": 2,
    "generator": "marginals",
    "n_train": 15000,
-   "generate_seconds": 0.0015508329961448908,
+   "generate_seconds": 0.0015536670107394457,
    "accuracy": 0.5476,
    "auc": 0.5076523274932676
   },
@@ -1754,9 +1850,9 @@
    "seed": 2,
    "generator": "adversarial",
    "n_train": 15000,
-   "generate_seconds": 3.6749501670710742,
-   "accuracy": 0.796,
-   "auc": 0.876338977954801
+   "generate_seconds": 3.7215119580505416,
+   "accuracy": 0.8008,
+   "auc": 0.8815614322172575
   },
   {
    "part": "synthesis",
@@ -1764,7 +1860,7 @@
    "seed": 0,
    "generator": "real",
    "n_train": 4053,
-   "generate_seconds": 1.2491364032030106e-07,
+   "generate_seconds": 8.393544703722e-08,
    "accuracy": 0.8911917098445595,
    "auc": 0.9529114277289863
   },
@@ -1774,7 +1870,7 @@
    "seed": 0,
    "generator": "marginals",
    "n_train": 4053,
-   "generate_seconds": 0.0007895840099081397,
+   "generate_seconds": 0.0007827079389244318,
    "accuracy": 0.6846780162842339,
    "auc": 0.5216441839893852
   },
@@ -1784,9 +1880,9 @@
    "seed": 0,
    "generator": "adversarial",
    "n_train": 4053,
-   "generate_seconds": 0.5730846669757739,
-   "accuracy": 0.8060695780903034,
-   "auc": 0.8809523809523809
+   "generate_seconds": 0.5795202919980511,
+   "accuracy": 0.8349370836417469,
+   "auc": 0.9027834818137781
   },
   {
    "part": "synthesis",
@@ -1794,7 +1890,7 @@
    "seed": 1,
    "generator": "real",
    "n_train": 4053,
-   "generate_seconds": 1.2491364032030106e-07,
+   "generate_seconds": 8.300412446260452e-08,
    "accuracy": 0.9045151739452257,
    "auc": 0.9630207701677327
   },
@@ -1804,7 +1900,7 @@
    "seed": 1,
    "generator": "marginals",
    "n_train": 4053,
-   "generate_seconds": 0.0007546250708401203,
+   "generate_seconds": 0.0007490840507671237,
    "accuracy": 0.6972612879348631,
    "auc": 0.40541769708985637
   },
@@ -1814,9 +1910,9 @@
    "seed": 1,
    "generator": "adversarial",
    "n_train": 4053,
-   "generate_seconds": 0.570066999993287,
-   "accuracy": 0.8282753515914137,
-   "auc": 0.9133627212663528
+   "generate_seconds": 0.5812337080715224,
+   "accuracy": 0.8490007401924501,
+   "auc": 0.9206103972116616
   },
   {
    "part": "synthesis",
@@ -1824,7 +1920,7 @@
    "seed": 2,
    "generator": "real",
    "n_train": 4053,
-   "generate_seconds": 2.0803418010473251e-07,
+   "generate_seconds": 8.300412446260452e-08,
    "accuracy": 0.8971132494448557,
    "auc": 0.9533385909568874
   },
@@ -1834,7 +1930,7 @@
    "seed": 2,
    "generator": "marginals",
    "n_train": 4053,
-   "generate_seconds": 0.0007565000560134649,
+   "generate_seconds": 0.0007659579860046506,
    "accuracy": 0.6980014803849001,
    "auc": 0.5542744479495268
   },
@@ -1844,9 +1940,9 @@
    "seed": 2,
    "generator": "adversarial",
    "n_train": 4053,
-   "generate_seconds": 0.5735912080854177,
-   "accuracy": 0.8341968911917098,
-   "auc": 0.8939708201892744
+   "generate_seconds": 0.5836839999537915,
+   "accuracy": 0.8238341968911918,
+   "auc": 0.8953154574132491
   }
  ]
 }

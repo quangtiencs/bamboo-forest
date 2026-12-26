@@ -16,12 +16,17 @@ generators: the real training rows themselves (the ceiling), every column
 resampled independently (the product of the marginals, the floor), and the
 adversarial random forest.
 
+Tuning (``--tuning``): the same density and synthesis measures for settings
+other than the defaults: fewer trees, fewer refits, an earlier stop or larger
+leaves for the density (on the real datasets slowest to fit), smaller or larger
+leaves for the synthetic data.
+
 Usage::
 
-    .venv/bin/python benchmarks/adversarial.py [--quick] [--only NAME ...]
+    .venv/bin/python benchmarks/adversarial.py [--quick] [--tuning] [--only NAME ...]
 
-Results go to ``benchmarks/results/adversarial.json``;
-``docs/algorithms/unsupervised.rst`` quotes them.
+Results go to ``benchmarks/results/adversarial.json`` (with ``--tuning``,
+``adversarial_tuning.json``); ``docs/algorithms/unsupervised.rst`` quotes them.
 """
 
 from __future__ import annotations
@@ -43,7 +48,17 @@ from unsupervised_oblique import DENSITY_SIMULATED, density_split
 
 import bamboo_forest
 
-OUT = Path(__file__).parent / "results" / "adversarial.json"
+RESULTS = Path(__file__).parent / "results"
+SPEED = {
+    "default": {},
+    "20 trees": {"n_estimators": 20},
+    "20 trees, min_samples_leaf=5": {"n_estimators": 20, "min_samples_leaf": 5},
+    "max_iter=2": {"max_iter": 2},
+    "delta=0.05": {"delta": 0.05},
+    "min_samples_leaf=5": {"min_samples_leaf": 5},
+}
+SPEED_DATASETS = ["adult", "electricity", "covertype (100k)", "house_sales", "diamonds"]
+LEAVES = {f"min_samples_leaf={m}": {"min_samples_leaf": m} for m in (1, 2, 5, 10)}
 SEEDS = (0, 1, 2)
 MAX_ROWS = 20_000
 BINARY = [n for n, (_, _, task) in REAL.items() if task == "binary" and n != "amazon"]
@@ -51,14 +66,26 @@ MIXED = [n for n in REAL if n != "amazon"]
 
 
 def density_rows(name: str, seed: int) -> list[dict[str, Any]]:
+    models: dict[str, Any] = {
+        "adversarial": bamboo_forest.AdversarialRandomForest(),
+        "density forest": bamboo_forest.DensityForest(),
+    }
+    return density_of(name, seed, models)
+
+
+def speed_rows(name: str, seed: int) -> list[dict[str, Any]]:
+    models: dict[str, Any] = {
+        label: bamboo_forest.AdversarialRandomForest(**params) for label, params in SPEED.items()
+    }
+    return density_of(name, seed, models)
+
+
+def density_of(name: str, seed: int, models: dict[str, Any]) -> list[dict[str, Any]]:
     tr, te = density_split(name, seed)
     if tr.shape[1] < 2:
         return []
     rows = []
-    for label, model in (
-        ("adversarial", bamboo_forest.AdversarialRandomForest()),
-        ("density forest", bamboo_forest.DensityForest()),
-    ):
+    for label, model in models.items():
         start = time.perf_counter()
         model.fit(tr)
         rows.append(
@@ -70,6 +97,7 @@ def density_rows(name: str, seed: int) -> list[dict[str, Any]]:
                 "n_train": len(tr),
                 "dimension": tr.shape[1],
                 "fit_seconds": time.perf_counter() - start,
+                "n_iter": getattr(model, "n_iter_", None),
                 "log_likelihood": float(np.mean(model.score_samples(te))),
             }
         )
@@ -117,6 +145,16 @@ def marginals(frame: pd.DataFrame, n: int, seed: int) -> pd.DataFrame:
 
 
 def synthesis_rows(name: str, seed: int) -> list[dict[str, Any]]:
+    return synthesis_of(name, seed, {"real": None, "marginals": None, "adversarial": {}})
+
+
+def leaf_rows(name: str, seed: int) -> list[dict[str, Any]]:
+    return synthesis_of(name, seed, LEAVES)
+
+
+def synthesis_of(
+    name: str, seed: int, generators: dict[str, dict[str, Any] | None]
+) -> list[dict[str, Any]]:
     X, y, _ = load(name)
     frame = X.copy()
     frame["target"] = pd.Categorical(y)
@@ -124,14 +162,15 @@ def synthesis_rows(name: str, seed: int) -> list[dict[str, Any]]:
     tr, te = train_test_split(frame, test_size=0.25, random_state=seed)
     y_test = te["target"].cat.codes.to_numpy()
     rows = []
-    for label in ("real", "marginals", "adversarial"):
+    for label, params in generators.items():
         start = time.perf_counter()
         if label == "real":
             synth = tr
         elif label == "marginals":
             synth = marginals(tr, len(tr), seed)
         else:
-            synth = bamboo_forest.AdversarialRandomForest().fit(tr).sample(len(tr))
+            arf = bamboo_forest.AdversarialRandomForest(**(params or {}))
+            synth = arf.fit(tr).sample(len(tr))
         seconds = time.perf_counter() - start
         synth = synth[synth["target"].notna()]
         clf = bamboo_forest.RandomForestClassifier(random_state=seed)
@@ -156,11 +195,18 @@ def synthesis_rows(name: str, seed: int) -> list[dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--quick", action="store_true", help="one seed")
+    parser.add_argument("--tuning", action="store_true", help="settings other than the defaults")
     parser.add_argument("--only", nargs="*", help="dataset names")
     args = parser.parse_args()
-    jobs = [(density_rows, n) for n in [*DENSITY_SIMULATED, *MIXED]]
-    jobs += [(mixed_rows, n) for n in MIXED]
-    jobs += [(synthesis_rows, n) for n in BINARY]
+    if args.tuning:
+        out = RESULTS / "adversarial_tuning.json"
+        jobs = [(speed_rows, n) for n in SPEED_DATASETS]
+        jobs += [(leaf_rows, n) for n in BINARY]
+    else:
+        out = RESULTS / "adversarial.json"
+        jobs = [(density_rows, n) for n in [*DENSITY_SIMULATED, *MIXED]]
+        jobs += [(mixed_rows, n) for n in MIXED]
+        jobs += [(synthesis_rows, n) for n in BINARY]
     if args.only:
         jobs = [(f, n) for f, n in jobs if n in args.only]
     rows = []
@@ -171,7 +217,7 @@ def main() -> None:
                 rows.append(row)
     if args.quick or args.only:
         return
-    OUT.write_text(
+    out.write_text(
         json.dumps(
             {
                 "machine": machine(),

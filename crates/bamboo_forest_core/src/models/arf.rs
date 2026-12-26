@@ -88,7 +88,7 @@ impl Default for ArfConfig {
     fn default() -> Self {
         Self {
             n_trees: 100,
-            min_samples_leaf: 5,
+            min_samples_leaf: 2,
             max_features: MaxFeatures::Sqrt,
             max_iter: 10,
             delta: 0.0,
@@ -983,7 +983,8 @@ mod tests {
     fn fits_mixed_data_and_its_density_integrates_to_one() {
         let (a, b, c) = mixed(2000, 3);
         let ds = dataset(&a, &b, &c);
-        let m = AdversarialForest::fit(&ds, &ArfConfig::default()).unwrap();
+        let cfg = ArfConfig::default();
+        let m = AdversarialForest::fit(&ds, &cfg).unwrap();
         assert!(!m.accuracies.is_empty());
         assert!(m.accuracies[0] > 0.6, "{:?}", m.accuracies);
         // Every pruned leaf has enough real rows, and coverages sum to one.
@@ -994,7 +995,7 @@ mod tests {
             assert!(
                 t.nodes
                     .iter()
-                    .all(|n| n.split.is_some() || n.n_samples >= 5)
+                    .all(|n| n.split.is_some() || n.n_samples as usize >= cfg.min_samples_leaf)
             );
             let total: f64 = block.chunks(m.width).map(|l| l[0]).sum();
             assert!((total - 1.0).abs() < 1e-12);

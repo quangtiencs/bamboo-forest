@@ -195,7 +195,12 @@ at prediction time; they are not planned.
 On the digits (1 347 training and 450 test images), a 5-nearest-neighbour
 classifier on 10 components reaches 0.916 accuracy with the default totally
 random trees (0.533 on 2 components), 0.962 with a supervised random forest of
-200 trees (0.822 on 2), against 0.980 on the 64 raw pixels. Deeper totally random
+200 trees (0.822 on 2), against 0.980 on the 64 raw pixels. An adversarial
+random forest, also unsupervised (``ForestSpectralEmbedding(AdversarialRandomForest())``),
+reaches 0.936: its trees split where the data differ from synthetic rows, so
+its leaves follow the data more closely than totally random ones, for six to
+nine times the fit time (1.0 s against 0.17 s; 4.0 s against 0.46 s on 15 000
+california rows of 8 features). Deeper totally random
 trees make sparser kernels and worse embeddings (0.876 at depth 8, 0.609 at depth
 20, 100 trees), so the default keeps ``RandomTreesEmbedding``'s depth 5. Fitting
 100 trees and 10 components takes 0.7 s on 10 000 rows and 4.8 s on 100 000
@@ -440,39 +445,74 @@ mean fit time (Apple M2, 8 threads):
 ====================================  ===============  ===============  ===============
 Data (dimension)                      Adversarial      DensityForest    Fit time (s)
 ====================================  ===============  ===============  ===============
-Correlated pair, scales 1 and 10 (2)  **-4.000**       -4.026           0.60 / 0.02
-Gaussian, random covariance (10)      **-21.270**      -23.938          1.34 / 0.11
-Two moons (2)                         **-1.116**       -1.118           0.63 / 0.02
-Elongated mixture (5)                 **-5.423**       -6.737           1.10 / 0.05
-Uniform cube (3)                      -0.098           **-0.024**       0.37 / 0.03
-adult (6)                             **-19.792**      -32.668          2.71 / 0.08
-bank-marketing (7)                    **-16.051**      -29.225          2.51 / 0.10
-credit-g (7)                          **-0.222**       -18.517          0.10 / 0.00
-electricity (7)                       **23.241**       15.917           3.35 / 0.18
-phoneme (5)                           **-2.349**       -4.370           0.58 / 0.03
-covertype (10)                        **15.756**       9.650            7.16 / 0.25
-california (8)                        **-15.361**      -17.482          2.29 / 0.25
-house_sales (20)                      **-26.278**      -69.046          11.51 / 0.37
-diamonds (6)                          **6.322**        -0.216           3.27 / 0.17
-bike_sharing (8)                      **0.831**        -15.005          2.42 / 0.10
-abalone (7)                           **15.114**       11.874           0.68 / 0.05
+Correlated pair, scales 1 and 10 (2)  -4.248           **-4.026**       0.61 / 0.02
+Gaussian, random covariance (10)      **-21.331**      -23.938          1.36 / 0.11
+Two moons (2)                         -1.334           **-1.118**       0.64 / 0.02
+Elongated mixture (5)                 **-5.579**       -6.737           1.12 / 0.05
+Uniform cube (3)                      -0.233           **-0.024**       0.38 / 0.03
+adult (6)                             **-18.181**      -32.668          2.75 / 0.07
+bank-marketing (7)                    **-14.767**      -29.225          2.55 / 0.10
+credit-g (7)                          **2.828**        -18.517          0.10 / 0.00
+electricity (7)                       **24.436**       15.917           3.39 / 0.18
+phoneme (5)                           **-1.480**       -4.370           0.59 / 0.03
+covertype (10)                        **17.374**       9.650            7.17 / 0.25
+california (8)                        **-15.089**      -17.482          2.31 / 0.25
+house_sales (20)                      **-21.956**      -69.046          11.49 / 0.37
+diamonds (6)                          **8.148**        -0.216           3.33 / 0.17
+bike_sharing (8)                      **6.560**        -15.005          2.46 / 0.09
+abalone (7)                           **15.680**       11.874           0.69 / 0.05
 ====================================  ===============  ===============  ===============
 
-Adversarial random forests win everywhere but on the uniform cube, whose flat
-density with sharp edges suits density estimation trees, most of all on the real
-datasets: their integer-valued and bounded columns make many leaves of nearly
-tied values, which a truncated normal with a small standard deviation follows
-and a box with a constant density cannot. They cost 10 to 40 times the fit
-time: every round trains a forest on twice the rows, and the loop runs 0 to 7
-refits (house_sales: out-of-bag accuracy 0.97, 0.78, 0.59, then about 0.51 from
-the fourth round on). ``max_iter`` and ``delta`` trade quality for time.
+Adversarial random forests win on every real dataset, by 2.4 (california) to 47
+(house_sales): their integer-valued and bounded columns make many leaves of
+nearly tied values, which a truncated normal with a small standard deviation
+follows and a box with a constant density cannot. Density estimation trees win on three of the
+simulations: the uniform cube, whose flat density with sharp edges suits boxes,
+the correlated pair and the two moons.
+
+``min_samples_leaf`` sets that trade-off. Leaves of at least 2 real rows (the
+default) gave a higher log-likelihood than leaves of 5 on all 11 real datasets,
+by 0.3 (california) to 5.7 (bike_sharing), and a lower one on the 5
+simulations, by 0.06 to 0.25 (``min_samples_leaf=5`` also wins the correlated
+pair and the two moons against density estimation trees); leaves of 1 lost to
+leaves of 2 on all but phoneme. On smooth data, raise it.
+
+They cost 10 to 40 times the fit time: every round trains a forest on twice the
+rows, and the loop runs 0 to 8 refits (house_sales: out-of-bag accuracy 0.97, 0.78, 0.59, 0.53, then about 0.51).
+
+Three settings shorten the fit (``benchmarks/adversarial.py --tuning``, same
+splits, held-out mean log-likelihood on the slowest real datasets above):
+
+===========  =======  ===================  ======================  ==============  ==============
+Data         Default  ``n_estimators=20``  ``n_estimators=20``,    ``max_iter=2``  ``delta=0.05``
+                                           ``min_samples_leaf=5``
+===========  =======  ===================  ======================  ==============  ==============
+adult        -18.18   -19.02               -20.77                  -18.18          -18.18
+electricity  24.44    23.76                22.83                   24.44           24.44
+covertype    17.37    15.82                15.03                   17.73           17.92
+house_sales  -21.96   -469.21              -31.22                  -22.16          -21.91
+diamonds     8.15     7.40                 5.80                    8.15            8.15
+===========  =======  ===================  ======================  ==============  ==============
+
+Twenty trees make every round about five times faster (ten times on house_sales,
+where the weaker discriminator also stops the loop after 3 refits instead of 5
+to 8) and cost 0.7 to 1.6 in log-likelihood. With so few trees, 2-row leaves are
+risky: on house_sales, 1 to 3 of the 5 000 test rows of a split fall in leaves
+of nearly constant values in every tree and get log-densities near
+:math:`-10^6`, which drag the mean to -469 (the median, -27.4, still beats -30.2
+with leaves of 5), so pair few trees with ``min_samples_leaf=5``. ``max_iter``
+and ``delta`` change nothing where the loop stops early by itself (1 or 2 refits
+on adult, electricity and diamonds) and cut the time by about a quarter to two
+thirds where it runs long (covertype, house_sales), for at most 0.2 in
+log-likelihood: the last rounds, with an accuracy already near one half, barely
+improve the density (covertype even gains 0.4 to 0.5 without them).
 
 On every column of the same datasets (categorical ones and missing values
 included, which ``DensityForest`` cannot take), the held-out mean
-log-likelihood is -28.48 on adult (14 columns, 8 categorical), -24.86 on
-bank-marketing (16, 9), -18.93 on credit-g (20, 13), -0.36 on diamonds (9, 3)
-and -1.01 on bike_sharing (12, 4), for fits of 0.1 to 4.3 s. On covertype (54
-columns, 44 categorical) it is 11.61 on two splits; on the third, 2 of the
+log-likelihood is -26.65 on adult (14 columns, 8 categorical), -23.92 on
+bank-marketing (16, 9), -15.36 on credit-g (20, 13), 1.46 on diamonds (9, 3)
+and 4.68 on bike_sharing (12, 4), for fits of 0.1 to 4.4 s. On covertype (54
+columns, 44 categorical) it is 13.04 on two splits; on the third, 2 of the
 5 000 test rows hold a soil type that none of the 15 000 training rows has, and
 get a density of zero.
 
@@ -485,17 +525,21 @@ marginals the floor (mean of three 75 % / 25 % splits of at most 20 000 rows):
 ==============  =======================  =======================  =======================
 Data            Real (acc. / AUC)        Marginals                Adversarial
 ==============  =======================  =======================  =======================
-adult           0.854 / 0.901            0.751 / 0.509            0.836 / 0.883
-bank-marketing  0.905 / 0.928            0.881 / 0.647            0.890 / 0.889
-credit-g        0.756 / 0.784            0.688 / 0.524            0.709 / 0.689
-electricity     0.881 / 0.950            0.551 / 0.501            0.796 / 0.876
-phoneme         0.898 / 0.956            0.693 / 0.494            0.823 / 0.896
+adult           0.854 / 0.901            0.751 / 0.509            0.842 / 0.883
+bank-marketing  0.905 / 0.928            0.881 / 0.647            0.890 / 0.893
+credit-g        0.756 / 0.784            0.688 / 0.524            0.716 / 0.715
+electricity     0.881 / 0.950            0.551 / 0.501            0.804 / 0.885
+phoneme         0.898 / 0.956            0.693 / 0.494            0.836 / 0.906
 ==============  =======================  =======================  =======================
 
 The synthetic rows keep most of the relation between the features and the
-label: 0.02 to 0.10 AUC below the real rows, against none at all for the
+label: 0.02 to 0.07 AUC below the real rows, against none at all for the
 marginals; credit-g, with 750 training rows for 21 columns, loses the most.
-Generating them (fit and sample) takes 0.1 to 3.7 s.
+Generating them (fit and sample) takes 0.1 to 4.4 s. Smaller leaves keep more
+of the relation (``--tuning``): leaves of 2 rows, the default, gave an AUC 0.004
+to 0.026 above leaves of 5 on four of the datasets (equal on adult), and leaves
+of 10 lost up to 0.013 more (0.001 better on adult); leaves of 1 were worse than 2 on credit-g (0.680
+against 0.715).
 
 Conditional densities and sampling given some observed columns (imputation) and
 sampling from JavaScript are planned; generative forests (Nock & Guillame-Bert,

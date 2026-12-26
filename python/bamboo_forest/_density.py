@@ -188,6 +188,14 @@ class DensityForest(BambooForestEstimator):
 
     Unlike :class:`DensityForest`, it takes categorical features and missing values
     and can generate data. Categories unseen in training count as missing values.
+
+    Leaves of at least 2 rows (the default) suit real data, whose tied values make
+    narrow leaves; on smooth data, ``min_samples_leaf=5`` gives a slightly higher
+    log-likelihood. A fit costs 10 to 40 times one of :class:`DensityForest`: fewer
+    trees (``n_estimators=20``, about five times faster; pair them with
+    ``min_samples_leaf=5``, as narrow leaves averaged over few trees can give a few
+    rows extreme log-densities) or a shorter loop (``max_iter``, ``delta``) shorten
+    it. See :doc:`/algorithms/unsupervised`.
     """,
 )
 class AdversarialRandomForest(BambooForestEstimator):
@@ -199,7 +207,7 @@ class AdversarialRandomForest(BambooForestEstimator):
         self,
         n_estimators: int = 100,
         *,
-        min_samples_leaf: int = 5,
+        min_samples_leaf: int = 2,
         max_features: str | int | float | None = "sqrt",
         max_iter: int = 10,
         delta: float = 0.0,
