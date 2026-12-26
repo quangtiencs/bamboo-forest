@@ -1,0 +1,99 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_python//python:defs.bzl", "py_library")
+load("//bazel:pytest.bzl", "pytest_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "LICENSE",
+    "pyproject.toml",
+    "requirements_lock.txt",
+])
+
+# The PyO3 extension, where `maturin develop` puts it.
+copy_file(
+    name = "core_extension",
+    src = "//crates/bamboo_forest_python:_core",
+    out = "bamboo_forest/_core.so",
+)
+
+# The `bamboo_forest` package (import root: python/).
+py_library(
+    name = "bamboo_forest",
+    srcs = glob(["bamboo_forest/**/*.py"]),
+    data = [
+        "bamboo_forest/_core.pyi",
+        "bamboo_forest/py.typed",
+        ":core_extension",
+    ] + glob(["bamboo_forest/_static/**"]),
+    imports = ["."],
+    deps = ["@pypi//numpy"],
+)
+
+# Optional inputs and test oracles of python/tests (python/requirements.in).
+TEST_DEPS = [
+    ":bamboo_forest",
+    "@pypi//dask",
+    "@pypi//distributed",
+    "@pypi//matplotlib",
+    "@pypi//numpy",
+    "@pypi//onnx",
+    "@pypi//onnxruntime",
+    "@pypi//pandas",
+    "@pypi//polars",
+    "@pypi//pyarrow",
+    "@pypi//pyspark",
+    "@pypi//pytest",
+    "@pypi//ray",
+    "@pypi//scikit_learn",
+    "@pypi//scipy",
+    "@pypi//shapely",
+]
+
+# Files a test reads besides the package (paths from the repository root).
+TEST_DATA = {
+    "test_docs_consistency": [
+        "LICENSE",
+        "//:LICENSE",
+        "//:README.md",
+        "//js:LICENSE",
+        "//js:README.md",
+    ],
+    "test_examples": [
+        "//benchmarks:results",
+        "//examples:features",
+    ],
+}
+
+# Baseline durations of `make test-python` decide the size (timeout) of each file.
+LARGE = [
+    "test_boost",
+    "test_examples",
+    "test_threads",
+]
+
+MEDIUM = [
+    "test_censoring",
+    "test_dask",
+    "test_probreg_quantiles",
+    "test_rank",
+    "test_ray",
+    "test_spark",
+]
+
+# One target per file: a change reruns only the files it can affect.
+[
+    pytest_test(
+        name = src[len("tests/"):-len(".py")],
+        size = "large" if src[len("tests/"):-len(".py")] in LARGE else (
+            "medium" if src[len("tests/"):-len(".py")] in MEDIUM else "small"
+        ),
+        src = src,
+        data = TEST_DATA.get(src[len("tests/"):-len(".py")], []),
+        deps = TEST_DEPS,
+    )
+    for src in glob(
+        ["tests/test_*.py"],
+        exclude = ["**/__pycache__/**"],
+    )
+]

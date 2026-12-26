@@ -1,0 +1,10 @@
+package(default_visibility = ["//visibility:public"])
+
+# Feature scripts run by python/tests/test_examples.py.
+filegroup(
+    name = "features",
+    srcs = glob(
+        ["features/**"],
+        exclude = ["**/__pycache__/**"],
+    ),
+)

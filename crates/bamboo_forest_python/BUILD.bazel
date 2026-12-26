@@ -1,0 +1,37 @@
+load("@rules_rust//cargo:defs.bzl", "extract_cargo_lints")
+load("@rules_rust//rust:defs.bzl", "rust_shared_library")
+load("//bazel:version.bzl", "VERSION")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+extract_cargo_lints(
+    name = "lints",
+    manifest = "Cargo.toml",
+    workspace = "//:Cargo.toml",
+)
+
+# The extension module `bamboo_forest._core` (what `maturin develop` builds); the
+# Python package (//python:bamboo_forest) ships it as bamboo_forest/_core.so.
+rust_shared_library(
+    name = "_core",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    lint_config = ":lints",
+    # The interpreter provides the Python symbols when it loads the module.
+    rustc_flags = select({
+        "@platforms//os:macos": [
+            "-Clink-arg=-undefined",
+            "-Clink-arg=dynamic_lookup",
+        ],
+        "//conditions:default": [],
+    }),
+    version = VERSION,
+    deps = [
+        "//crates/bamboo_forest_core",
+        "@crates//:numpy",
+        "@crates//:pyo3",
+    ],
+)

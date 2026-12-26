@@ -62,6 +62,7 @@ SCOPES = (
     "spark",
     "dask",
     "ray",
+    "bazel",
 )
 MAX_HEADER = 72
 

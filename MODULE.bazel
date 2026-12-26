@@ -1,0 +1,60 @@
+"""Bamboo Forest: Bazel build of the Rust core, the Python extension and the wasm module.
+
+Cargo, maturin and npm still package releases (`make dist`); Bazel builds and tests
+every target with fine-grained actions cached locally (ADR-41).
+"""
+
+module(name = "bamboo_forest")
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "rules_rust", version = "0.76.2")
+bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_nodejs", version = "6.7.7")
+
+# Rust: one pinned toolchain for the host and the wasm32 target.
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    extra_target_triples = ["wasm32-unknown-unknown"],
+    versions = ["1.99.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# Third-party crates of the PyO3 binding (pyo3, numpy), resolved from Cargo.lock.
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+crate.from_cargo(
+    name = "crates",
+    cargo_lockfile = "//:Cargo.lock",
+    manifests = [
+        "//:Cargo.toml",
+        "//crates/bamboo_forest_core:Cargo.toml",
+        "//crates/bamboo_forest_python:Cargo.toml",
+        "//crates/bamboo_forest_wasm:Cargo.toml",
+    ],
+)
+use_repo(crate, "crates")
+
+# Python: hermetic interpreter and the locked test dependencies.
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12",
+)
+
+pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.12",
+    requirements_lock = "//python:requirements_lock.txt",
+)
+use_repo(pip, "pypi")
+
+# Node.js: runs the TypeScript tests (type stripping) and the interop check.
+node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
+node.toolchain(node_version = "24.22.1")
+use_repo(node, "nodejs")

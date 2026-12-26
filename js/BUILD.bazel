@@ -1,0 +1,43 @@
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "LICENSE",
+    "README.md",
+    "package.json",
+])
+
+# js/wasm/bamboo_forest.wasm, where `make wasm` puts it.
+copy_file(
+    name = "wasm",
+    src = "//crates/bamboo_forest_wasm:bamboo_forest.wasm",
+    out = "wasm/bamboo_forest.wasm",
+)
+
+filegroup(
+    name = "src",
+    srcs = glob(["src/**/*.ts"]),
+)
+
+# `node --test` on the TypeScript tests (type stripping, no build step).
+[
+    sh_test(
+        name = src[len("test/"):-len(".test.ts")] + "_test",
+        size = "small",
+        srcs = ["//bazel:node_test.sh"],
+        args = [
+            "$(rootpath @nodejs//:node_bin)",
+            src,
+        ],
+        data = [
+            "package.json",
+            src,
+            ":src",
+            ":wasm",
+            "@nodejs//:node_bin",
+        ],
+    )
+    for src in glob(["test/**/*.test.ts"])
+]

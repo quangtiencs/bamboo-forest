@@ -36,7 +36,11 @@ becomes wrong, fix the rule in the same change.
 ## Repository layout
 
 ```
-Cargo.toml                 Rust workspace
+Cargo.toml                 Rust workspace (manifest of record: Cargo.lock feeds Bazel's third-party crates)
+MODULE.bazel, .bazelrc     Bazel build of every target, with pinned toolchains and local caches (ADR-41);
+                           a BUILD.bazel per package (crates/*, python, js, scripts, examples, benchmarks)
+bazel/                     Bazel helpers: pytest runner (one target per test file), wasm32 transition,
+                           node test runner, interop wrapper, version.bzl (crate version + MSRV)
 crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/data/                Column views (zero-copy, strided), Dataset, feature types
   src/binning/             Discretizers: quantile (sklearn HGB-like, default), greedy log-sum (CatBoost-like)
@@ -60,7 +64,8 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
 crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (deps: pyo3, numpy)
 crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)
-python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests;
+python/                    Python package `bamboo_forest` (pyproject.toml, maturin), tests,
+                           requirements.in / requirements_lock.txt (test dependencies of Bazel);
                            bamboo_forest/_static/ holds the script of the interactive
                            feature-effects view (plain JavaScript, linted by biome via python/biome.json)
 CHANGELOG.md               Every release, newest first; a version's section is its GitHub release notes
@@ -83,9 +88,11 @@ make setup        # create .venv (uv), npm install, rustup target
 make dev          # build the Python extension in-place (maturin develop --release)
 make check        # everything CI runs: fmt-check + lint + typecheck + tests + docs
 make fmt          # format Rust, Python, TS
-make lint         # clippy -D warnings, ruff check, biome lint
+make lint         # clippy -D warnings (Bazel aspect), ruff check, biome lint
 make typecheck    # ty (Python), tsc --noEmit (TS); Rust is type-checked by clippy
-make test         # cargo test, pytest (+doctests), node --test, Python->JS interop
+make test         # bazel test //...: Rust tests, pytest (+doctests), node --test, Python->JS interop,
+                  # then the number of test cases per suite (make test-counts)
+make lock         # re-lock python/requirements.in into python/requirements_lock.txt
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo_forest_wasm -> js/wasm/bamboo_forest.wasm
 make bench        # rough core training timings
@@ -96,6 +103,8 @@ make hooks        # install the commit-msg hook that runs the same check
 ```
 
 Run `make check` before declaring any task done. Never commit with failing checks.
+Single Bazel targets: `bazel test //python:test_forest`, `bazel test //crates/...`,
+`bazel build //js:wasm`. Unchanged targets come from the local cache (`~/.cache/bamboo_forest`).
 CI (`.github/workflows/check.yml`) runs `make setup dev wasm check dist` on Linux and macOS.
 Releases: `.github/workflows/release.yml` builds wheels for every platform plus the sdist and
 npm tarball, and publishes them only from a `v*` tag matching the package versions (ADR-18).
@@ -105,7 +114,7 @@ npm tarball, and publishes them only from a `v*` tag matching the package versio
 Versions follow SemVer; before 1.0 a minor version may break the API.
 
 1. Set the same version in `Cargo.toml` (`[workspace.package]`, also the Python
-   version) and `js/package.json` (`npm version X.Y.Z --no-git-tag-version` in `js/`),
+   version), `bazel/version.bzl` and `js/package.json` (`npm version X.Y.Z --no-git-tag-version` in `js/`),
    and add its `## [X.Y.Z] - date` section to `CHANGELOG.md`:
    `python3 scripts/release_notes.py --draft vX.Y.Z HEAD` drafts it from the commits;
    rewrite it for users (`make versions`, part of `make lint`, checks it exists).
@@ -140,7 +149,7 @@ it as a commit-msg hook). Commits before its `BASELINE` predate the convention a
   `docs`, `test`, `build` (Makefile, Cargo, packaging), `ci`, `chore`, `revert`.
 - `scope` (optional, comma-separated): `core`, `data`, `binning`, `tree`, `forest`, `boost`,
   `probreg`, `causal`, `survival`, `density`, `isolation`, `embedding`, `encoding`, `geo`, `shap`, `onnx`, `io`, `params`,
-  `python`, `spark`, `dask`, `ray`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
+  `python`, `spark`, `dask`, `ray`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`, `bazel`. Adding a scope
   means adding it to `SCOPES` in the script in the same commit.
 - Description: imperative, starts in lowercase (acronyms such as `ONNX` excepted), no final
   period, header at most 72 characters, blank line before the body.
@@ -166,6 +175,9 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   no library, no network access; it only draws what Python computed.
 - JS runtime: zero dependencies. Dev: `typescript`, `@biomejs/biome`, `@types/node`.
   Tests use `node:test`.
+- Bazel (build tool only, `MODULE.bazel`): rules_rust, rules_python, rules_nodejs, rules_shell,
+  rules_cc, bazel_skylib, platforms. A Python package a test imports goes into
+  `python/requirements.in` (then `make lock`) and `TEST_DEPS` of `python/BUILD.bazel`.
 - Python dev: ruff, ty, pytest, sphinx with pydata-sphinx-theme, sphinx-gallery and sphinx-design
   (+ scikit-learn only in tests/benchmarks/examples, matplotlib in examples/ and tests;
   catboost, lightgbm, xgboost, ngboost, econml, scikit-survival optional, only in benchmarks/; shapely,
@@ -230,7 +242,10 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   statistics, scikit-learn's quantile binner). Otherwise describe the technique, and
   cite the paper rather than a library. Decision records (ADRs) are not rewritten.
 - Tests live next to the language: Rust unit tests in-module + `crates/*/tests/`,
-  Python in `python/tests/`, TS in `js/test/`.
+  Python in `python/tests/`, TS in `js/test/`. Each file is a Bazel target found by glob:
+  a new test file needs no BUILD change; a test that reads repository files (README,
+  examples, ...) lists them in `TEST_DATA` of `python/BUILD.bazel`, or its cached
+  result will not see them change.
 
 ## Keeping docs and code in sync (do not skip)
 

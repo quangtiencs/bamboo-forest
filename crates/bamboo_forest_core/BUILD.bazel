@@ -1,0 +1,60 @@
+load("@rules_rust//cargo:defs.bzl", "extract_cargo_lints")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//bazel:version.bzl", "RUSTC_ENV", "VERSION")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+# [lints] of Cargo.toml (inherited from the workspace), applied by rustc and clippy.
+extract_cargo_lints(
+    name = "lints",
+    manifest = "Cargo.toml",
+    workspace = "//:Cargo.toml",
+)
+
+rust_library(
+    name = "bamboo_forest_core",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    lint_config = ":lints",
+    rustc_env = RUSTC_ENV,
+    version = VERSION,
+)
+
+# In-module unit tests (`cargo test --lib`). They train real models: run with -c opt
+# (the default of .bazelrc), like `cargo test --release`.
+rust_test(
+    name = "unit_test",
+    size = "medium",
+    crate = ":bamboo_forest_core",
+    lint_config = ":lints",
+    rustc_env = RUSTC_ENV,
+)
+
+# One target per file of tests/, so each is cached and rerun on its own.
+[
+    rust_test(
+        name = src[len("tests/"):-len(".rs")] + "_test",
+        size = "small",
+        srcs = [src],
+        edition = "2024",
+        lint_config = ":lints",
+        rustc_env = RUSTC_ENV,
+        version = VERSION,
+        deps = [":bamboo_forest_core"],
+    )
+    for src in glob(["tests/*.rs"])
+]
+
+# `make bench`: bazel run //crates/bamboo_forest_core:bench -- 50000 30
+rust_binary(
+    name = "bench",
+    srcs = ["examples/bench.rs"],
+    edition = "2024",
+    lint_config = ":lints",
+    rustc_env = RUSTC_ENV,
+    version = VERSION,
+    deps = [":bamboo_forest_core"],
+)

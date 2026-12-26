@@ -1,0 +1,7 @@
+# Repository files read by tests (python/tests/test_docs_consistency.py) and tooling.
+exports_files([
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md",
+])

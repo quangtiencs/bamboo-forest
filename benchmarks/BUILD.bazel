@@ -1,0 +1,7 @@
+package(default_visibility = ["//visibility:public"])
+
+# README benchmark data, drawn by examples/features/plot_benchmarks.py.
+filegroup(
+    name = "results",
+    srcs = glob(["results/*.json"]),
+)

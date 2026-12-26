@@ -1,0 +1,17 @@
+# Python packages of the Bazel test targets (//python/...), locked into
+# requirements_lock.txt by `make lock`. Runtime: numpy only; the rest are the
+# optional inputs and test oracles of python/tests (AGENTS.md "Dependency policy").
+numpy
+pytest
+pandas
+polars
+pyarrow
+scikit-learn
+scipy
+shapely
+matplotlib
+onnx
+onnxruntime
+pyspark
+dask[distributed,dataframe]
+ray[data]
