@@ -235,7 +235,7 @@ impl Criterion for LogRank<'_> {
                 v += share * (1.0 - share) * d * (at_risk - d) / (at_risk - 1.0);
             }
         }
-        (v > 0.0).then(|| u * u / v)
+        (v > 0.0).then_some(u * u / v)
     }
 
     fn key(&self, _s: &NodeTimes, slot: &[f64]) -> f64 {
