@@ -78,6 +78,8 @@ Unsupervised
    :add-heading: Examples using DensityForest
    :heading-level: ^
 
+.. autoclass:: AdversarialRandomForest
+
 
 Feature importance
 ------------------

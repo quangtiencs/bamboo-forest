@@ -49,6 +49,7 @@ ESTIMATORS: dict[str, Callable[[], Any]] = {
     ),
     "density_tree": lambda: bamboo_forest.DensityForest(n_estimators=1, sample_fraction=1.0),
     "density_forest": lambda: bamboo_forest.DensityForest(n_estimators=5),
+    "arf": lambda: bamboo_forest.AdversarialRandomForest(n_estimators=5, min_samples_leaf=2),
     "target_encoder": lambda: bamboo_forest.OrderedTargetEncoder(),
     "frequency_encoder": lambda: bamboo_forest.FrequencyEncoder(),
 }
@@ -58,6 +59,7 @@ _UNSUPERVISED = {
     "spectral",
     "density_tree",
     "density_forest",
+    "arf",
     "frequency_encoder",
 }
 

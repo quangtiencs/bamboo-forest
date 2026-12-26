@@ -344,6 +344,23 @@ forest makes an embedding shaped by the target.
    >>> bool(np.all(np.diff(supervised.eigenvalues_) <= 0))
    True
 
+:class:`~bamboo_forest.AdversarialRandomForest` models mixed tables, numerical
+and categorical columns with missing values, as a density that it can also
+sample: ``sample`` returns synthetic rows in the format of the training data.
+
+.. doctest::
+
+   >>> import pandas as pd
+   >>> table = pd.DataFrame(
+   ...     {"size": Z[:, 0], "colour": pd.Categorical(np.where(Z[:, 1] > 0, "red", "blue"))}
+   ... )
+   >>> arf = bamboo_forest.AdversarialRandomForest(n_estimators=20).fit(table)
+   >>> synthetic = arf.sample(500, random_state=1)
+   >>> synthetic.dtypes.astype(str).tolist()
+   ['float64', 'category']
+   >>> bool(np.isfinite(arf.score_samples(table)).all())
+   True
+
 ``DensityForest(rotation=True)`` grows each tree on randomly rotated,
 standardized features, which suits correlated continuous features;
 ``RandomTreesEmbedding(oblique=True)`` cuts along random sparse combinations of

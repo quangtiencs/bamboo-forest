@@ -31,7 +31,9 @@ export { BambooForestError, type WasmSource } from "./wasm.ts";
 /**
  * Model families. A `spectral` embedding is built from a fitted tree model in
  * Python (`ForestSpectralEmbedding`): JavaScript loads it and computes its
- * `transform` view, but cannot fit one.
+ * `transform` view, but cannot fit one. An `arf` (adversarial random forest)
+ * gives its `density`, `log_density` and `leaves` views; sampling from it is
+ * offered in Python only.
  */
 export type ModelKind =
   | "forest"
@@ -40,6 +42,7 @@ export type ModelKind =
   | "isolation"
   | "embedding"
   | "density"
+  | "arf"
   | "probreg"
   | "target_encoder"
   | "frequency_encoder"

@@ -79,6 +79,8 @@ def _cases() -> list[tuple[str, object, object, np.ndarray, str]]:
     spectral = bamboo_forest.ForestSpectralEmbedding(
         bamboo_forest.BoostRegressor(n_estimators=20), n_components=3
     ).fit(X, y)
+    # Adversarial random forests: the density of every row.
+    arf = bamboo_forest.AdversarialRandomForest(n_estimators=10).fit(X)
     return [
         ("boost regressor", reg, X.tolist(), reg.predict(X), "predict"),
         ("boost ranker", ranker, X.tolist(), ranker.predict(X), "predict"),
@@ -86,6 +88,7 @@ def _cases() -> list[tuple[str, object, object, np.ndarray, str]]:
         ("geographic boost classifier", geo, G.tolist(), geo.predict_proba(G)[:, 1], "predict"),
         ("text random forest", text, payload, text.predict({"num": num, "msg": msg}), "predict"),
         ("spectral embedding", spectral, X.tolist(), spectral.transform(X).ravel(), "transform"),
+        ("adversarial random forest", arf, X.tolist(), arf.score_samples(X), "log_density"),
     ]
 
 

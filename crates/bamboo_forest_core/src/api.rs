@@ -9,6 +9,7 @@ use crate::error::{BambooForestError, Result, ensure_data};
 use crate::features::{self, FeaturePipeline, Pipelined};
 use crate::io::Model;
 use crate::json::Json;
+use crate::models::arf::AdversarialForest;
 use crate::models::boosting::{Booster, EvalSet};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
@@ -200,6 +201,7 @@ fn fit_model(
     let unweighted = [
         "embedding",
         "density",
+        "arf",
         "target_encoder",
         "frequency_encoder",
     ];
@@ -269,6 +271,11 @@ fn fit_model(
             p.finish()?;
             Model::Density(DensityModel::fit(data, &cfg)?)
         }
+        "arf" => {
+            let cfg = params::arf_config(&mut p)?;
+            p.finish()?;
+            Model::Arf(AdversarialForest::fit(data, &cfg)?)
+        }
         "probreg" => {
             let mut cfg = params::probreg_config(&mut p)?;
             cfg.stop_hook = hooks.stop.clone();
@@ -333,6 +340,19 @@ pub fn spectral(source: &Model, data: &Dataset<'_>, params_json: &str) -> Result
     )?))
 }
 
+/// `n_samples` rows drawn from a generative model (an adversarial random
+/// forest), row-major `n_samples x n_features` in the model's feature order:
+/// category codes, NaN when missing. The draws depend on `seed`, not on `n_jobs`.
+pub fn sample(model: &Model, n_samples: usize, seed: u64, n_jobs: i32) -> Result<Vec<f64>> {
+    match model {
+        Model::Arf(m) => Ok(m.sample(n_samples, seed, n_jobs)),
+        other => Err(BambooForestError::InvalidParameter(format!(
+            "'{}' models cannot be sampled (only 'arf' can)",
+            kind(other)
+        ))),
+    }
+}
+
 /// Name of the model kind.
 pub fn kind(model: &Model) -> &'static str {
     match model {
@@ -342,6 +362,7 @@ pub fn kind(model: &Model) -> &'static str {
         Model::Isolation(_) => "isolation",
         Model::Embedding(_) => "embedding",
         Model::Density(_) => "density",
+        Model::Arf(_) => "arf",
         Model::TargetEncoder(_) => "target_encoder",
         Model::FrequencyEncoder(_) => "frequency_encoder",
         Model::Spectral(_) => "spectral",
@@ -534,6 +555,8 @@ pub fn shap_interventional(
 /// * isolation: `score_samples`, `decision_function`;
 /// * embedding: `leaves` (global one-hot column of each row in each tree);
 /// * density: `density`, `log_density`;
+/// * arf: `density`, `log_density`, `leaves` (leaf index of each row in each
+///   tree, `n x n_trees`);
 /// * spectral: `transform` (the embedding, `n x n_components`);
 /// * every model: `features`, the values of the model's features (`n x
 ///   n_features`, in the order of SHAP values and importances: inputs, then
@@ -616,6 +639,9 @@ pub fn predict(
         }
         (Model::Density(m), "density") => (m.density(data, n_jobs)?, 1),
         (Model::Density(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
+        (Model::Arf(m), "density") => (m.density(data, n_jobs)?, 1),
+        (Model::Arf(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
+        (Model::Arf(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::TargetEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::FrequencyEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::Spectral(m), "transform") => (m.transform(data, n_jobs)?, m.n_components()),
@@ -739,6 +765,7 @@ fn model_specs(model: &Model) -> &[crate::data::FeatureSpec] {
         Model::Isolation(m) => &m.specs,
         Model::Embedding(m) => &m.specs,
         Model::Density(m) => &m.specs,
+        Model::Arf(m) => &m.specs,
         Model::ProbReg(m) => &m.specs,
         Model::TargetEncoder(m) => &m.specs,
         Model::FrequencyEncoder(m) => &m.specs,
@@ -754,6 +781,7 @@ fn n_trees(model: &Model) -> usize {
         Model::Isolation(m) => m.trees.len(),
         Model::Embedding(m) => m.trees.len(),
         Model::Density(m) => m.trees.len(),
+        Model::Arf(m) => m.trees.len(),
         Model::ProbReg(m) => m.trees.len(),
         Model::TargetEncoder(_) | Model::FrequencyEncoder(_) => 0,
         Model::Spectral(m) => n_trees(&m.source),
@@ -816,6 +844,13 @@ pub fn summary_json(model: &Model) -> String {
             fields.push(("n_output_features".into(), m.n_output_features.to_string()));
         }
         Model::Density(_) | Model::FrequencyEncoder(_) | Model::Pipeline(_) => {}
+        Model::Arf(m) => {
+            fields.push(("accuracies".into(), json_list(&m.accuracies)));
+            fields.push((
+                "n_leaves".into(),
+                crate::models::n_leaves(&m.trees).to_string(),
+            ));
+        }
         Model::Spectral(m) => {
             fields.push(("n_components".into(), m.n_components().to_string()));
             fields.push(("eigenvalues".into(), json_list(&m.eigenvalues)));

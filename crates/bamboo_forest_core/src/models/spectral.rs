@@ -89,6 +89,7 @@ fn source_leaves(model: &Model, ds: &Dataset<'_>, n_jobs: i32) -> Result<(Vec<u3
         Model::Forest(m) => (m.apply(ds, n_jobs)?, counts(&m.trees)),
         Model::Boost(m) => (m.apply(ds, n_jobs)?, counts(&m.trees)),
         Model::ProbReg(m) => (m.apply(ds, n_jobs)?, counts(&m.trees)),
+        Model::Arf(m) => (m.apply(ds, n_jobs)?, counts(&m.trees)),
         Model::Embedding(m) => {
             ds.check_schema(&m.specs)?;
             (super::leaf_indices(&m.trees, ds, n_jobs), counts(&m.trees))
@@ -99,8 +100,8 @@ fn source_leaves(model: &Model, ds: &Dataset<'_>, n_jobs: i32) -> Result<(Vec<u3
 
 fn unsupported_source(model: &Model) -> BambooForestError {
     BambooForestError::InvalidParameter(format!(
-        "spectral embeddings need a random forest, booster, probabilistic regressor \
-         or random trees embedding, not a '{}' model",
+        "spectral embeddings need a random forest, booster, probabilistic regressor, \
+         adversarial random forest or random trees embedding, not a '{}' model",
         crate::api::kind(model)
     ))
 }
@@ -281,6 +282,7 @@ impl ForestSpectralEmbedding {
             Model::Forest(m) => m.trees.iter().map(|t| t.n_leaves()).collect(),
             Model::Boost(m) => m.trees.iter().map(|t| t.n_leaves()).collect(),
             Model::ProbReg(m) => m.trees.iter().map(|t| t.n_leaves()).collect(),
+            Model::Arf(m) => m.trees.iter().map(|t| t.n_leaves()).collect(),
             Model::Embedding(m) => m.trees.iter().map(|t| t.n_leaves()).collect(),
             other => return Err(unsupported_source(other)),
         };

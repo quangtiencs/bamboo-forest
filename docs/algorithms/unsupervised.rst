@@ -150,9 +150,9 @@ Spectral embeddings of forest kernels
 ``ForestSpectralEmbedding`` is the encoder of random forest autoencoders (Vu,
 Kapar, Wright & Watson, *Autoencoding Random Forests*, NeurIPS 2025): a
 low-dimensional embedding in which samples are close when they share leaves.
-A fitted tree model (a random forest, booster, probabilistic regressor or random
-trees embedding; by default ``RandomTreesEmbedding()``) and its :math:`n`
-training rows define the kernel
+A fitted tree model (a random forest, booster, probabilistic regressor,
+adversarial random forest or random trees embedding; by default
+``RandomTreesEmbedding()``) and its :math:`n` training rows define the kernel
 
 .. math::
 
@@ -363,3 +363,141 @@ Candidate improvements, from the literature:
   Annals of Statistics 2010.
 * Boosting for densities — Awaya & Ma, *Unsupervised tree boosting for learning
   probability distributions*, JMLR 2024.
+
+Adversarial random forests
+--------------------------
+
+:class:`~bamboo_forest.AdversarialRandomForest` (Watson, Blesch, Kapar & Wright,
+*Adversarial random forests for density estimation and generative modeling*,
+AISTATS 2023) is a density for mixed tables, numerical and categorical columns
+with missing values, that can also generate rows.
+
+Training is a game between a random forest and its own samples. Synthetic rows
+are first drawn from the product of the marginals (every column resampled
+independently), and a random forest (``n_estimators`` trees, ``max_features``
+candidates per node, bootstrap) learns to tell the real rows from them. While
+its out-of-bag accuracy exceeds ``0.5 + delta``, new synthetic rows are drawn
+from the forest itself (a tree uniformly, a leaf with probability its share of
+the real rows, then every feature independently from the real values of that
+leaf) and a new forest is trained against them. The loop also stops after
+``max_iter`` refits, or as soon as the accuracy stops falling (the forest with
+the lowest accuracy is kept); ``accuracies_`` records every round. Out-of-bag
+accuracies below one half are expected once the two sets look alike: a row
+left out of a tree's bootstrap tips the balance of its leaves towards the other
+class.
+
+When the forest can no longer tell the two apart, the features are close to
+independent within each leaf, so every leaf is modelled as a product of
+univariate distributions:
+
+* a leaf holding fewer than ``min_samples_leaf`` real rows is removed by
+  deleting the split that isolates it, its sibling subtree taking over the
+  region (growth cannot enforce it: it counts synthetic rows too);
+* the weight of a leaf is its share of the real rows (its coverage);
+* a numerical feature follows a normal distribution truncated to the leaf's
+  interval (from the splits on the path, unbounded at the edges), with the mean
+  and standard deviation of the leaf's real values; the standard deviation is
+  floored at :math:`10^{-3}` of the feature's (floors of :math:`10^{-2}` to
+  :math:`10^{-1}` lowered the held-out log-likelihood on every real dataset
+  below, by up to 25 nats on house_sales, and raised it by at most 0.05 on the
+  smooth simulations);
+* a categorical feature follows the leaf's frequencies over the categories its
+  path admits;
+* a missing value (NaN, a missing or unseen category) has the leaf's share of
+  missing values, in the leaves that missing values reach (the default
+  direction of every split on the feature); observed values share the rest.
+
+Shares of categories and of missing values are m-estimates: ``smoothing``
+pseudo-rows (default 1) are added to every leaf, spread by the overall
+frequencies, so a category or a missing value seen in training keeps a positive
+probability wherever it can fall, and the overall shares stay those of the data
+(a uniform pseudo-count doubled the share of missing values in small leaves).
+Plain frequencies (``smoothing=0``) gave a log-likelihood of :math:`-\infty` on
+about 1% of the test rows of the mixed datasets below. A category no training
+row has, or a missing value in a feature without missing training values, still
+has probability zero.
+
+The density is the average over trees of the coverage times the leaf's
+product density,
+
+.. math::
+
+   p(x) = \frac{1}{B} \sum_{b=1}^{B} w_{b}(x) \prod_{j} f_{bj}(x_j),
+
+where :math:`w_b(x)` and :math:`f_{bj}` belong to the leaf of tree :math:`b`
+holding :math:`x` (densities for numerical values, probabilities for categories
+and missing values; it integrates to one, tested). ``sample`` draws a tree
+uniformly, a leaf by coverage, then every feature from its leaf distribution,
+with one random stream per block of 1 024 rows, so samples depend on
+``random_state`` and not on ``n_jobs``; they come back in the format of the
+training data (pandas or polars frames with their categories, Arrow tables,
+mappings or numpy arrays).
+
+Held-out mean log-likelihood (``benchmarks/adversarial.py``, default settings,
+the splits of the random rotation table above: numerical columns only) and
+mean fit time (Apple M2, 8 threads):
+
+====================================  ===============  ===============  ===============
+Data (dimension)                      Adversarial      DensityForest    Fit time (s)
+====================================  ===============  ===============  ===============
+Correlated pair, scales 1 and 10 (2)  **-4.000**       -4.026           0.60 / 0.02
+Gaussian, random covariance (10)      **-21.270**      -23.938          1.34 / 0.11
+Two moons (2)                         **-1.116**       -1.118           0.63 / 0.02
+Elongated mixture (5)                 **-5.423**       -6.737           1.10 / 0.05
+Uniform cube (3)                      -0.098           **-0.024**       0.37 / 0.03
+adult (6)                             **-19.792**      -32.668          2.71 / 0.08
+bank-marketing (7)                    **-16.051**      -29.225          2.51 / 0.10
+credit-g (7)                          **-0.222**       -18.517          0.10 / 0.00
+electricity (7)                       **23.241**       15.917           3.35 / 0.18
+phoneme (5)                           **-2.349**       -4.370           0.58 / 0.03
+covertype (10)                        **15.756**       9.650            7.16 / 0.25
+california (8)                        **-15.361**      -17.482          2.29 / 0.25
+house_sales (20)                      **-26.278**      -69.046          11.51 / 0.37
+diamonds (6)                          **6.322**        -0.216           3.27 / 0.17
+bike_sharing (8)                      **0.831**        -15.005          2.42 / 0.10
+abalone (7)                           **15.114**       11.874           0.68 / 0.05
+====================================  ===============  ===============  ===============
+
+Adversarial random forests win everywhere but on the uniform cube, whose flat
+density with sharp edges suits density estimation trees, most of all on the real
+datasets: their integer-valued and bounded columns make many leaves of nearly
+tied values, which a truncated normal with a small standard deviation follows
+and a box with a constant density cannot. They cost 10 to 40 times the fit
+time: every round trains a forest on twice the rows, and the loop runs 0 to 7
+refits (house_sales: out-of-bag accuracy 0.97, 0.78, 0.59, then about 0.51 from
+the fourth round on). ``max_iter`` and ``delta`` trade quality for time.
+
+On every column of the same datasets (categorical ones and missing values
+included, which ``DensityForest`` cannot take), the held-out mean
+log-likelihood is -28.48 on adult (14 columns, 8 categorical), -24.86 on
+bank-marketing (16, 9), -18.93 on credit-g (20, 13), -0.36 on diamonds (9, 3)
+and -1.01 on bike_sharing (12, 4), for fits of 0.1 to 4.3 s. On covertype (54
+columns, 44 categorical) it is 11.61 on two splits; on the third, 2 of the
+5 000 test rows hold a soil type that none of the 15 000 training rows has, and
+get a density of zero.
+
+Synthetic data are judged by training a random forest on them and scoring it on
+real test rows ("train on synthetic, test on real"). The generator is fitted on
+the training rows with their label as one more categorical column and draws as
+many rows; the real training rows give the ceiling and the product of the
+marginals the floor (mean of three 75 % / 25 % splits of at most 20 000 rows):
+
+==============  =======================  =======================  =======================
+Data            Real (acc. / AUC)        Marginals                Adversarial
+==============  =======================  =======================  =======================
+adult           0.854 / 0.901            0.751 / 0.509            0.836 / 0.883
+bank-marketing  0.905 / 0.928            0.881 / 0.647            0.890 / 0.889
+credit-g        0.756 / 0.784            0.688 / 0.524            0.709 / 0.689
+electricity     0.881 / 0.950            0.551 / 0.501            0.796 / 0.876
+phoneme         0.898 / 0.956            0.693 / 0.494            0.823 / 0.896
+==============  =======================  =======================  =======================
+
+The synthetic rows keep most of the relation between the features and the
+label: 0.02 to 0.10 AUC below the real rows, against none at all for the
+marginals; credit-g, with 750 training rows for 21 columns, loses the most.
+Generating them (fit and sample) takes 0.1 to 3.7 s.
+
+Conditional densities and sampling given some observed columns (imputation) and
+sampling from JavaScript are planned; generative forests (Nock & Guillame-Bert,
+ICML 2023) only if a synthetic-data benchmark shows a gap
+(:doc:`../design/roadmap`).

@@ -12,7 +12,7 @@ from bamboo_forest._base import _REGISTRY, BambooForestEstimator
 from bamboo_forest._docs import document
 
 #: Core model kinds whose leaves define a forest kernel.
-_KERNEL_KINDS = frozenset({"forest", "boost", "rank", "probreg", "embedding"})
+_KERNEL_KINDS = frozenset({"forest", "boost", "rank", "probreg", "arf", "embedding"})
 
 
 @document(
@@ -170,10 +170,11 @@ class RandomTreesEmbedding(BambooForestEstimator):
             "estimator or None",
             "Tree model whose leaves define the kernel, fitted on the data given to "
             "``fit`` (a copy is fitted; the object passed is left unchanged): a "
-            "random forest, booster, probabilistic regressor or "
-            ":class:`RandomTreesEmbedding`. Supervised models need ``y``. ``None`` "
-            "uses ``RandomTreesEmbedding()`` (100 totally random trees of depth 5), "
-            "with this estimator's ``n_jobs`` and ``random_state``.",
+            "random forest, booster, probabilistic regressor, "
+            ":class:`AdversarialRandomForest` or :class:`RandomTreesEmbedding`. "
+            "Supervised models need ``y``. ``None`` uses ``RandomTreesEmbedding()`` "
+            "(100 totally random trees of depth 5), with this estimator's ``n_jobs`` "
+            "and ``random_state``.",
         ),
         "n_components": ("int", "Dimension of the embedding."),
         "diffusion_time": (
@@ -273,7 +274,8 @@ class ForestSpectralEmbedding(BambooForestEstimator):
         if not isinstance(est, BambooForestEstimator) or est._kind not in _KERNEL_KINDS:
             raise TypeError(
                 "estimator must be a Bamboo Forest random forest, booster, probabilistic "
-                f"regressor or RandomTreesEmbedding, got {type(est).__name__}"
+                "regressor, AdversarialRandomForest or RandomTreesEmbedding, got "
+                f"{type(est).__name__}"
             )
         return type(est)(**est.get_params(deep=False))
 

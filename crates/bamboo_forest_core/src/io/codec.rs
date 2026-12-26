@@ -10,6 +10,7 @@ use crate::features::{
 };
 use crate::geo::{Coord, Crs, Geometry};
 use crate::metrics::{MetricLog, TrainingLog};
+use crate::models::arf::AdversarialForest;
 use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedCombination, EncodedFeature, TargetEncoding};
 use crate::models::density::DensityModel;
@@ -1304,6 +1305,23 @@ pub(super) fn decode_density(r: &mut Reader<'_>, version: u32) -> Result<Density
         rotation_scale,
         rotations,
     })
+}
+
+pub(super) fn encode_arf(w: &mut Writer, m: &AdversarialForest) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    w.f64s(&m.accuracies);
+    w.len(m.leaves.len());
+    m.leaves.iter().for_each(|v| w.f64s(v));
+}
+
+pub(super) fn decode_arf(r: &mut Reader<'_>) -> Result<AdversarialForest> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    let accuracies = r.f64s()?;
+    let n_trees = r.len(8)?;
+    let leaves = (0..n_trees).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+    AdversarialForest::from_parts(specs, trees, leaves, accuracies)
 }
 
 pub(super) fn encode_probreg(w: &mut Writer, m: &ProbabilisticRegressor) {

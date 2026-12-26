@@ -23,6 +23,10 @@
 //! Nyström vector. A pipeline wraps it from outside (kind 9), never its source.
 //! Also additive: no version bump.
 //!
+//! Model kind 11 is an adversarial random forest: its payload is the feature
+//! specs, the pruned trees, the out-of-bag accuracy of every round and, per tree,
+//! one `f64s` holding every leaf's parameters (`models::arf`). Also additive.
+//!
 //! Readers reject unknown versions, truncated input and checksum mismatches, so a
 //! corrupted file never yields a silently wrong model.
 
@@ -31,6 +35,7 @@ pub mod onnx;
 
 use crate::error::{BambooForestError, Result};
 use crate::features::Pipelined;
+use crate::models::arf::AdversarialForest;
 use crate::models::boosting::Booster;
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
@@ -63,6 +68,8 @@ pub enum Model {
     Isolation(IsolationForest),
     Embedding(RandomTreesEmbedding),
     Density(DensityModel),
+    /// An adversarial random forest (density and generator).
+    Arf(AdversarialForest),
     ProbReg(ProbabilisticRegressor),
     TargetEncoder(TargetEncoderModel),
     FrequencyEncoder(FrequencyEncoderModel),
@@ -162,6 +169,7 @@ impl Model {
             Self::Isolation(m) => &m.specs,
             Self::Embedding(m) => &m.specs,
             Self::Density(m) => &m.specs,
+            Self::Arf(m) => &m.specs,
             Self::ProbReg(m) => &m.specs,
             Self::TargetEncoder(m) => &m.specs,
             Self::FrequencyEncoder(m) => &m.specs,
@@ -192,6 +200,10 @@ impl Model {
             Self::Density(m) => {
                 w.u8(5);
                 codec::encode_density(w, m);
+            }
+            Self::Arf(m) => {
+                w.u8(11);
+                codec::encode_arf(w, m);
             }
             Self::ProbReg(m) => {
                 w.u8(6);
@@ -250,6 +262,7 @@ impl Model {
                     leaf_values,
                 )?)
             }
+            11 => Self::Arf(codec::decode_arf(r)?),
             k => return Err(BambooForestError::Format(format!("unknown model kind {k}"))),
         })
     }

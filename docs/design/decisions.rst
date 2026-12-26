@@ -491,3 +491,43 @@ ADR-38 — Spectral embeddings of forest kernels: the encoder only, Nyström as 
    nested estimator are saved by class name and parameters and rebuilt on load.
    JavaScript loads these models and computes ``transform``; fitting them there
    is planned.
+
+ADR-39 — Adversarial random forests: a generative density for mixed tables
+   ``AdversarialRandomForest`` implements adversarial random forests (Watson,
+   Blesch, Kapar & Wright, AISTATS 2023): a random forest is retrained against
+   synthetic rows drawn from its own leaves until it can no longer tell them
+   from the data, and every leaf then models the features as independent
+   (truncated normals for numerical features, frequencies for categories). It
+   fills what ``DensityForest`` leaves out: categorical features, missing
+   values and sampling. It is preferred to generative forests (Nock &
+   Guillame-Bert, ICML 2023) because it reuses the supervised forest learner
+   unchanged; generative forests stay a possible addition if synthetic-data
+   benchmarks show a gap.
+
+   The discriminator is the existing ``RandomForest`` (two classes, bootstrap,
+   out-of-bag accuracy as the stopping rule), so binning, categorical splits
+   and missing-value directions come for free. Missing values are first-class
+   (the paper does not handle them): a leaf stores its share of missing values
+   per feature, and only leaves that missing values reach (the default
+   direction of every split on the feature) get one, so each tree still
+   integrates to one. Leaves with fewer than ``min_samples_leaf`` real rows are
+   removed by deleting the split that isolates them, the sibling subtree taking
+   over the region, rather than by stopping growth: growth counts real and
+   synthetic rows alike. Shares of categories and missing values are
+   m-estimates (``smoothing`` pseudo-rows spread by the overall frequencies),
+   because plain frequencies gave a held-out log-likelihood of minus infinity
+   on about 1% of the test rows of mixed datasets; the overall shares are kept,
+   unlike a uniform pseudo-count, which doubled the share of missing values in
+   small leaves. Standard deviations are floored at ``1e-3`` of the feature's:
+   larger floors of ``1e-2`` to ``1e-1`` lowered the held-out log-likelihood on
+   every real dataset tried, whose integer-valued columns make leaves of tied
+   values, by up to 25 nats (house_sales), and raised it on smooth simulations by
+   at most 0.05.
+
+   A model stores its pruned trees (leaf value: coverage) and one block of
+   parameters per leaf, model kind 11, additive: no version bump. ``sample``
+   draws from one random stream per block of 1 024 rows, so samples depend on
+   the seed and not on ``n_jobs``; in Python they come back in the training
+   data's format (categories as labels). Conditional densities and sampling
+   (imputation), sampling from JavaScript, and ONNX export (which has no
+   sampling) are not offered.

@@ -57,6 +57,11 @@ CASES: list[tuple[str, Any, str]] = [
     ),
     ("density", lambda j: bamboo_forest.DensityForest(n_estimators=10, n_jobs=j), "score_samples"),
     (
+        "arf",
+        lambda j: bamboo_forest.AdversarialRandomForest(n_estimators=10, n_jobs=j),
+        "score_samples",
+    ),
+    (
         "spectral",
         lambda j: bamboo_forest.ForestSpectralEmbedding(
             bamboo_forest.RandomForestRegressor(n_estimators=10, n_jobs=j), n_jobs=j
@@ -75,7 +80,7 @@ def test_predictions_do_not_depend_on_threads(data, name, make, method):
         est = make(jobs)
         if name == "density":  # densities need complete rows
             est.fit(np.nan_to_num(x))
-        elif name in ("isolation", "embedding"):
+        elif name in ("isolation", "embedding", "arf"):
             est.fit(x)
         else:
             est.fit(x, target)

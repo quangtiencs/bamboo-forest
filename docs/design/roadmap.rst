@@ -34,6 +34,10 @@ Implemented
   booster or random trees embedding (``ForestSpectralEmbedding``, the encoder of
   random forest autoencoders; Nyström extension as leaf vectors, loaded and
   applied from JavaScript too; ADR-38).
+* Adversarial random forests (``AdversarialRandomForest``): density and
+  generator for mixed tables, with categorical features and missing values;
+  samples in the training data's format; densities loaded and evaluated from
+  JavaScript too (ADR-39).
 * Feature importance namespace (``bamboo_forest.importance``): mean decrease in
   impurity with per-tree shares, permutation importance of input columns or
   groups of them (any core metric, log-likelihood or CRPS; computed in the
@@ -136,6 +140,11 @@ Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density
    The improvements listed in :doc:`../algorithms/unsupervised`.
+Adversarial random forests
+   Conditional densities and conditional sampling given observed columns
+   (imputation: keep the leaves consistent with the evidence, reweight them by
+   its likelihood); sampling from JavaScript; generative forests (Nock &
+   Guillame-Bert, ICML 2023) if synthetic-data benchmarks show a gap.
 Spectral embeddings
    Fitting them from JavaScript (a ``spectral`` export taking a loaded model);
    ONNX export of the encoder (an averaging ``TreeEnsembleRegressor`` with

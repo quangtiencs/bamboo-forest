@@ -24,6 +24,7 @@ becomes wrong, fix the rule in the same change.
 | Gradient boosting | `BoostClassifier`, `BoostRegressor` | `models::boosting` | CatBoost |
 | Learning to rank | `BoostRanker` | `models::boosting` + `objective::rank` | XGBoost / LightGBM / CatBoost rankers |
 | Density estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
+| Adversarial random forest | `AdversarialRandomForest` (density + synthetic data, mixed types) | `models::arf` | ARF (R package `arf`, Watson et al. 2023) |
 | Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Random tree embedding | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |

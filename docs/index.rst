@@ -55,9 +55,10 @@ Bamboo Forest
 
       :class:`~bamboo_forest.IsolationForest`,
       :class:`~bamboo_forest.DensityForest`,
+      :class:`~bamboo_forest.AdversarialRandomForest`,
       :class:`~bamboo_forest.RandomTreesEmbedding`,
       :class:`~bamboo_forest.ForestSpectralEmbedding`: anomalies, densities,
-      embeddings.
+      synthetic data, embeddings.
 
    .. grid-item-card:: Distributed training
       :link: user_guide/distributed

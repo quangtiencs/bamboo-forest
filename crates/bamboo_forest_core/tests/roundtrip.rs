@@ -97,6 +97,33 @@ fn all_models_roundtrip() {
         DensityModel::fit(&num, &DensityConfig::default()).unwrap(),
     ));
 
+    // Adversarial random forests: mixed data; the density, leaves and samples
+    // survive, and the model is a spectral embedding source.
+    let arf = api::fit(
+        "arf",
+        &ds,
+        None,
+        None,
+        None,
+        None,
+        None,
+        r#"{"n_trees": 5}"#,
+        None,
+    )
+    .unwrap();
+    let back = Model::from_bytes(&arf.to_bytes()).unwrap();
+    for view in ["log_density", "leaves"] {
+        let v = |m: &Model| api::predict(m, &ds, view, None, 1).unwrap();
+        assert_eq!(v(&arf), v(&back));
+    }
+    assert_eq!(
+        api::sample(&arf, 50, 3, 1).unwrap(),
+        api::sample(&back, 50, 3, 1).unwrap()
+    );
+    let spectral = api::spectral(&arf, &ds, r#"{"n_components": 2}"#).unwrap();
+    roundtrip(spectral);
+    roundtrip(arf);
+
     // Oblique embeddings (mixed with a categorical feature) and rotated density
     // forests.
     let mut x2 = Dataset::new();

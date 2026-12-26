@@ -442,6 +442,24 @@ impl CoreModel {
         Ok(Self { inner })
     }
 
+    /// `n_samples` rows drawn from a generative model, `n_samples x n_features`
+    /// (category codes, NaN when missing); releases the GIL.
+    #[pyo3(signature = (n_samples, seed, n_jobs=-1))]
+    fn sample<'py>(
+        &self,
+        py: Python<'py>,
+        n_samples: usize,
+        seed: u64,
+        n_jobs: i32,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let values = py
+            .detach(|| api::sample(&self.inner, n_samples, seed, n_jobs))
+            .map_err(to_py_err)?;
+        let d = self.inner.specs().len();
+        let arr = PyArray1::from_vec(py, values);
+        Ok(arr.reshape([n_samples, d])?.into_any())
+    }
+
     /// Score of the model on `columns` against `y` (`scoring` names a metric,
     /// `log_likelihood` or `crps`; the estimator's default when `None`).
     #[pyo3(signature = (columns, y, scoring, n_jobs, sample_weight=None, group=None))]

@@ -214,6 +214,20 @@ test("isolation forest flags an outlier", () => {
   assert.equal(iso.predict([[10, 10]])[0], -1);
 });
 
+test("adversarial random forest densities", () => {
+  const r = lcg(11);
+  const x: number[][] = Array.from({ length: 400 }, () => {
+    const a = r();
+    return [a, a + 0.1 * r()];
+  });
+  const arf = bb.fit("arf", x, { params: { n_trees: 10 } });
+  const near = arf.predict([[0.5, 0.55]], "log_density").values[0] ?? Number.NaN;
+  const far = arf.predict([[0.5, -0.5]], "log_density").values[0] ?? Number.NaN;
+  assert.ok(near > far, `${near} > ${far}`);
+  assert.throws(() => arf.toOnnx(), /ONNX export is not available/);
+  arf.free();
+});
+
 test("categorical columns and errors", () => {
   const r = lcg(7);
   const x: number[][] = [];

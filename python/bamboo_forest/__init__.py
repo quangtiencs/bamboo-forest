@@ -11,7 +11,7 @@
 from bamboo_forest._base import BambooForestEstimator, NotFittedError, load
 from bamboo_forest._boost import BoostClassifier, BoostRanker, BoostRegressor, ranking_score
 from bamboo_forest._core import core_version, param_names
-from bamboo_forest._density import DensityForest
+from bamboo_forest._density import AdversarialRandomForest, DensityForest
 from bamboo_forest._embedding import ForestSpectralEmbedding, RandomTreesEmbedding
 from bamboo_forest._encoding import FrequencyEncoder, OrderedTargetEncoder
 from bamboo_forest._forest import RandomForestClassifier, RandomForestRegressor
@@ -22,6 +22,7 @@ from bamboo_forest._probreg import ProbabilisticRegressor
 __version__ = core_version()
 
 __all__ = [
+    "AdversarialRandomForest",
     "BambooForestEstimator",
     "BoostClassifier",
     "BoostRanker",

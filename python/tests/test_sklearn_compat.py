@@ -25,6 +25,7 @@ ESTIMATORS: list[Any] = [
     bamboo_forest.ForestSpectralEmbedding(bamboo_forest.RandomTreesEmbedding(n_estimators=5)),
     bamboo_forest.OrderedTargetEncoder(),
     bamboo_forest.FrequencyEncoder(),
+    bamboo_forest.AdversarialRandomForest(n_estimators=5, min_samples_leaf=2),
 ]
 
 

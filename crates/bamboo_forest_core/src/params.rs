@@ -11,6 +11,7 @@ use crate::binning::{BinningConfig, BinningMethod};
 use crate::distribution::Distribution;
 use crate::error::{BambooForestError, Result, ensure_param};
 use crate::metrics::{Metric, StopRule};
+use crate::models::arf::ArfConfig;
 use crate::models::boosting::{BoostConfig, BoostingType, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::density::{DensityConfig, LeafModel};
@@ -605,6 +606,21 @@ pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
     })
 }
 
+/// Adversarial random forest configuration.
+pub fn arf_config(p: &mut Params) -> Result<ArfConfig> {
+    let d = ArfConfig::default();
+    Ok(ArfConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        min_samples_leaf: p.usize("min_samples_leaf", d.min_samples_leaf)?,
+        max_features: p.max_features("max_features", d.max_features)?,
+        max_iter: p.usize("max_iter", d.max_iter)?,
+        delta: p.f64("delta", d.delta)?,
+        smoothing: p.f64("smoothing", d.smoothing)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
 /// Frequency encoder configuration.
 pub fn frequency_encoder_config(p: &mut Params) -> Result<FrequencyEncoderConfig> {
     let d = FrequencyEncoderConfig::default();
@@ -654,7 +670,7 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 10] = [
+pub const MODEL_KINDS: [&str; 11] = [
     "forest",
     "boost",
     "rank",
@@ -665,6 +681,7 @@ pub const MODEL_KINDS: [&str; 10] = [
     "target_encoder",
     "frequency_encoder",
     "spectral",
+    "arf",
 ];
 
 /// Every parameter key accepted by a model kind, sorted.
@@ -703,6 +720,9 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "spectral" => {
             spectral_config(&mut p)?;
+        }
+        "arf" => {
+            arf_config(&mut p)?;
         }
         _ => {
             return Err(BambooForestError::InvalidParameter(format!(
