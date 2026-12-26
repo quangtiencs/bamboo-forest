@@ -22,6 +22,7 @@ ESTIMATORS: list[Any] = [
     bamboo_forest.ProbabilisticRegressor(n_estimators=50),
     bamboo_forest.IsolationForest(n_estimators=5),
     bamboo_forest.RandomTreesEmbedding(n_estimators=5),
+    bamboo_forest.ForestSpectralEmbedding(bamboo_forest.RandomTreesEmbedding(n_estimators=5)),
     bamboo_forest.OrderedTargetEncoder(),
     bamboo_forest.FrequencyEncoder(),
 ]
@@ -48,7 +49,8 @@ def _expected_failures(estimator: Any) -> dict[str, str]:
         return _ENCODER
     if isinstance(estimator, bamboo_forest.IsolationForest):
         return _ISOLATION
-    return {} if isinstance(estimator, bamboo_forest.RandomTreesEmbedding) else _STOCHASTIC
+    deterministic = (bamboo_forest.RandomTreesEmbedding, bamboo_forest.ForestSpectralEmbedding)
+    return {} if isinstance(estimator, deterministic) else _STOCHASTIC
 
 
 # Bamboo Forest deliberately does not inherit from sklearn.base.BaseEstimator (no

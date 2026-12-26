@@ -36,6 +36,7 @@ class CoreModel:
         background: list[tuple[str, str, Any, int]],
         n_jobs: int = -1,
     ) -> np.ndarray: ...
+    def spectral(self, columns: list[tuple[str, str, Any, int]], params_json: str) -> CoreModel: ...
     def proximity(
         self,
         columns: list[tuple[str, str, Any, int]],

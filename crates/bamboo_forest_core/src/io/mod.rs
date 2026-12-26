@@ -17,6 +17,12 @@
 //! followed by the inner model's kind and payload. This is an additive change: no
 //! version bump.
 //!
+//! Model kind 10 is a spectral embedding of a tree model's kernel: its payload is
+//! the source model's kind and payload, then the diffusion time, the eigenvalues
+//! and, per tree, one `f64s` holding every leaf's training row count and
+//! Nyström vector. A pipeline wraps it from outside (kind 9), never its source.
+//! Also additive: no version bump.
+//!
 //! Readers reject unknown versions, truncated input and checksum mismatches, so a
 //! corrupted file never yields a silently wrong model.
 
@@ -32,6 +38,7 @@ use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
+use crate::models::spectral::ForestSpectralEmbedding;
 use codec::{Reader, Writer};
 
 /// Current format version. Bump on any layout change and keep old readers.
@@ -59,6 +66,8 @@ pub enum Model {
     ProbReg(ProbabilisticRegressor),
     TargetEncoder(TargetEncoderModel),
     FrequencyEncoder(FrequencyEncoderModel),
+    /// A spectral embedding of a tree model's kernel.
+    Spectral(ForestSpectralEmbedding),
     /// A model trained behind a feature pipeline.
     Pipeline(Box<Pipelined>),
 }
@@ -156,6 +165,7 @@ impl Model {
             Self::ProbReg(m) => &m.specs,
             Self::TargetEncoder(m) => &m.specs,
             Self::FrequencyEncoder(m) => &m.specs,
+            Self::Spectral(m) => m.specs(),
             Self::Pipeline(p) => p.model.specs(),
         }
     }
@@ -195,6 +205,14 @@ impl Model {
                 w.u8(8);
                 codec::encode_frequency_encoder(w, m);
             }
+            Self::Spectral(m) => {
+                w.u8(10);
+                m.source.encode(w);
+                w.f64(m.diffusion_time);
+                w.f64s(&m.eigenvalues);
+                w.len(m.leaf_values.len());
+                m.leaf_values.iter().for_each(|v| w.f64s(v));
+            }
             Self::Pipeline(p) => {
                 w.u8(9);
                 codec::encode_pipeline(w, &p.pipeline);
@@ -218,6 +236,19 @@ impl Model {
                 let pipeline = codec::decode_pipeline(r)?;
                 let model = Self::decode(r, version, true)?;
                 Self::Pipeline(Box::new(Pipelined::new(pipeline, model)?))
+            }
+            10 => {
+                let source = Self::decode(r, version, true)?;
+                let diffusion_time = r.f64()?;
+                let eigenvalues = r.f64s()?;
+                let n_trees = r.len(8)?;
+                let leaf_values = (0..n_trees).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
+                Self::Spectral(ForestSpectralEmbedding::from_parts(
+                    source,
+                    diffusion_time,
+                    eigenvalues,
+                    leaf_values,
+                )?)
             }
             k => return Err(BambooForestError::Format(format!("unknown model kind {k}"))),
         })

@@ -19,6 +19,7 @@ use crate::models::encoder::{FrequencyEncoderConfig, TargetEncoderConfig};
 use crate::models::forest::{ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
+use crate::models::spectral::SpectralConfig;
 use crate::objective::Loss;
 use crate::objective::rank::{PairMetric, RankLoss};
 use crate::tree::{
@@ -565,6 +566,18 @@ pub fn embedding_config(p: &mut Params) -> Result<EmbeddingConfig> {
 /// Default features per direction of oblique random trees embeddings.
 pub const EMBEDDING_OBLIQUE_FEATURES: f64 = 3.0;
 
+/// Spectral embedding configuration (built from a fitted tree model, see
+/// [`crate::api::spectral`]).
+pub fn spectral_config(p: &mut Params) -> Result<SpectralConfig> {
+    let d = SpectralConfig::default();
+    Ok(SpectralConfig {
+        n_components: p.usize("n_components", d.n_components)?,
+        diffusion_time: p.f64("diffusion_time", d.diffusion_time)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
 /// Density estimation configuration.
 pub fn density_config(p: &mut Params) -> Result<DensityConfig> {
     let d = DensityConfig::default();
@@ -641,7 +654,7 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 9] = [
+pub const MODEL_KINDS: [&str; 10] = [
     "forest",
     "boost",
     "rank",
@@ -651,6 +664,7 @@ pub const MODEL_KINDS: [&str; 9] = [
     "probreg",
     "target_encoder",
     "frequency_encoder",
+    "spectral",
 ];
 
 /// Every parameter key accepted by a model kind, sorted.
@@ -686,6 +700,9 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "frequency_encoder" => {
             frequency_encoder_config(&mut p)?;
+        }
+        "spectral" => {
+            spectral_config(&mut p)?;
         }
         _ => {
             return Err(BambooForestError::InvalidParameter(format!(

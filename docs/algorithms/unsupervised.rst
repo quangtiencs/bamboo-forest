@@ -144,6 +144,63 @@ thresholds matter (the hour of a day in bike_sharing: R² 0.897 against 0.675).
 Oblique cuts win only on credit-g (0.768 against 0.734) and, slightly, phoneme
 and abalone. The option stays off by default.
 
+Spectral embeddings of forest kernels
+-------------------------------------
+
+``ForestSpectralEmbedding`` is the encoder of random forest autoencoders (Vu,
+Kapar, Wright & Watson, *Autoencoding Random Forests*, NeurIPS 2025): a
+low-dimensional embedding in which samples are close when they share leaves.
+A fitted tree model (a random forest, booster, probabilistic regressor or random
+trees embedding; by default ``RandomTreesEmbedding()``) and its :math:`n`
+training rows define the kernel
+
+.. math::
+
+   k(x, x') = \frac{1}{B} \sum_{b=1}^{B}
+   \frac{\mathbb{1}[x \text{ and } x' \text{ share a leaf of tree } b]}{n_b(x)},
+
+with :math:`n_b(x)` the number of training rows in the leaf of :math:`x`. On the
+training rows :math:`K = \frac{1}{B}\sum_b S_b`, where :math:`S_b` replaces a
+vector by its mean over each leaf of tree :math:`b`, an orthogonal projection:
+:math:`K` is symmetric, positive semi-definite and doubly stochastic, its
+eigenvalues lie in :math:`[0, 1]` and the constant vector has eigenvalue one.
+The embedding is the diffusion map of its leading eigenpairs after the constant
+one, :math:`Z = \sqrt{n}\, V \Lambda^t` (``n_components`` columns, diffusion time
+:math:`t` = ``diffusion_time``).
+
+The eigenpairs come from a block Krylov method with restarts and Rayleigh–Ritz
+extraction (``linalg::top_eigenpairs``; Musco & Musco, NeurIPS 2015) that only
+multiplies by :math:`K` through leaf means, :math:`O(nB)` per vector: the dense
+:math:`n \times n` matrix is never formed, and the constant vector is deflated
+rather than computed. The starting block comes from ``random_state`` and every
+sum adds fixed blocks of rows in a fixed order, so the embedding does not depend
+on ``n_jobs``; each eigenvector's sign is fixed by its largest entry.
+
+New samples are embedded by the Nyström extension
+:math:`z(x) = k(x, \cdot)\, Z \Lambda^{-1}`. For this kernel it is an average over
+the trees of one vector per leaf, the mean of :math:`Z` over the leaf's training
+rows divided by :math:`\Lambda`, so ``transform`` costs one prediction of a
+forest with ``n_components`` outputs and returns :math:`Z` exactly on the
+training rows (:math:`K Z \Lambda^{-1} = Z`). The model stores the source model
+and these leaf vectors; it does not keep the training rows. A leaf that no
+training row reaches is skipped (and a sample reaching only such leaves gets
+NaN). Components beyond the kernel's rank (few distinct rows, few or shallow
+trees) are zero, with eigenvalue 0, and ``fit`` warns.
+
+Only the encoder is implemented. The paper's decoders (nearest neighbours in
+the embedding, then sampling in the intersection of their leaves, or a
+constrained optimisation) need the training rows and a nearest-neighbour index
+at prediction time; they are not planned.
+
+On the digits (1 347 training and 450 test images), a 5-nearest-neighbour
+classifier on 10 components reaches 0.916 accuracy with the default totally
+random trees (0.533 on 2 components), 0.962 with a supervised random forest of
+200 trees (0.822 on 2), against 0.980 on the 64 raw pixels. Deeper totally random
+trees make sparser kernels and worse embeddings (0.876 at depth 8, 0.609 at depth
+20, 100 trees), so the default keeps ``RandomTreesEmbedding``'s depth 5. Fitting
+100 trees and 10 components takes 0.7 s on 10 000 rows and 4.8 s on 100 000
+(10 features, Apple M2, 8 threads); ``transform`` takes 0.08 s on 100 000 rows.
+
 Density estimation trees and forests
 ------------------------------------
 

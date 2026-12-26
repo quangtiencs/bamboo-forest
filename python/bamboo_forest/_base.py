@@ -243,7 +243,7 @@ class BambooForestEstimator:
         }
         changed = [
             f"{k}={v!r}"
-            for k, v in self.get_params().items()
+            for k, v in self.get_params(deep=False).items()
             if not (isinstance(v, type(defaults.get(k))) and v == defaults.get(k))
         ]
         return f"{type(self).__name__}({', '.join(changed)})"
@@ -251,7 +251,7 @@ class BambooForestEstimator:
     def _core_params(self) -> dict[str, Any]:
         """Parameters forwarded to the core, with core names."""
         out: dict[str, Any] = {}
-        for k, v in self.get_params().items():
+        for k, v in self.get_params(deep=False).items():
             if k in self._python_only:
                 continue
             if k == "monotone_constraints":
@@ -544,19 +544,23 @@ class BambooForestEstimator:
     def _restore_extra_state(self, state: dict[str, Any]) -> None:
         """Inverse of :meth:`_extra_state`."""
 
+    def _persisted_params(self) -> dict[str, Any]:
+        """Hyper-parameters as JSON values, as stored in the native format."""
+        # A function is not data: a loaded model has early_stopping=None
+        # (pickling keeps it, with the parameters).
+        return {
+            k: None
+            if k == "early_stopping"
+            else _jsonable(stored_processing(v) if k == "geo_processing" else v)
+            for k, v in self.get_params(deep=False).items()
+        }
+
     def _metadata(self) -> str:
         return json.dumps(
             {
                 "format": "bamboo_forest_python/1",
                 "estimator": type(self).__name__,
-                # A function is not data: a loaded model has early_stopping=None
-                # (pickling keeps it, with the parameters).
-                "params": {
-                    k: None
-                    if k == "early_stopping"
-                    else _jsonable(stored_processing(v) if k == "geo_processing" else v)
-                    for k, v in self.get_params().items()
-                },
+                "params": self._persisted_params(),
                 "schema": self._schema.to_dict(),
                 "extra": self._extra_state(),
             }
@@ -663,7 +667,7 @@ class BambooForestEstimator:
         return est
 
     def __getstate__(self) -> dict[str, Any]:
-        state = {"params": self.get_params()}
+        state = {"params": self.get_params(deep=False)}
         if getattr(self, "_model", None) is not None:
             state["model"] = self.to_bytes()
         return state

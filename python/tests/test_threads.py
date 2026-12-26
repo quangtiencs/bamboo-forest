@@ -56,6 +56,13 @@ CASES: list[tuple[str, Any, str]] = [
         "transform",
     ),
     ("density", lambda j: bamboo_forest.DensityForest(n_estimators=10, n_jobs=j), "score_samples"),
+    (
+        "spectral",
+        lambda j: bamboo_forest.ForestSpectralEmbedding(
+            bamboo_forest.RandomForestRegressor(n_estimators=10, n_jobs=j), n_jobs=j
+        ),
+        "transform",
+    ),
 ]
 
 

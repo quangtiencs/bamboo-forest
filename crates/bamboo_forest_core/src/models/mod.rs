@@ -9,6 +9,7 @@ pub mod forest;
 pub mod isolation;
 pub(crate) mod ordered;
 pub mod probreg;
+pub mod spectral;
 
 use crate::data::Dataset;
 use crate::error::{BambooForestError, Result};

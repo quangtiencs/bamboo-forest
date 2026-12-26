@@ -244,7 +244,7 @@ def fit(
     if workers < 1 or cpus < 1:
         raise ValueError("num_workers and cpus_per_worker must be at least 1")
 
-    est = type(estimator)(**estimator.get_params())
+    est = type(estimator)(**estimator.get_params(deep=False))
     classifier = getattr(est, "_estimator_type", None) == "classifier"
     stats_fn = ray.remote(_block_stats)
     data = dataset.select_columns(keep)

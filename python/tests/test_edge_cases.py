@@ -41,12 +41,25 @@ ESTIMATORS: dict[str, Callable[[], Any]] = {
     "probreg_gamma": lambda: bamboo_forest.ProbabilisticRegressor("gamma", n_estimators=10),
     "isolation": lambda: bamboo_forest.IsolationForest(n_estimators=5),
     "embedding": lambda: bamboo_forest.RandomTreesEmbedding(n_estimators=5),
+    "spectral": lambda: bamboo_forest.ForestSpectralEmbedding(
+        bamboo_forest.RandomTreesEmbedding(n_estimators=5)
+    ),
+    "spectral_supervised": lambda: bamboo_forest.ForestSpectralEmbedding(
+        bamboo_forest.RandomForestRegressor(n_estimators=5)
+    ),
     "density_tree": lambda: bamboo_forest.DensityForest(n_estimators=1, sample_fraction=1.0),
     "density_forest": lambda: bamboo_forest.DensityForest(n_estimators=5),
     "target_encoder": lambda: bamboo_forest.OrderedTargetEncoder(),
     "frequency_encoder": lambda: bamboo_forest.FrequencyEncoder(),
 }
-_UNSUPERVISED = {"isolation", "embedding", "density_tree", "density_forest", "frequency_encoder"}
+_UNSUPERVISED = {
+    "isolation",
+    "embedding",
+    "spectral",
+    "density_tree",
+    "density_forest",
+    "frequency_encoder",
+}
 
 
 @pytest.mark.parametrize("case", CASES)

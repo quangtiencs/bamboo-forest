@@ -215,7 +215,7 @@ def fit(
         extra.append(_group_key(_col(group_col), fields[group_col]).alias(group_col))
     data = df.select(*columns, *extra)
 
-    est = type(estimator)(**estimator.get_params())
+    est = type(estimator)(**estimator.get_params(deep=False))
     user_jobs = getattr(est, "n_jobs", -1)
     if user_jobs in (None, -1):
         est.set_params(n_jobs=_task_cpus(spark))

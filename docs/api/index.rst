@@ -70,6 +70,8 @@ Unsupervised
    :add-heading: Examples using RandomTreesEmbedding
    :heading-level: ^
 
+.. autoclass:: ForestSpectralEmbedding
+
 .. autoclass:: DensityForest
 
 .. minigallery:: bamboo_forest.DensityForest

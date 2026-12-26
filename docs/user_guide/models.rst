@@ -326,6 +326,24 @@ Density estimation, anomalies, embeddings
    >>> emb.transform(Z[:2]).sum(axis=1).tolist()
    [5.0, 5.0]
 
+:class:`~bamboo_forest.ForestSpectralEmbedding` turns the leaves of a tree model
+into a few dense coordinates (the encoder of random forest autoencoders): samples
+that share leaves land close together, and new samples are embedded by one
+prediction. Without ``estimator`` it uses totally random trees; a supervised
+forest makes an embedding shaped by the target.
+
+.. doctest::
+
+   >>> spectral = bamboo_forest.ForestSpectralEmbedding(n_components=2).fit(Z)
+   >>> spectral.transform(Z[:3]).shape
+   (3, 2)
+   >>> forest = bamboo_forest.RandomForestRegressor(n_estimators=50)
+   >>> supervised = bamboo_forest.ForestSpectralEmbedding(forest, n_components=3)
+   >>> supervised.fit_transform(Z, Z[:, 0] ** 2).shape
+   (1000, 3)
+   >>> bool(np.all(np.diff(supervised.eigenvalues_) <= 0))
+   True
+
 ``DensityForest(rotation=True)`` grows each tree on randomly rotated,
 standardized features, which suits correlated continuous features;
 ``RandomTreesEmbedding(oblique=True)`` cuts along random sparse combinations of

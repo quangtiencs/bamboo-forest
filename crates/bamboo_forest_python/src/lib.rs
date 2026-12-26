@@ -425,6 +425,23 @@ impl CoreModel {
         Ok(arr.reshape([n, k])?.into_any())
     }
 
+    /// Spectral embedding (diffusion map of this tree model's kernel) of the
+    /// rows of `columns` (normally the training rows); releases the GIL.
+    fn spectral(
+        &self,
+        py: Python<'_>,
+        columns: &Bound<'_, PyList>,
+        params_json: &str,
+    ) -> PyResult<Self> {
+        let cols = extract_columns(columns)?;
+        let ds = build_dataset(&cols)?;
+        let params = params_json.to_string();
+        let inner = py
+            .detach(|| api::spectral(&self.inner, &ds, &params))
+            .map_err(to_py_err)?;
+        Ok(Self { inner })
+    }
+
     /// Score of the model on `columns` against `y` (`scoring` names a metric,
     /// `log_likelihood` or `crps`; the estimator's default when `None`).
     #[pyo3(signature = (columns, y, scoring, n_jobs, sample_weight=None, group=None))]

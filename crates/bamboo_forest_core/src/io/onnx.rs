@@ -633,6 +633,7 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
         Model::Density(_) => return unsupported("density models"),
         Model::TargetEncoder(_) => return unsupported("target encoders"),
         Model::FrequencyEncoder(_) => return unsupported("frequency encoders"),
+        Model::Spectral(_) => return unsupported("spectral embeddings"),
         Model::ProbReg(_) => return unsupported("probabilistic regression"),
     };
 

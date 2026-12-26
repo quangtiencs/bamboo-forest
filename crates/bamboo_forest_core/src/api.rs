@@ -16,6 +16,7 @@ use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
+use crate::models::spectral::ForestSpectralEmbedding;
 use crate::objective::rank::missing_groups;
 use crate::params::{self, Params};
 
@@ -292,6 +293,13 @@ fn fit_model(
             p.finish()?;
             Model::FrequencyEncoder(FrequencyEncoderModel::fit(data, &cfg)?)
         }
+        "spectral" => {
+            return Err(BambooForestError::InvalidParameter(
+                "a 'spectral' embedding is built from a fitted tree model (api::spectral), \
+                 not fitted on its own"
+                    .into(),
+            ));
+        }
         _ => {
             return Err(BambooForestError::InvalidParameter(format!(
                 "unknown model kind '{kind}'"
@@ -299,6 +307,30 @@ fn fit_model(
         }
     };
     Ok(model)
+}
+
+/// Spectral embedding (diffusion map of the forest kernel, the encoder of random
+/// forest autoencoders) of a fitted random forest, booster, probabilistic
+/// regressor or random trees embedding, computed on `data` (normally the rows
+/// `source` was trained on). A source trained behind a feature pipeline gives an
+/// embedding behind the same pipeline. Parameters: see
+/// [`params::spectral_config`].
+pub fn spectral(source: &Model, data: &Dataset<'_>, params_json: &str) -> Result<Model> {
+    let mut p = Params::from_json(params_json)?;
+    let cfg = params::spectral_config(&mut p)?;
+    p.finish()?;
+    if let Model::Pipeline(pl) = source {
+        let inner = pl.with_data(data, cfg.n_jobs, |m, d| {
+            ForestSpectralEmbedding::fit(m, d, &cfg)
+        })?;
+        return Ok(Model::Pipeline(Box::new(Pipelined::new(
+            pl.pipeline.clone(),
+            Model::Spectral(inner),
+        )?)));
+    }
+    Ok(Model::Spectral(ForestSpectralEmbedding::fit(
+        source, data, &cfg,
+    )?))
 }
 
 /// Name of the model kind.
@@ -312,6 +344,7 @@ pub fn kind(model: &Model) -> &'static str {
         Model::Density(_) => "density",
         Model::TargetEncoder(_) => "target_encoder",
         Model::FrequencyEncoder(_) => "frequency_encoder",
+        Model::Spectral(_) => "spectral",
         Model::ProbReg(_) => "probreg",
         Model::Pipeline(p) => kind(&p.model),
     }
@@ -501,6 +534,7 @@ pub fn shap_interventional(
 /// * isolation: `score_samples`, `decision_function`;
 /// * embedding: `leaves` (global one-hot column of each row in each tree);
 /// * density: `density`, `log_density`;
+/// * spectral: `transform` (the embedding, `n x n_components`);
 /// * every model: `features`, the values of the model's features (`n x
 ///   n_features`, in the order of SHAP values and importances: inputs, then
 ///   the features a pipeline derives; category codes, NaN when missing).
@@ -584,6 +618,7 @@ pub fn predict(
         (Model::Density(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
         (Model::TargetEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::FrequencyEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
+        (Model::Spectral(m), "transform") => (m.transform(data, n_jobs)?, m.n_components()),
         (Model::TargetEncoder(m), "ordered") => {
             let y = y.ok_or_else(|| {
                 BambooForestError::InvalidData("the 'ordered' view requires y".into())
@@ -707,6 +742,7 @@ fn model_specs(model: &Model) -> &[crate::data::FeatureSpec] {
         Model::ProbReg(m) => &m.specs,
         Model::TargetEncoder(m) => &m.specs,
         Model::FrequencyEncoder(m) => &m.specs,
+        Model::Spectral(m) => m.specs(),
         Model::Pipeline(p) => model_specs(&p.model),
     }
 }
@@ -720,6 +756,7 @@ fn n_trees(model: &Model) -> usize {
         Model::Density(m) => m.trees.len(),
         Model::ProbReg(m) => m.trees.len(),
         Model::TargetEncoder(_) | Model::FrequencyEncoder(_) => 0,
+        Model::Spectral(m) => n_trees(&m.source),
         Model::Pipeline(p) => n_trees(&p.model),
     }
 }
@@ -779,6 +816,12 @@ pub fn summary_json(model: &Model) -> String {
             fields.push(("n_output_features".into(), m.n_output_features.to_string()));
         }
         Model::Density(_) | Model::FrequencyEncoder(_) | Model::Pipeline(_) => {}
+        Model::Spectral(m) => {
+            fields.push(("n_components".into(), m.n_components().to_string()));
+            fields.push(("eigenvalues".into(), json_list(&m.eigenvalues)));
+            fields.push(("diffusion_time".into(), json_f64(m.diffusion_time)));
+            fields.push(("source_kind".into(), json_str(kind(&m.source))));
+        }
         Model::TargetEncoder(m) => {
             let priors: Vec<f64> = m.encoders.iter().map(|e| e.prior).collect();
             fields.push(("priors".into(), json_list(&priors)));

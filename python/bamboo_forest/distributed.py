@@ -338,7 +338,7 @@ def prepare(
         raise ValueError(f"n_rows must be positive, got {n_rows}")
     if not (np.isfinite(timeout) and timeout > 0):
         raise ValueError(f"timeout must be a positive number of seconds, got {timeout}")
-    est: Any = type(estimator)(**estimator.get_params())
+    est: Any = type(estimator)(**estimator.get_params(deep=False))
     columns, y = est._prepare_fit(X, y)
     y = np.asarray(y)
     schema = est._schema

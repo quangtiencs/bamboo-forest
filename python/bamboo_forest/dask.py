@@ -205,7 +205,7 @@ def fit(
     futures = client.compute(parts)
     wait(futures)
 
-    est = type(estimator)(**estimator.get_params())
+    est = type(estimator)(**estimator.get_params(deep=False))
     classifier = getattr(est, "_estimator_type", None) == "classifier"
     stats = client.gather(client.map(_part_stats, futures, classifier=classifier, pure=False))
     total = sum(s["n"] for s in stats)

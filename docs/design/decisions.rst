@@ -456,3 +456,38 @@ ADR-37 — Early stopping on several metrics, and rules of the user's own
    running a rule with state or a clock could otherwise stop at different
    iterations and deadlock. Its exceptions are kept and raised by ``fit``
    unchanged.
+
+ADR-38 — Spectral embeddings of forest kernels: the encoder only, Nyström as leaf vectors
+   ``ForestSpectralEmbedding`` implements the encoder of random forest
+   autoencoders (Vu, Kapar, Wright & Watson, NeurIPS 2025): the diffusion map
+   of the kernel ``k(x, x') = (1/B) Σ_b 1[same leaf] / n_b(x)`` of a fitted
+   tree model. The decoders are left out: they need the training rows, a
+   nearest-neighbour index and sampling in intersections of leaves at
+   prediction time, for reconstruction, which the project does not target.
+
+   The kernel matrix is never formed. On the training rows it is the average
+   of the trees' leaf-mean projections, so a product costs ``O(nB)`` and a
+   block Krylov method with restarts (``linalg``, std only: Jacobi for the small
+   Rayleigh–Ritz problems) finds the leading eigenpairs, the constant one
+   deflated. Its sums add fixed blocks of 4 096 rows in order, so results do not
+   depend on ``n_jobs``. The Nyström extension ``k(x, ·) Z Λ⁻¹`` reduces to an
+   average over trees of one stored vector per leaf (with the leaf's training
+   row count, so that empty leaves are skipped rather than stored as NaN):
+   embedding new rows is one prediction, the training rows get ``Z`` back
+   exactly, and the model does not keep the training data.
+
+   The model owns a copy of its source model (a forest, booster, probabilistic
+   regressor or random trees embedding), whose own ``apply`` gives the leaves,
+   so boosters' categorical encodings and pipelines need no special case: a
+   source behind a feature pipeline gives an embedding behind the same
+   pipeline. It is stored as model kind 10 (the source's kind and payload,
+   then the diffusion time, eigenvalues and leaf vectors), an additive change
+   without a format version bump, as the pipeline kind was. Components beyond
+   the kernel's rank get eigenvalue 0 and a zero column, with a warning in
+   Python, rather than an error: data with few distinct rows (scikit-learn's
+   checks use two) would otherwise fail to fit. In Python the class is a
+   meta-estimator (``estimator=None`` means ``RandomTreesEmbedding()``, whose
+   depth 5 gave the best embeddings of the depths tried); the parameters of a
+   nested estimator are saved by class name and parameters and rebuilt on load.
+   JavaScript loads these models and computes ``transform``; fitting them there
+   is planned.

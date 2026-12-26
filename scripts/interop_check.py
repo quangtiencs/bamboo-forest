@@ -19,16 +19,16 @@ ROOT = Path(__file__).resolve().parents[1]
 NODE_SCRIPT = """
 import { readFileSync } from "node:fs";
 import { loadBambooForest } from "./src/index.ts";
-const [modelPath, xPath] = process.argv.slice(2);
+const [modelPath, xPath, view] = process.argv.slice(2);
 const bb = await loadBambooForest();
 const model = bb.load(readFileSync(modelPath));
 const x = JSON.parse(readFileSync(xPath, "utf8"));
-console.log(JSON.stringify(Array.from(model.predict(x, "predict").values)));
+console.log(JSON.stringify(Array.from(model.predict(x, view).values)));
 """
 
 
-def _cases() -> list[tuple[str, object, object, np.ndarray]]:
-    """(name, fitted estimator, JS input, expected core ``predict`` view)."""
+def _cases() -> list[tuple[str, object, object, np.ndarray, str]]:
+    """(name, fitted estimator, JS input, expected values, core view)."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(200, 4))
     y = X[:, 0] - 2 * X[:, 1] + rng.normal(scale=0.1, size=200)
@@ -75,17 +75,22 @@ def _cases() -> list[tuple[str, object, object, np.ndarray]]:
         n_estimators=10, text_features=["msg"], text_processing={"min_count": 1}
     ).fit({"num": num, "msg": msg}, target)
     payload = {"x": num[:, None].tolist(), "texts": [msg.tolist()]}
+    # Spectral embeddings carry their source model inside the file.
+    spectral = bamboo_forest.ForestSpectralEmbedding(
+        bamboo_forest.BoostRegressor(n_estimators=20), n_components=3
+    ).fit(X, y)
     return [
-        ("boost regressor", reg, X.tolist(), reg.predict(X)),
-        ("boost ranker", ranker, X.tolist(), ranker.predict(X)),
-        ("oblique random forest", oblique, X.tolist(), oblique.predict(X)),
-        ("geographic boost classifier", geo, G.tolist(), geo.predict_proba(G)[:, 1]),
-        ("text random forest", text, payload, text.predict({"num": num, "msg": msg})),
+        ("boost regressor", reg, X.tolist(), reg.predict(X), "predict"),
+        ("boost ranker", ranker, X.tolist(), ranker.predict(X), "predict"),
+        ("oblique random forest", oblique, X.tolist(), oblique.predict(X), "predict"),
+        ("geographic boost classifier", geo, G.tolist(), geo.predict_proba(G)[:, 1], "predict"),
+        ("text random forest", text, payload, text.predict({"num": num, "msg": msg}), "predict"),
+        ("spectral embedding", spectral, X.tolist(), spectral.transform(X).ravel(), "transform"),
     ]
 
 
 def main() -> int:
-    for name, est, X, expected in _cases():
+    for name, est, X, expected, view in _cases():
         with tempfile.TemporaryDirectory() as tmp:
             model_path = Path(tmp) / "model.bamboo_forest"
             x_path = Path(tmp) / "x.json"
@@ -95,7 +100,7 @@ def main() -> int:
             script.write_text(NODE_SCRIPT)
             try:
                 out = subprocess.run(
-                    ["node", str(script), str(model_path), str(x_path)],
+                    ["node", str(script), str(model_path), str(x_path), view],
                     cwd=ROOT / "js",
                     check=True,
                     capture_output=True,
@@ -105,7 +110,7 @@ def main() -> int:
                 script.unlink()
         got = np.asarray(json.loads(out))
         np.testing.assert_allclose(got, expected, rtol=0, atol=1e-12, err_msg=name)
-        print(f"interop OK ({name}): {len(got)} predictions match between Python and JavaScript")
+        print(f"interop OK ({name}): {len(got)} values match between Python and JavaScript")
     return 0
 
 

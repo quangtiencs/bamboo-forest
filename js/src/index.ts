@@ -28,7 +28,11 @@ import {
 
 export { BambooForestError, type WasmSource } from "./wasm.ts";
 
-/** Model families. */
+/**
+ * Model families. A `spectral` embedding is built from a fitted tree model in
+ * Python (`ForestSpectralEmbedding`): JavaScript loads it and computes its
+ * `transform` view, but cannot fit one.
+ */
 export type ModelKind =
   | "forest"
   | "boost"
@@ -38,7 +42,8 @@ export type ModelKind =
   | "density"
   | "probreg"
   | "target_encoder"
-  | "frequency_encoder";
+  | "frequency_encoder"
+  | "spectral";
 
 /** Scalar parameter values (serialised to JSON for the core). */
 export type ParamValue = number | string | boolean | null;

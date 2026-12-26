@@ -1,5 +1,6 @@
 //! Every model family survives a save / load round trip bit-for-bit.
 
+use bamboo_forest_core::api;
 use bamboo_forest_core::data::{CategoricalView, ColumnData, Dataset, NumericView};
 use bamboo_forest_core::distribution::Distribution;
 use bamboo_forest_core::io::Model;
@@ -66,9 +67,17 @@ fn all_models_roundtrip() {
 
     let mut bc = BoostConfig::default_for(Loss::BinaryLogLoss);
     bc.n_iter = 5;
-    roundtrip(Model::Boost(
-        Booster::fit(&ds, &y, None, None, &bc).unwrap(),
-    ));
+    let booster = Model::Boost(Booster::fit(&ds, &y, None, None, &bc).unwrap());
+    roundtrip(booster.clone());
+    // Spectral embeddings carry their source model.
+    let forest = Model::Forest(RandomForest::fit(&ds, &y, None, task, &fc).unwrap());
+    for source in [&forest, &booster] {
+        let spectral = api::spectral(source, &ds, r#"{"n_components": 2}"#).unwrap();
+        let back = Model::from_bytes(&spectral.to_bytes()).unwrap();
+        let view = |m: &Model| api::predict(m, &ds, "transform", None, 1).unwrap();
+        assert_eq!(view(&spectral), view(&back));
+        roundtrip(spectral);
+    }
 
     let ic = IsolationConfig {
         n_trees: 5,

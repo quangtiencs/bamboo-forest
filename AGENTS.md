@@ -27,6 +27,7 @@ becomes wrong, fix the rule in the same change.
 | Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
 | Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Random tree embedding | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
+| Forest spectral embedding | `ForestSpectralEmbedding` (encoder of random forest autoencoders) | `models::spectral` + `linalg` | RFAE (R package, Vu et al. 2025) |
 | Categorical encoding | `OrderedTargetEncoder`, `FrequencyEncoder` | `encoding` + `models::encoder` | CatBoost target statistics |
 
 ## Repository layout
@@ -52,6 +53,7 @@ crates/bamboo_forest_core/        Pure Rust core. ZERO third-party dependencies.
   src/io/                  Native binary model format + exact ONNX export (io::onnx)
   src/params.rs            Parameter names/defaults/validation from flat JSON (single source of truth)
   src/api.rs               Binding facade: fit(kind, data, params) / predict(view) / summary
+  src/linalg.rs            Small dense linear algebra: Jacobi eigensolver, block Krylov top eigenpairs
   src/rng.rs, parallel.rs  Deterministic RNG, std-only thread helpers
 crates/bamboo_forest_python/      PyO3 extension module `bamboo_forest._core` (deps: pyo3, numpy)
 crates/bamboo_forest_wasm/        Raw C-ABI WebAssembly exports (no JS glue generator)

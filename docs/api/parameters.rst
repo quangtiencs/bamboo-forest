@@ -27,3 +27,6 @@ embedding
 
 density
    .. bamboo-forest-params:: density
+
+spectral
+   .. bamboo-forest-params:: spectral

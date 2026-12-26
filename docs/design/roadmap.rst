@@ -30,7 +30,10 @@ Implemented
   (Cholesky-factored precision, closed-form Fisher information); isolation forest (standard, extended, generalized and SCiForest,
   sample weights); random trees
   embedding; density estimation forests (one class; a single tree is
-  ``n_estimators=1``, ADR-23).
+  ``n_estimators=1``, ADR-23); spectral embeddings of the kernel of any forest,
+  booster or random trees embedding (``ForestSpectralEmbedding``, the encoder of
+  random forest autoencoders; Nyström extension as leaf vectors, loaded and
+  applied from JavaScript too; ADR-38).
 * Feature importance namespace (``bamboo_forest.importance``): mean decrease in
   impurity with per-tree shares, permutation importance of input columns or
   groups of them (any core metric, log-likelihood or CRPS; computed in the
@@ -133,6 +136,10 @@ Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density
    The improvements listed in :doc:`../algorithms/unsupervised`.
+Spectral embeddings
+   Fitting them from JavaScript (a ``spectral`` export taking a loaded model);
+   ONNX export of the encoder (an averaging ``TreeEnsembleRegressor`` with
+   ``n_components`` targets) for forest and random trees embedding sources.
 Distribution
    ONNX export of extended isolation forests; the first PyPI / npm release
    (``.github/workflows/release.yml`` builds and smoke-tests abi3 wheels for
@@ -142,6 +149,14 @@ Distribution
 
 Not planned
 -----------
+
+Decoders of random forest autoencoders
+   ``ForestSpectralEmbedding`` is the encoder only. Decoding (nearest
+   neighbours in the embedding, then sampling in the intersection of their
+   leaves, or a constrained optimisation over leaf assignments) needs the
+   training rows, a nearest-neighbour index and leaf-region sampling at
+   prediction time, for a use (reconstruction) the project does not target
+   (ADR-38).
 
 GOSS sampling
    Gradient-based one-side sampling (Ke et al., NeurIPS 2017) is unstable in practice (its

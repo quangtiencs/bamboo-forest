@@ -7,6 +7,7 @@
 //! * [`encoding`] — standalone categorical encoders.
 //! * [`tree`] — histogram-based tree learner, growth policies and tree structures.
 //! * [`objective`], [`distribution`], [`metrics`] — losses, distributions and metrics.
+//! * [`linalg`] — small dense linear algebra (symmetric eigenproblems).
 //! * [`models`] — the user-facing model families built from the pieces above.
 //! * [`features`] — feature pipelines fitted and stored with a model (geographic
 //!   features).
@@ -30,6 +31,7 @@ pub mod importance;
 pub mod inspection;
 pub mod io;
 pub mod json;
+pub mod linalg;
 pub mod metrics;
 pub mod models;
 pub mod objective;
