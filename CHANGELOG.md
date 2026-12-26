@@ -6,6 +6,53 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.6.0] - 2026-12-26
+
+Two unsupervised models: spectral embeddings of the kernel of any tree model
+(the encoder of random forest autoencoders) and adversarial random forests,
+a density and generator for mixed tables whose leaves make good label-free
+embeddings. Nothing changes for existing models: the native format stays
+version 11, and files of 0.5 load unchanged.
+
+### Added
+
+- `ForestSpectralEmbedding`: a few dense coordinates in which samples are
+  close when they share leaves, the encoder of random forest autoencoders
+  (Vu, Kapar, Wright & Watson, NeurIPS 2025). The diffusion map
+  (`n_components`, `diffusion_time`) of the kernel of a random forest,
+  booster, ranker, probabilistic regressor, adversarial random forest or, by
+  default, totally random trees; computed by a block Krylov eigensolver that
+  never forms the n x n kernel (100 trees and 10 components on 100 000 rows
+  of 10 features: 4.8 s on an Apple M2). New samples are
+  embedded by one prediction (`transform`); `eigenvalues_` gives the scale of
+  each component. Models are saved and pickled, and load and embed in
+  JavaScript too. On the digits, a 5-nearest-neighbour classifier on 10
+  components reaches 0.916 accuracy with random trees, 0.936 with an
+  adversarial random forest, 0.962 with a supervised forest.
+- `AdversarialRandomForest` (Watson, Blesch, Kapar & Wright, AISTATS 2023): a
+  random forest retrained against synthetic rows drawn from its own leaves
+  until it can no longer tell them from the data. Takes numerical and
+  categorical columns with missing values; gives densities and
+  log-likelihoods (`density`, `score_samples`, evaluated in JavaScript too),
+  synthetic rows (`sample`, in the format of the training data: pandas or
+  polars frames with their categories, Arrow tables, mappings or numpy
+  arrays) and a label-free source for `ForestSpectralEmbedding`. Its held-out
+  log-likelihood beats `DensityForest` on the numerical columns of all 11 real
+  datasets of the benchmark, by 2.4 to 47; models trained on its synthetic
+  rows score 0.02 to
+  0.07 AUC below models trained on the real rows. Sampling is not offered in
+  JavaScript, and there is no ONNX export.
+- A gallery figure: a linear classifier on forest embeddings fitted without
+  labels (random tree leaves, spectral embeddings of axis-aligned or oblique
+  random trees and of an adversarial random forest) on moons, rings and
+  spirals.
+
+### Compatibility
+
+- Spectral embeddings and adversarial random forests are new model kinds of
+  format version 11: Bamboo Forest 0.5 cannot read them, and every other model
+  is saved exactly as before.
+
 ## [0.5.0] - 2026-12-26
 
 Feature importance and feature effects in their own namespaces, with
@@ -245,6 +292,7 @@ Python and JavaScript packages.
   by Python and JavaScript, exact ONNX export of forests, boosters and
   isolation forests, and scikit-learn compatibility without depending on it.
 
+[0.6.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/quangtiencs/bamboo-forest/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/quangtiencs/bamboo-forest/compare/v0.3.0...v0.4.0
