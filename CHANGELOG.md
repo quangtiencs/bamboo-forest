@@ -6,6 +6,54 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.7.0] - 2026-12-26
+
+Two models in the form of generalized random forests (Athey, Tibshirani &
+Wager, Annals of Statistics 2019): causal forests for heterogeneous treatment
+effects with confidence intervals, and survival forests for right-censored
+durations. Nothing changes for existing models: the native format stays
+version 11, and files of 0.6 load unchanged.
+
+### Added
+
+- `CausalForest` (Wager & Athey, JASA 2018): the conditional average effect
+  `τ(x)` of a binary or continuous treatment, `fit(X, y, treatment)`. Outcome
+  and treatment are centred on out-of-bag forest estimates (or on `y_hat` /
+  `treatment_hat`, e.g. known propensities), trees split on the gradient
+  criterion of generalized random forests and are honest. `predict(X,
+  return_std=True)` and `predict_interval` give pointwise confidence
+  intervals from little bags; `average_treatment_effect` gives doubly robust
+  average effects over all, treated, control or overlap-weighted rows, with
+  standard errors; `oob_prediction_` the out-of-bag effects. On the
+  simulations of Wager & Athey (2 000 and 8 000 rows), against EconML 0.17's
+  `CausalForestDML`: effect RMSE 1% to 6% lower, the same 95% coverage
+  (84% to 92%), and 4 to 6 times faster.
+- `SurvivalForest`: survival curves `P(T > t | x)` from durations and
+  right-censoring flags, `fit(X, y, censored)`. Log-rank splits, honest
+  trees, Kaplan-Meier (default) or Nelson-Aalen curves through forest weights:
+  `predict_survival`, `predict_cumulative_hazard`, `predict` (restricted mean
+  survival time) and `score` (Harrell's concordance index, also the function
+  `concordance_index`). On five clinical datasets, against scikit-survival
+  0.28's `RandomSurvivalForest`: the same concordance (higher on three, no gap
+  above 0.007), a slightly higher integrated Brier score on three, and 9 to 49
+  times faster. Defaults differ from the reference implementation (leaves of
+  5 rows, `sqrt(p)` candidate features), measured on the same datasets.
+- Both take categorical columns and missing values natively, the treatment
+  or the censoring flags by column name (`fit(df, "y", "w")`), give split-gain
+  importances (`feature_importances_`, `importance.mdi`), partial dependence
+  and leaf indices, are saved and pickled, and load, fit and predict in
+  JavaScript (`bb.fit("causal", x, {y, treatment})`, `bb.fit("survival", x,
+  {y, censored})`). There is no ONNX export, permutation importance or SHAP.
+- Gallery figures: effects with their confidence band and doubly robust
+  averages against a naive difference in means; survival curves against the
+  truth, and what treating censored rows as events does.
+
+### Compatibility
+
+- Causal and survival forests are new model kinds of format version 11:
+  Bamboo Forest 0.6 cannot read them, and every other model is saved exactly
+  as before.
+
 ## [0.6.0] - 2026-12-26
 
 Two unsupervised models: spectral embeddings of the kernel of any tree model
