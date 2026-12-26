@@ -31,11 +31,15 @@ outcome per row:
    const p90 = m.predict(rows, "quantile", new Float64Array(rows.length).fill(0.9));
    const shap = bb.load(bytesFromPython).predict(rows, "shap");
 
-``fit`` options mirror Python: ``y``, ``sampleWeight``, ``categorical`` and, for
-``"probreg"``, ``censored`` (right-censoring flags for survival times) or
-``yUpper`` (interval-censoring upper bounds). The ``"target_encoder"`` kind
-gives ordered target statistics through the ``"transform"`` and ``"ordered"``
-views.
+``fit`` options mirror Python: ``y``, ``sampleWeight``, ``categorical``,
+``censored`` (right-censoring flags, for ``"probreg"`` and ``"survival"``),
+``yUpper`` (interval-censoring upper bounds, ``"probreg"`` only) and
+``treatment`` (``"causal"`` only, which requires it). A causal forest gives its
+effects through ``"predict"`` and their variance through ``"variance"``; a
+survival forest gives ``"survival"`` and ``"cumulative_hazard"`` curves at the
+times passed as ``y`` (average treatment effects are offered in Python only).
+The ``"target_encoder"`` kind gives ordered target statistics through the
+``"transform"`` and ``"ordered"`` views.
 
 There is no eval set in JavaScript, hence no early stopping. Defaults are the
 core's, which matters for ``"probreg"``: the Python estimator holds out 10% of
