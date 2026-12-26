@@ -16,6 +16,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      BAZELFLAGS: --config=ci # bazel is the runner image's bazelisk (.bazelversion)
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -30,6 +32,13 @@ jobs:
           path: ~/scikit_learn_data
           key: scikit-learn-data-${{ hashFiles('examples/applications/*.py') }}
           restore-keys: scikit-learn-data-
+      # Bazel action outputs and downloads (.bazelrc): unchanged targets are not rebuilt
+      # nor retested. Saved under a new key every run, restored from the newest.
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/.cache/bamboo_forest
+          key: bazel-${{ runner.os }}-${{ github.sha }}
+          restore-keys: bazel-${{ runner.os }}-
       - uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-node@v7.2.0
         with:

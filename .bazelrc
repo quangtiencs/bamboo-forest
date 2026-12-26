@@ -1,0 +1,44 @@
+# Bazel settings of Bamboo Forest (ADR-41). Personal overrides go in user.bazelrc.
+
+# --- Local caches --------------------------------------------------------------
+# Action outputs and downloads outlive `bazel clean` and are shared by every
+# checkout, worktree and branch of the repository on this machine.
+common --disk_cache=~/.cache/bamboo_forest/bazel-disk
+common --repository_cache=~/.cache/bamboo_forest/bazel-repo
+common --experimental_disk_cache_gc_max_size=20G
+common --experimental_disk_cache_gc_max_age=30d
+
+# Cache keys do not depend on the shell: actions see a fixed PATH.
+common --incompatible_strict_action_env
+
+# --- Build ---------------------------------------------------------------------
+# Tests train real models: optimize like `cargo test --release`.
+common --compilation_mode=opt
+# Rust: dependents compile against .rmeta as soon as it exists.
+common --@rules_rust//rust/settings:pipelined_compilation=true
+# Minimum macOS of the Rust toolchain (rustc warns below 10.12).
+common --macos_minimum_os=11.0
+common --host_macos_minimum_os=11.0
+# Python: no implicit __init__.py in runfiles (pytest sees the tree as in git).
+common --incompatible_default_to_explicit_init_py
+
+# --- Tests ---------------------------------------------------------------------
+test --test_output=errors
+test --test_summary=terse
+test --test_verbose_timeout_warnings
+
+# --- Lint ------------------------------------------------------------------------
+# bazel build --config=lint //...: clippy -D warnings, cached per crate.
+build:lint --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
+build:lint --output_groups=+clippy_checks
+build:lint --@rules_rust//rust/settings:clippy_flag=-Dwarnings
+
+# --- CI ------------------------------------------------------------------------
+# Spark tests need the runner's Java (CI sets JAVA_HOME).
+common:ci --test_env=JAVA_HOME
+common:ci --show_progress_rate_limit=30
+common:ci --color=no
+# GitHub keeps 10 GB of caches per repository.
+common:ci --experimental_disk_cache_gc_max_size=4G
+
+try-import %workspace%/user.bazelrc

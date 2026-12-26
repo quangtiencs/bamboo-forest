@@ -1,0 +1,53 @@
+load("@rules_rust//cargo:defs.bzl", "extract_cargo_lints")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_test")
+load("//bazel:version.bzl", "VERSION")
+load("//bazel:wasm.bzl", "wasm_module")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["Cargo.toml"])
+
+extract_cargo_lints(
+    name = "lints",
+    manifest = "Cargo.toml",
+    workspace = "//:Cargo.toml",
+)
+
+# rlib flavor: the unit tests run on the host.
+rust_library(
+    name = "bamboo_forest_wasm",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    lint_config = ":lints",
+    version = VERSION,
+    deps = ["//crates/bamboo_forest_core"],
+)
+
+rust_test(
+    name = "unit_test",
+    size = "small",
+    crate = ":bamboo_forest_wasm",
+    lint_config = ":lints",
+)
+
+# cdylib flavor, built for wasm32-unknown-unknown by `wasm_module` below.
+rust_shared_library(
+    name = "bamboo_forest_wasm_cdylib",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "bamboo_forest_wasm",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    lint_config = ":lints",
+    # Cargo profile `wasm`: opt-level "s" (panic=abort is the target's default).
+    rustc_flags = ["-Copt-level=s"],
+    tags = ["manual"],  # only meaningful for the wasm32 platform
+    version = VERSION,
+    deps = ["//crates/bamboo_forest_core"],
+)
+
+# js/wasm/bamboo_forest.wasm of `make wasm`, whatever the host platform.
+wasm_module(
+    name = "bamboo_forest.wasm",
+    lib = ":bamboo_forest_wasm_cdylib",
+)

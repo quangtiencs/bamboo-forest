@@ -108,6 +108,8 @@ Implemented
   entry lists the examples that use it.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
   LightGBM, XGBoost and NGBoost (``benchmarks/real_data.py``), drawn in the README.
+* Bazel build and tests with pinned toolchains and a local cache: one target per
+  Rust, Python and JavaScript test file, clippy as a cached aspect (ADR-41).
 
 Planned
 -------

@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# `make test-interop`: a model saved from Python is loaded and used from JS.
+py_test(
+    name = "interop_check",
+    size = "small",
+    srcs = ["//bazel:interop_test.py"],
+    args = [
+        "$(rootpath @nodejs//:node_bin)",
+        "$(rootpath interop_check.py)",
+        "$(rootpath //js:package.json)",
+        "$(rootpath //js:wasm)",
+        "$(rootpaths //js:src)",
+    ],
+    data = [
+        "interop_check.py",
+        "//js:package.json",
+        "//js:src",
+        "//js:wasm",
+        "@nodejs//:node_bin",
+    ],
+    main = "//bazel:interop_test.py",
+    deps = [
+        "//python:bamboo_forest",
+        "@pypi//numpy",
+    ],
+)

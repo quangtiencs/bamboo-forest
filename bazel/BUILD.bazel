@@ -1,0 +1,18 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "interop_test.py",
+    "node_test.sh",
+    "pytest_main.py",
+])
+
+# Target platform of the WebAssembly module (crates/bamboo_forest_wasm).
+platform(
+    name = "wasm32",
+    constraint_values = [
+        "@platforms//cpu:wasm32",
+        "@platforms//os:none",
+    ],
+)

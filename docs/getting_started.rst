@@ -4,14 +4,21 @@ Getting started
 Installation (from source)
 --------------------------
 
-Requirements: Rust (stable), `uv <https://docs.astral.sh/uv/>`_, and Node.js
-for the JavaScript package.
+Requirements: Rust (stable), `uv <https://docs.astral.sh/uv/>`_, Node.js for
+the JavaScript package, and `Bazelisk <https://github.com/bazelbuild/bazelisk>`_
+(installed as ``bazel``) for the tests, which downloads the Bazel version of
+``.bazelversion`` and pinned toolchains.
 
 .. code-block:: console
 
    $ make setup     # .venv, dev tools, wasm target, npm packages
    $ make dev       # build the Python extension in place
    $ make check     # formatting, lints, type checks, all tests, docs
+
+Tests and lints run through Bazel with a local cache: a second ``make test``
+reruns only the targets a change can affect (one per Rust test file, per
+``python/tests`` file and per JavaScript test file). Single targets run with
+``bazel test //python:test_forest`` or ``bazel test //crates/...``.
 
 The Python package depends only on ``numpy``. pandas and polars are supported
 when installed but never required.

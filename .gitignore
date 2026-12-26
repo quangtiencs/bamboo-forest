@@ -17,3 +17,7 @@ catboost_info/
 /dist
 docs/auto_examples/
 docs/gen_modules/
+
+# Bazel
+/bazel-*
+user.bazelrc

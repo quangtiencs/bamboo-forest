@@ -577,3 +577,45 @@ ADR-40 — Causal and survival forests on a builder of their own
    ``sqrt(p)`` candidate features instead of 15 rows and nearly all features):
    leaves of 15 left a 137-row dataset unsplit, and the measured concordance
    is on :doc:`../algorithms/survival`.
+
+ADR-41 — Bazel builds and tests every target, cached locally
+   ``make test`` and ``make lint`` go through Bazel (``MODULE.bazel``, one
+   ``BUILD.bazel`` per package), so a change rebuilds and retests only what it
+   can affect, and an unchanged target comes from a local cache that survives
+   ``bazel clean`` and is shared by every checkout, worktree and branch
+   (``~/.cache/bamboo_forest``; CI restores it with ``actions/cache``). Source
+   code and tests are unchanged: the same 210 Rust, 1 236 pytest, 11 Node.js
+   cases and the interop check run, with the same outcomes
+   (``scripts/test_counts.py`` counts them after ``make test``).
+
+   Granularity follows what changes together. The core is one crate (rule 1),
+   so its unit tests are one target, and every file of ``tests/`` another.
+   pytest runs once per file of ``python/tests`` (``bazel/pytest.bzl``: a
+   Python-only change reruns only Python files, and a new test file needs no
+   BUILD change), from ``python/`` in the runfiles with ``pyproject.toml``, so
+   collection, ids and doctests are those of ``pytest tests/``. The wasm module
+   is the cdylib built for ``wasm32-unknown-unknown`` by a platform
+   transition (``bazel/wasm.bzl``), whatever the host. Clippy runs as an
+   aspect (``--config=lint``), cached per crate, with the ``[lints]`` of the
+   manifests and the MSRV of the core (``bazel/version.bzl``, checked against
+   ``Cargo.toml`` by ``make versions``).
+
+   Toolchains are pinned and downloaded, so cache keys do not depend on the
+   machine: rustc 1.99.1 (also for wasm32), Python 3.12 with the test
+   dependencies locked in ``python/requirements_lock.txt`` (``make lock``, from
+   ``python/requirements.in``), Node.js 24. Actions see a fixed ``PATH``.
+   Rust compiles with ``-c opt`` like ``cargo test --release``, without its LTO
+   (linking is not what tests measure).
+
+   Three tests read files through ``Path(__file__).resolve()``, which leaves the
+   runfiles for the source tree. Their inputs are declared all the same, so a
+   change reruns them. ``scripts/interop_check.py`` writes next to ``js/src``
+   and loads ``js/wasm``, so ``bazel/interop_test.py`` runs it from a private
+   copy with the Bazel-built module, and ``node --test`` keeps symlinks
+   (``--preserve-symlinks``) so that ``js/src/wasm.ts`` loads that module too.
+
+   Cargo stays the manifest of record: ``Cargo.lock`` feeds the third-party
+   crates (``crate_universe``), and maturin, Cargo and npm still build the
+   release artifacts (``make dev``, ``make wasm``, ``make dist``; ADR-18) and
+   ``make bench`` (comparable timings). The core keeps zero dependencies:
+   Bazel rulesets are build tools, not crates.

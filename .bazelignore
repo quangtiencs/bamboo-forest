@@ -1,0 +1,9 @@
+target
+.venv
+dist
+js/node_modules
+js/dist
+js/wasm
+docs/_build
+docs/auto_examples
+docs/gen_modules
