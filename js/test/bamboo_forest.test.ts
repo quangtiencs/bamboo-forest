@@ -228,6 +228,50 @@ test("adversarial random forest densities", () => {
   arf.free();
 });
 
+test("causal and survival forests", () => {
+  const r = lcg(13);
+  const x: number[][] = [];
+  const y: number[] = [];
+  const treatment: number[] = [];
+  for (let i = 0; i < 800; i++) {
+    const a = r();
+    const w = r() < 0.5 ? 1 : 0;
+    x.push([a, r()]);
+    treatment.push(w);
+    y.push(w * (a > 0.5 ? 2 : 0) + 0.1 * r());
+  }
+  const cf = bb.fit("causal", x, { y, treatment, params: { n_trees: 50 } });
+  const effect = cf.predict(
+    [
+      [0.2, 0.5],
+      [0.8, 0.5],
+    ],
+    "variance",
+  );
+  assert.equal(effect.nCols, 2);
+  assert.ok((effect.values[2] ?? 0) - (effect.values[0] ?? 0) > 1);
+  assert.ok((effect.values[1] ?? -1) > 0);
+  assert.throws(() => bb.fit("causal", x, { y, treatment: [1, 0] }), /treatment/);
+  cf.free();
+
+  const durations = x.map(([a]) => 1 + 3 * (a ?? 0));
+  const censored = durations.map((_, i) => i % 4 === 0);
+  const sf = bb.fit("survival", x, { y: durations, censored, params: { n_trees: 20 } });
+  const curves = sf.predict(
+    [
+      [0.1, 0.5],
+      [0.9, 0.5],
+    ],
+    "survival",
+    [0, 2, 5],
+  );
+  assert.equal(curves.nCols, 3);
+  assert.equal(curves.values[0], 1);
+  assert.ok((curves.values[1] ?? 1) < (curves.values[4] ?? 0));
+  assert.throws(() => sf.toOnnx(), /ONNX export is not available/);
+  sf.free();
+});
+
 test("categorical columns and errors", () => {
   const r = lcg(7);
   const x: number[][] = [];

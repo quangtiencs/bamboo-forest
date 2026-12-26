@@ -531,3 +531,49 @@ ADR-39 — Adversarial random forests: a generative density for mixed tables
    data's format (categories as labels). Conditional densities and sampling
    (imputation), sampling from JavaScript, and ONNX export (which has no
    sampling) are not offered.
+
+ADR-40 — Causal and survival forests on a builder of their own
+   ``CausalForest`` and ``SurvivalForest`` implement causal forests (Wager &
+   Athey, JASA 2018) and survival forests in the form of generalized random
+   forests (Athey, Tibshirani & Wager, Annals of Statistics 2019): trees on
+   subsamples drawn without replacement, honest leaves, and predictions
+   through forest weights, with confidence intervals from little bags for
+   causal forests. Causal survival forests, rank-weighted average treatment
+   effects and calibration tests are left for later.
+
+   Their split statistics do not fit the gradient learner of the other
+   supervised models (rule 3): a causal forest relabels the rows of every node
+   from the node's own slope, and a survival forest scores the log-rank
+   statistic on the node's event times. So ``models::grf`` holds a second,
+   small builder, generic over a ``Criterion`` (the width of a statistics
+   vector, the node's state, how a row adds to a bin, the gain of a split): a
+   node builds one histogram per candidate feature over the binned features
+   and scans it, numerical thresholds with missing values sent to either side
+   and categories ordered by the criterion's key. Splits are ``tree::Split``
+   values, so prediction, leaf indices, gain importances and the native format
+   of trees are shared. The histograms are rebuilt per node (no subtraction:
+   node statistics change with the node). A causal node needs only five moments
+   per bin, so its search costs what a regression tree's does; a survival node
+   groups its event times into at most 128 intervals of equal event counts so
+   that a bin stays a fixed-size vector.
+
+   Leaves that no estimation row reaches are removed after growth (the split
+   above goes, as for adversarial forests), rather than constraining the
+   search. Causal leaves store four moments, so a prediction averages
+   ``4 × n_trees`` numbers; survival leaves store their estimation rows (one
+   CSR table per tree), and the model keeps the training durations, events
+   and weights to rebuild weighted Kaplan–Meier or Nelson–Aalen curves. A causal
+   forest keeps its training outcomes, treatments, nuisance estimates and
+   out-of-bag effects for doubly robust average effects. The nuisance estimates
+   come from the existing ``RandomForest`` on half-samples, out of bag. Model
+   kinds 12 and 13, additive: no version bump. ONNX export is unsupported
+   (curves and variance estimates are not tree-ensemble outputs).
+
+   The bindings pass the treatment interleaved with the outcome (``n × 2``, or
+   ``n × 4`` with given nuisance estimates, a column of NaN asking for an
+   estimate) and the censoring through the censoring bounds of probabilistic
+   regression, so the C ABI and the binding signatures are unchanged. Survival
+   defaults differ from the reference implementation (leaves of 5 rows and
+   ``sqrt(p)`` candidate features instead of 15 rows and nearly all features):
+   leaves of 15 left a 137-row dataset unsplit, and the measured concordance
+   is on :doc:`../algorithms/survival`.

@@ -27,6 +27,13 @@
 //! specs, the pruned trees, the out-of-bag accuracy of every round and, per tree,
 //! one `f64s` holding every leaf's parameters (`models::arf`). Also additive.
 //!
+//! Model kind 12 is a causal forest: the feature specs, the trees (leaf values:
+//! four moments), the little-bag group size and the training values of average
+//! effects (outcome, treatment, their estimates, out-of-bag effects, weights).
+//! Model kind 13 is a survival forest: the feature specs, the trees, the
+//! estimation rows of every leaf (CSR offsets and rows), the training durations,
+//! events and weights and the curve estimator. Both additive.
+//!
 //! Readers reject unknown versions, truncated input and checksum mismatches, so a
 //! corrupted file never yields a silently wrong model.
 
@@ -37,6 +44,7 @@ use crate::error::{BambooForestError, Result};
 use crate::features::Pipelined;
 use crate::models::arf::AdversarialForest;
 use crate::models::boosting::Booster;
+use crate::models::causal::CausalForest;
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
@@ -44,6 +52,7 @@ use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::models::spectral::ForestSpectralEmbedding;
+use crate::models::survival::SurvivalForest;
 use codec::{Reader, Writer};
 
 /// Current format version. Bump on any layout change and keep old readers.
@@ -70,6 +79,10 @@ pub enum Model {
     Density(DensityModel),
     /// An adversarial random forest (density and generator).
     Arf(AdversarialForest),
+    /// A causal forest (heterogeneous treatment effects).
+    Causal(CausalForest),
+    /// A survival forest (conditional survival curves).
+    Survival(SurvivalForest),
     ProbReg(ProbabilisticRegressor),
     TargetEncoder(TargetEncoderModel),
     FrequencyEncoder(FrequencyEncoderModel),
@@ -170,6 +183,8 @@ impl Model {
             Self::Embedding(m) => &m.specs,
             Self::Density(m) => &m.specs,
             Self::Arf(m) => &m.specs,
+            Self::Causal(m) => &m.specs,
+            Self::Survival(m) => &m.specs,
             Self::ProbReg(m) => &m.specs,
             Self::TargetEncoder(m) => &m.specs,
             Self::FrequencyEncoder(m) => &m.specs,
@@ -204,6 +219,14 @@ impl Model {
             Self::Arf(m) => {
                 w.u8(11);
                 codec::encode_arf(w, m);
+            }
+            Self::Causal(m) => {
+                w.u8(12);
+                codec::encode_causal(w, m);
+            }
+            Self::Survival(m) => {
+                w.u8(13);
+                codec::encode_survival(w, m);
             }
             Self::ProbReg(m) => {
                 w.u8(6);
@@ -263,6 +286,8 @@ impl Model {
                 )?)
             }
             11 => Self::Arf(codec::decode_arf(r)?),
+            12 => Self::Causal(codec::decode_causal(r)?),
+            13 => Self::Survival(codec::decode_survival(r)?),
             k => return Err(BambooForestError::Format(format!("unknown model kind {k}"))),
         })
     }

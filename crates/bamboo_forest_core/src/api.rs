@@ -11,6 +11,7 @@ use crate::io::Model;
 use crate::json::Json;
 use crate::models::arf::AdversarialForest;
 use crate::models::boosting::{Booster, EvalSet};
+use crate::models::causal::{CausalForest, EffectTarget};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
@@ -18,6 +19,7 @@ use crate::models::forest::RandomForest;
 use crate::models::isolation::IsolationForest;
 use crate::models::probreg::ProbabilisticRegressor;
 use crate::models::spectral::ForestSpectralEmbedding;
+use crate::models::survival::SurvivalForest;
 use crate::objective::rank::missing_groups;
 use crate::params::{self, Params};
 
@@ -187,7 +189,7 @@ fn fit_model(
         )));
     }
     let eval_censored = eval.as_ref().and_then(|e| e.y_upper).is_some();
-    if kind != "probreg" && (y_upper.is_some() || eval_censored) {
+    if !["probreg", "survival"].contains(&kind) && (y_upper.is_some() || eval_censored) {
         return Err(BambooForestError::InvalidData(format!(
             "'{kind}' does not support censored targets"
         )));
@@ -208,6 +210,11 @@ fn fit_model(
     if unweighted.contains(&kind) && sample_weight.is_some() {
         return Err(BambooForestError::InvalidData(format!(
             "'{kind}' does not support sample weights"
+        )));
+    }
+    if ["causal", "survival"].contains(&kind) && eval.is_some() {
+        return Err(BambooForestError::InvalidData(format!(
+            "'{kind}' does not use an evaluation set"
         )));
     }
     let need_y =
@@ -275,6 +282,22 @@ fn fit_model(
             let cfg = params::arf_config(&mut p)?;
             p.finish()?;
             Model::Arf(AdversarialForest::fit(data, &cfg)?)
+        }
+        "causal" => {
+            let cfg = params::causal_config(&mut p)?;
+            p.finish()?;
+            Model::Causal(CausalForest::fit(data, need_y()?, sample_weight, &cfg)?)
+        }
+        "survival" => {
+            let cfg = params::survival_config(&mut p)?;
+            p.finish()?;
+            Model::Survival(SurvivalForest::fit(
+                data,
+                need_y()?,
+                y_upper,
+                sample_weight,
+                &cfg,
+            )?)
         }
         "probreg" => {
             let mut cfg = params::probreg_config(&mut p)?;
@@ -353,6 +376,47 @@ pub fn sample(model: &Model, n_samples: usize, seed: u64, n_jobs: i32) -> Result
     }
 }
 
+/// Doubly robust average treatment effect of a causal forest over `target`
+/// (`all`, `treated`, `control` or `overlap`): `(estimate, standard error)`.
+pub fn average_effect(model: &Model, target: &str) -> Result<(f64, f64)> {
+    match model {
+        Model::Causal(m) => m.average_effect(EffectTarget::parse(target)?),
+        Model::Pipeline(p) => average_effect(&p.model, target),
+        other => Err(BambooForestError::InvalidParameter(format!(
+            "'{}' models have no average treatment effect (only 'causal' has)",
+            kind(other)
+        ))),
+    }
+}
+
+/// Training values a causal forest stores: `outcome`, `treatment`,
+/// `outcome_hat`, `treatment_hat` (the estimates of `E[Y | X]` and
+/// `E[W | X]`) and `oob_effect` (out-of-bag treatment effects).
+pub fn fitted_values(model: &Model, name: &str) -> Result<Vec<f64>> {
+    match model {
+        Model::Causal(m) => {
+            let f = &m.fitted;
+            Ok(match name {
+                "outcome" => f.outcome.clone(),
+                "treatment" => f.treatment.clone(),
+                "outcome_hat" => f.outcome_hat.clone(),
+                "treatment_hat" => f.treatment_hat.clone(),
+                "oob_effect" => f.oob_effect.clone(),
+                _ => {
+                    return Err(BambooForestError::InvalidParameter(format!(
+                        "unknown fitted values '{name}'"
+                    )));
+                }
+            })
+        }
+        Model::Pipeline(p) => fitted_values(&p.model, name),
+        other => Err(BambooForestError::InvalidParameter(format!(
+            "'{}' models store no fitted values",
+            kind(other)
+        ))),
+    }
+}
+
 /// Name of the model kind.
 pub fn kind(model: &Model) -> &'static str {
     match model {
@@ -363,6 +427,8 @@ pub fn kind(model: &Model) -> &'static str {
         Model::Embedding(_) => "embedding",
         Model::Density(_) => "density",
         Model::Arf(_) => "arf",
+        Model::Causal(_) => "causal",
+        Model::Survival(_) => "survival",
         Model::TargetEncoder(_) => "target_encoder",
         Model::FrequencyEncoder(_) => "frequency_encoder",
         Model::Spectral(_) => "spectral",
@@ -557,6 +623,11 @@ pub fn shap_interventional(
 /// * density: `density`, `log_density`;
 /// * arf: `density`, `log_density`, `leaves` (leaf index of each row in each
 ///   tree, `n x n_trees`);
+/// * causal: `predict` (treatment effects), `variance` (effects and their
+///   variance, `n x 2`), `leaves`;
+/// * survival: `predict` (restricted mean survival time up to the last training
+///   event time), `survival` and `cumulative_hazard` (`n x len(y)` at the times
+///   `y`, any number of them), `leaves`;
 /// * spectral: `transform` (the embedding, `n x n_components`);
 /// * every model: `features`, the values of the model's features (`n x
 ///   n_features`, in the order of SHAP values and importances: inputs, then
@@ -566,7 +637,8 @@ pub fn shap_interventional(
 ///
 /// `y` holds one value per row for the views that need it: the outcomes of the
 /// probreg `cdf`, `nll` and `crps` views, the levels in `[0, 1]` of the
-/// `quantile` views and the targets of the encoder's `ordered` view.
+/// `quantile` views and the targets of the encoder's `ordered` view; the survival
+/// curve views take a grid of times of any length instead.
 pub fn predict(
     model: &Model,
     data: &Dataset<'_>,
@@ -642,6 +714,17 @@ pub fn predict(
         (Model::Arf(m), "density") => (m.density(data, n_jobs)?, 1),
         (Model::Arf(m), "log_density") => (m.log_density(data, n_jobs)?, 1),
         (Model::Arf(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Causal(m), "predict") => (m.predict(data, n_jobs)?, 1),
+        (Model::Causal(m), "variance") => {
+            let (tau, var) = m.predict_with_variance(data, true, n_jobs)?;
+            let out = tau.into_iter().zip(var).flat_map(|(t, v)| [t, v]).collect();
+            (out, 2)
+        }
+        (Model::Causal(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
+        (Model::Survival(m), "predict") => (m.restricted_mean(data, n_jobs)?, 1),
+        (Model::Survival(m), "survival") => m.survival(data, y, n_jobs)?,
+        (Model::Survival(m), "cumulative_hazard") => m.cumulative_hazard(data, y, n_jobs)?,
+        (Model::Survival(m), "leaves") => (as_f64(m.apply(data, n_jobs)?), m.trees.len()),
         (Model::TargetEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::FrequencyEncoder(m), "transform") => (m.transform(data, n_jobs)?, m.specs.len()),
         (Model::Spectral(m), "transform") => (m.transform(data, n_jobs)?, m.n_components()),
@@ -766,6 +849,8 @@ fn model_specs(model: &Model) -> &[crate::data::FeatureSpec] {
         Model::Embedding(m) => &m.specs,
         Model::Density(m) => &m.specs,
         Model::Arf(m) => &m.specs,
+        Model::Causal(m) => &m.specs,
+        Model::Survival(m) => &m.specs,
         Model::ProbReg(m) => &m.specs,
         Model::TargetEncoder(m) => &m.specs,
         Model::FrequencyEncoder(m) => &m.specs,
@@ -782,6 +867,8 @@ fn n_trees(model: &Model) -> usize {
         Model::Embedding(m) => m.trees.len(),
         Model::Density(m) => m.trees.len(),
         Model::Arf(m) => m.trees.len(),
+        Model::Causal(m) => m.trees.len(),
+        Model::Survival(m) => m.trees.len(),
         Model::ProbReg(m) => m.trees.len(),
         Model::TargetEncoder(_) | Model::FrequencyEncoder(_) => 0,
         Model::Spectral(m) => n_trees(&m.source),
@@ -850,6 +937,28 @@ pub fn summary_json(model: &Model) -> String {
                 "n_leaves".into(),
                 crate::models::n_leaves(&m.trees).to_string(),
             ));
+        }
+        Model::Causal(m) => {
+            fields.push((
+                "feature_importances".into(),
+                json_list(&m.feature_importances),
+            ));
+            fields.push((
+                "n_leaves".into(),
+                crate::models::n_leaves(&m.trees).to_string(),
+            ));
+            fields.push(("ci_group_size".into(), m.ci_group_size.to_string()));
+        }
+        Model::Survival(m) => {
+            fields.push((
+                "feature_importances".into(),
+                json_list(&m.feature_importances),
+            ));
+            fields.push((
+                "n_leaves".into(),
+                crate::models::n_leaves(&m.trees).to_string(),
+            ));
+            fields.push(("unique_times".into(), json_list(&m.times)));
         }
         Model::Spectral(m) => {
             fields.push(("n_components".into(), m.n_components().to_string()));

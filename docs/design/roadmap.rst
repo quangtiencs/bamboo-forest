@@ -39,6 +39,13 @@ Implemented
   generator for mixed tables, with categorical features and missing values;
   samples in the training data's format; densities loaded and evaluated from
   JavaScript too (ADR-39).
+* Causal forests (``CausalForest``): heterogeneous treatment effects of binary
+  or continuous treatments with confidence intervals, out-of-bag nuisance
+  estimates, doubly robust average effects (all, treated, control, overlap);
+  survival forests (``SurvivalForest``): log-rank splits, Kaplan–Meier and
+  Nelson–Aalen curves through forest weights, restricted mean survival times,
+  Harrell's concordance index; both honest generalized random forests, loaded
+  and evaluated from JavaScript too (ADR-40).
 * Feature importance namespace (``bamboo_forest.importance``): mean decrease in
   impurity with per-tree shares, permutation importance of input columns or
   groups of them (any core metric, log-likelihood or CRPS; computed in the
@@ -95,8 +102,8 @@ Implemented
   the layout (:doc:`../user_guide/distributed`).
 * Documentation site in the layout of the scientific Python projects
   (pydata-sphinx-theme) with an example gallery run at build time
-  (sphinx-gallery): ten applications on real datasets (OpenML and scikit-learn
-  loaders) and thirteen feature scripts on synthetic data, whose figures are
+  (sphinx-gallery): twelve applications on real datasets (OpenML and scikit-learn
+  loaders) and seventeen feature scripts on synthetic data, whose figures are
   also the README gallery (``make gallery``, run by the tests). Each class's API
   entry lists the examples that use it.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
@@ -141,6 +148,12 @@ Probabilistic regression
    Mixtures, hurdle counts, separate trees per parameter.
 Density
    The improvements listed in :doc:`../algorithms/unsupervised`.
+Causal and survival forests
+   Causal survival forests (effects on restricted mean survival times under
+   censoring); rank-weighted average treatment effects and calibration tests of
+   the effects; best linear projections; clustered standard errors; instrumental
+   and quantile forests on the same builder; variance estimates of survival
+   curves.
 Adversarial random forests
    Conditional densities and conditional sampling given observed columns
    (imputation: keep the leaves consistent with the evidence, reweight them by

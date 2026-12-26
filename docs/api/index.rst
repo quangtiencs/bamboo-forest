@@ -50,6 +50,20 @@ Supervised
    :add-heading: Examples using ProbabilisticRegressor
    :heading-level: ^
 
+.. autoclass:: CausalForest
+
+.. minigallery:: bamboo_forest.CausalForest
+   :add-heading: Examples using CausalForest
+   :heading-level: ^
+
+.. autoclass:: SurvivalForest
+
+.. minigallery:: bamboo_forest.SurvivalForest
+   :add-heading: Examples using SurvivalForest
+   :heading-level: ^
+
+.. autofunction:: concordance_index
+
 .. autoclass:: TrainingHistory
 
 .. autoclass:: StopInfo

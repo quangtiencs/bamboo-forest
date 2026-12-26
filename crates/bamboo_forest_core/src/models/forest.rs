@@ -757,6 +757,44 @@ impl RandomForest {
         ds.check_schema(&self.specs)?;
         Ok(super::leaf_indices(&self.trees, ds, n_jobs))
     }
+
+    /// Out-of-bag predictions of the training rows `ds` (`n x k`): the average
+    /// over the trees that did not see each row, NaN for a row every tree saw.
+    pub fn oob_predict(&self, ds: &Dataset<'_>, n_jobs: i32) -> Result<Vec<f64>> {
+        ds.check_schema(&self.specs)?;
+        let bags = self.bags.as_ref().ok_or_else(|| {
+            crate::BambooForestError::InvalidParameter(
+                "out-of-bag predictions need trees that do not see every row".into(),
+            )
+        })?;
+        ensure_data!(
+            ds.n_rows() == bags.n_rows,
+            "out-of-bag predictions need the training rows"
+        );
+        let mask = bags.oob_mask();
+        let k = self.n_outputs();
+        let threads = parallel::resolve_threads(n_jobs);
+        let rows: Vec<Vec<f64>> = parallel::map_indexed(ds.n_rows(), threads, |i| {
+            let mut acc = vec![0.0; k];
+            let mut count = 0usize;
+            for (t, tree) in self.trees.iter().enumerate() {
+                if mask.get(i, t) {
+                    let v = tree.leaf_value(tree.leaf_index(ds, i));
+                    acc.iter_mut().zip(v).for_each(|(a, b)| *a += b);
+                    count += 1;
+                }
+            }
+            acc.iter_mut().for_each(|a| {
+                *a = if count > 0 {
+                    *a / count as f64
+                } else {
+                    f64::NAN
+                }
+            });
+            acc
+        });
+        Ok(rows.concat())
+    }
 }
 
 #[cfg(test)]

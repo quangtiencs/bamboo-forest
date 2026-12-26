@@ -33,7 +33,12 @@ export { BambooForestError, type WasmSource } from "./wasm.ts";
  * Python (`ForestSpectralEmbedding`): JavaScript loads it and computes its
  * `transform` view, but cannot fit one. An `arf` (adversarial random forest)
  * gives its `density`, `log_density` and `leaves` views; sampling from it is
- * offered in Python only.
+ * offered in Python only. A `causal` forest is fitted on `y` and `treatment` and
+ * gives the `predict` (effects), `variance` (effects and their variance) and
+ * `leaves` views; average effects are offered in Python only. A `survival` forest
+ * is fitted on durations `y` with `censored` flags and gives `predict` (restricted
+ * mean survival time), `survival` and `cumulative_hazard` (at the times passed as
+ * `y` to `predict`) and `leaves`.
  */
 export type ModelKind =
   | "forest"
@@ -43,6 +48,8 @@ export type ModelKind =
   | "embedding"
   | "density"
   | "arf"
+  | "causal"
+  | "survival"
   | "probreg"
   | "target_encoder"
   | "frequency_encoder"
@@ -157,7 +164,9 @@ export interface FeaturePipeline {
 export interface FitOptions {
   y?: ArrayLike<number>;
   sampleWeight?: ArrayLike<number>;
-  /** Right-censoring flags (`probreg` only): the outcome only exceeds `y`. */
+  /** Treatment of every row (`causal` only): 0/1, or any real values. */
+  treatment?: ArrayLike<number>;
+  /** Right-censoring flags (`probreg`, `survival`): the outcome only exceeds `y`. */
   censored?: ArrayLike<boolean | number>;
   /**
    * Interval-censoring upper bounds (`probreg` only, not with `censored`): where
@@ -171,6 +180,18 @@ export interface FitOptions {
   categorical?: Categorical;
   /** Derived features, fitted and saved with the model. */
   pipeline?: FeaturePipeline;
+}
+
+/** The core's target: `y`, or `y` and `treatment` interleaved (causal forests). */
+function target(options: FitOptions): ArrayLike<number> {
+  const { y, treatment } = options;
+  if (!y || !treatment) return y ?? [];
+  if (treatment.length !== y.length) {
+    throw new BambooForestError("treatment must have one value per row of y");
+  }
+  return Float64Array.from({ length: 2 * y.length }, (_, i) =>
+    Number(i % 2 === 0 ? y[i / 2] : treatment[(i - 1) / 2]),
+  );
 }
 
 /** Censoring upper bounds for the core (`Infinity` = right-censored). */
@@ -462,7 +483,7 @@ export class BambooForest {
     try {
       const [kp, kl] = arena.str(kind);
       const [xp] = arena.f64(d.data);
-      const [yp, yl] = options.y ? arena.f64(options.y) : [0, 0];
+      const [yp, yl] = options.y ? arena.f64(target(options)) : [0, 0];
       const [wp, wl] = options.sampleWeight ? arena.f64(options.sampleWeight) : [0, 0];
       const [cp, cl] = upperBounds(options, arena);
       const [pp, pl] = arena.str(JSON.stringify(options.params ?? {}));

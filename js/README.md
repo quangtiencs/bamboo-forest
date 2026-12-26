@@ -155,6 +155,16 @@ them all (`python examples/features/plot_<topic>.py` runs one).
 </td>
 </tr>
 <tr>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_causal_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/causal_forest.png" alt="Causal forest: heterogeneous treatment effects with confidence intervals"></a><br>
+<sub>Causal forest: treatment effects with confidence intervals, and doubly robust averages</sub>
+</td>
+<td width="50%" align="center" valign="top">
+<a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_survival_forest.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/survival_forest.png" alt="Survival forest: survival curves from right-censored durations"></a><br>
+<sub>Survival forest: survival curves from right-censored durations</sub>
+</td>
+</tr>
+<tr>
 <td colspan="2" align="center" valign="top">
 <a href="https://github.com/quangtiencs/bamboo-forest/blob/main/examples/features/plot_forest_embeddings.py"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/forest_embeddings.png" alt="A linear classifier on forest embeddings fitted without labels: moons, rings and spirals"></a><br>
 <sub>A linear classifier on forest embeddings fitted without labels: random tree leaves, and spectral embeddings of axis-aligned or oblique random trees and of an adversarial random forest</sub>
@@ -209,6 +219,8 @@ model.predict([[0.5, 2.0], [2.0, 2.0], [3.5, 2.0]]).values;   // 0.86, -0.65, 0.
 | Gradient boosting | `BoostClassifier`, `BoostRegressor` | 10 losses (squared, absolute, Huber, quantile, Poisson, gamma, Tweedie, log loss, cross-entropy, multiclass), multi-output regression, oblivious trees by default, ordered target statistics with combinations of 2 to 4 categorical features, ordered boosting, minimal variance sampling, quantile-refitted leaves, early stopping |
 | Learning to rank | `BoostRanker` | YetiRank and YetiLoss, LambdaMART (NDCG or MAP pair weights, top-k or sampled pairs), RankNet, XE-NDCG, query RMSE and softmax; NDCG, MAP, MRR, ERR, precision@k, recall@k and query AUC; distributed with each query group on one worker |
 | Probabilistic regression | `ProbabilisticRegressor` | 20 distributions plus multivariate normal and Student-t, natural gradients, right-, left- and interval-censored targets; parameters, CDF, quantiles, intervals, variances, covariances, log-likelihood, CRPS |
+| Causal forest | `CausalForest` | Heterogeneous treatment effects of a binary or continuous treatment (generalized random forests): orthogonalized honest trees, confidence intervals from little bags, doubly robust average effects for all, treated, control or overlap-weighted rows. As accurate as EconML's `CausalForestDML` in a quarter to a sixth of its fit time |
+| Survival forest | `SurvivalForest` | Survival curves and cumulative hazards from right-censored durations: log-rank splits, honest trees, Kaplan–Meier or Nelson–Aalen curves through forest weights, restricted mean survival times, Harrell's concordance index. Concordance level with scikit-survival's `RandomSurvivalForest`, 9 to 49 times faster |
 | Isolation forest | `IsolationForest` | Axis-parallel, extended, SCiForest and generalized cuts; scikit-learn-scale scores, `contamination` threshold |
 | Density estimation | `DensityForest` | Densities and log-likelihoods, constant or linear leaves, cross-validated pruning, a broad tail for new points; `n_estimators=1` for a single tree |
 | Adversarial random forest | `AdversarialRandomForest` | **Embeddings without labels**: trained against synthetic rows drawn from its own leaves until it can no longer tell them from the data, its leaves follow the shape of the data. Use it as the kernel of `ForestSpectralEmbedding` (digits, 5-nearest neighbours on 10 components: 0.936, against 0.916 with random trees and 0.962 with a supervised forest). Takes mixed tables (categorical columns, missing values); also a density and a synthetic-data generator (`sample`) |

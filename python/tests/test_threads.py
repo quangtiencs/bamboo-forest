@@ -62,6 +62,11 @@ CASES: list[tuple[str, Any, str]] = [
         "score_samples",
     ),
     (
+        "survival",
+        lambda j: bamboo_forest.SurvivalForest(n_estimators=10, n_jobs=j),
+        "predict",
+    ),
+    (
         "spectral",
         lambda j: bamboo_forest.ForestSpectralEmbedding(
             bamboo_forest.RandomForestRegressor(n_estimators=10, n_jobs=j), n_jobs=j
@@ -98,3 +103,14 @@ def test_censored_probreg_and_shap_do_not_depend_on_threads(data):
         out.append((m.predict(x[:500]), m.shap_values(x[:200])))
     np.testing.assert_array_equal(out[0][0], out[1][0])
     np.testing.assert_array_equal(out[0][1], out[1][1])
+
+
+def test_causal_forest_does_not_depend_on_threads(data):
+    x, y, censored = data
+    treatment = censored.astype(float)
+    out = []
+    for jobs in (1, 4):
+        m = bamboo_forest.CausalForest(n_estimators=10, n_jobs=jobs).fit(x, y, treatment)
+        out.append((*m.predict(x[:500], return_std=True), m.oob_prediction_, m.y_hat_))
+    for a, b in zip(out[0], out[1], strict=True):
+        np.testing.assert_array_equal(a, b)

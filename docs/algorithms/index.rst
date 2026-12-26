@@ -15,6 +15,8 @@ benchmarks behind their defaults.
    boosting
    ranking
    probabilistic
+   causal
+   survival
    unsupervised
    geo
    distributed

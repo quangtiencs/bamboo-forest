@@ -1,0 +1,703 @@
+{
+ "machine": {
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "processor": "arm"
+ },
+ "versions": {
+  "bamboo_forest": "0.6.0",
+  "scikit-survival": "0.28.0",
+  "econml": "0.17.1"
+ },
+ "survival": [
+  {
+   "dataset": "gbsg2",
+   "seed": 0,
+   "library": "bamboo_forest",
+   "c_index": 0.6937251595808743,
+   "ibs": 0.15584030121345915,
+   "seconds": 0.05296087497845292
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 0,
+   "library": "scikit-survival",
+   "c_index": 0.6803564976514512,
+   "ibs": 0.15338985092804786,
+   "seconds": 0.5199613330187276
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 1,
+   "library": "bamboo_forest",
+   "c_index": 0.7000951701165834,
+   "ibs": 0.15446447662233104,
+   "seconds": 0.05071937502361834
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 1,
+   "library": "scikit-survival",
+   "c_index": 0.69593147751606,
+   "ibs": 0.1522235083972997,
+   "seconds": 0.4880803329870105
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 2,
+   "library": "bamboo_forest",
+   "c_index": 0.6765254131974648,
+   "ibs": 0.15049078384197484,
+   "seconds": 0.05269683396909386
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 2,
+   "library": "scikit-survival",
+   "c_index": 0.6608674040014912,
+   "ibs": 0.15921498324755087,
+   "seconds": 0.45652645791415125
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 3,
+   "library": "bamboo_forest",
+   "c_index": 0.6841672539346958,
+   "ibs": 0.1522294875173217,
+   "seconds": 0.05087100004311651
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 3,
+   "library": "scikit-survival",
+   "c_index": 0.6846370683579986,
+   "ibs": 0.15060519355257934,
+   "seconds": 0.4590128749841824
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 4,
+   "library": "bamboo_forest",
+   "c_index": 0.6569525395503747,
+   "ibs": 0.16147107699644847,
+   "seconds": 0.0515829169889912
+  },
+  {
+   "dataset": "gbsg2",
+   "seed": 4,
+   "library": "scikit-survival",
+   "c_index": 0.6552872606161532,
+   "ibs": 0.164933770765016,
+   "seconds": 0.4597923749824986
+  },
+  {
+   "dataset": "whas500",
+   "seed": 0,
+   "library": "bamboo_forest",
+   "c_index": 0.7477310231023102,
+   "ibs": 0.15548130755327438,
+   "seconds": 0.03724600002169609
+  },
+  {
+   "dataset": "whas500",
+   "seed": 0,
+   "library": "scikit-survival",
+   "c_index": 0.7547442244224423,
+   "ibs": 0.15093444523899077,
+   "seconds": 0.3637117090402171
+  },
+  {
+   "dataset": "whas500",
+   "seed": 1,
+   "library": "bamboo_forest",
+   "c_index": 0.7523992322456814,
+   "ibs": 0.16177981152804569,
+   "seconds": 0.036083166021853685
+  },
+  {
+   "dataset": "whas500",
+   "seed": 1,
+   "library": "scikit-survival",
+   "c_index": 0.7080400938366389,
+   "ibs": 0.17347032761061032,
+   "seconds": 0.3587010420160368
+  },
+  {
+   "dataset": "whas500",
+   "seed": 2,
+   "library": "bamboo_forest",
+   "c_index": 0.7472210786331824,
+   "ibs": 0.17047813060925818,
+   "seconds": 0.03426533401943743
+  },
+  {
+   "dataset": "whas500",
+   "seed": 2,
+   "library": "scikit-survival",
+   "c_index": 0.7647179909427748,
+   "ibs": 0.15930279253006324,
+   "seconds": 0.3510316249448806
+  },
+  {
+   "dataset": "whas500",
+   "seed": 3,
+   "library": "bamboo_forest",
+   "c_index": 0.7786141244188621,
+   "ibs": 0.15610031497664192,
+   "seconds": 0.03546629101037979
+  },
+  {
+   "dataset": "whas500",
+   "seed": 3,
+   "library": "scikit-survival",
+   "c_index": 0.7963249944653531,
+   "ibs": 0.14561472394385838,
+   "seconds": 0.36326424998696893
+  },
+  {
+   "dataset": "whas500",
+   "seed": 4,
+   "library": "bamboo_forest",
+   "c_index": 0.735524920466596,
+   "ibs": 0.16701615561871255,
+   "seconds": 0.03442120796535164
+  },
+  {
+   "dataset": "whas500",
+   "seed": 4,
+   "library": "scikit-survival",
+   "c_index": 0.7450689289501591,
+   "ibs": 0.15934664944721175,
+   "seconds": 0.36170416709501296
+  },
+  {
+   "dataset": "veterans",
+   "seed": 0,
+   "library": "bamboo_forest",
+   "c_index": 0.6339754816112084,
+   "ibs": 0.20113008124198495,
+   "seconds": 0.004990000044927001
+  },
+  {
+   "dataset": "veterans",
+   "seed": 0,
+   "library": "scikit-survival",
+   "c_index": 0.658493870402802,
+   "ibs": 0.1948037030077934,
+   "seconds": 0.2367349589476362
+  },
+  {
+   "dataset": "veterans",
+   "seed": 1,
+   "library": "bamboo_forest",
+   "c_index": 0.6903914590747331,
+   "ibs": 0.19722594981610622,
+   "seconds": 0.005313875037245452
+  },
+  {
+   "dataset": "veterans",
+   "seed": 1,
+   "library": "scikit-survival",
+   "c_index": 0.7135231316725978,
+   "ibs": 0.1901132211424969,
+   "seconds": 0.23831141705159098
+  },
+  {
+   "dataset": "veterans",
+   "seed": 2,
+   "library": "bamboo_forest",
+   "c_index": 0.7540394973070018,
+   "ibs": 0.18277136899320315,
+   "seconds": 0.005158999934792519
+  },
+  {
+   "dataset": "veterans",
+   "seed": 2,
+   "library": "scikit-survival",
+   "c_index": 0.7163375224416517,
+   "ibs": 0.16374613875505556,
+   "seconds": 0.26551254198420793
+  },
+  {
+   "dataset": "veterans",
+   "seed": 3,
+   "library": "bamboo_forest",
+   "c_index": 0.6265938069216758,
+   "ibs": 0.19035750341162852,
+   "seconds": 0.005188875016756356
+  },
+  {
+   "dataset": "veterans",
+   "seed": 3,
+   "library": "scikit-survival",
+   "c_index": 0.6302367941712204,
+   "ibs": 0.19491532736152975,
+   "seconds": 0.24764904205221683
+  },
+  {
+   "dataset": "veterans",
+   "seed": 4,
+   "library": "bamboo_forest",
+   "c_index": 0.7807486631016043,
+   "ibs": 0.18697525199794363,
+   "seconds": 0.005077084060758352
+  },
+  {
+   "dataset": "veterans",
+   "seed": 4,
+   "library": "scikit-survival",
+   "c_index": 0.7557932263814616,
+   "ibs": 0.1572438450668197,
+   "seconds": 0.2405522499466315
+  },
+  {
+   "dataset": "flchain",
+   "seed": 0,
+   "library": "bamboo_forest",
+   "c_index": 0.9237894304732492,
+   "ibs": 0.059231269327139076,
+   "seconds": 0.4842067500576377
+  },
+  {
+   "dataset": "flchain",
+   "seed": 0,
+   "library": "scikit-survival",
+   "c_index": 0.9324231438411253,
+   "ibs": 0.05618945399644903,
+   "seconds": 14.855277457972988
+  },
+  {
+   "dataset": "flchain",
+   "seed": 1,
+   "library": "bamboo_forest",
+   "c_index": 0.9226419996006957,
+   "ibs": 0.05972887082612111,
+   "seconds": 0.47774537501391023
+  },
+  {
+   "dataset": "flchain",
+   "seed": 1,
+   "library": "scikit-survival",
+   "c_index": 0.930673789999591,
+   "ibs": 0.057085602810969374,
+   "seconds": 15.273858833941631
+  },
+  {
+   "dataset": "flchain",
+   "seed": 2,
+   "library": "bamboo_forest",
+   "c_index": 0.9245035629453682,
+   "ibs": 0.0592044070073059,
+   "seconds": 0.4836281659081578
+  },
+  {
+   "dataset": "flchain",
+   "seed": 2,
+   "library": "scikit-survival",
+   "c_index": 0.9292755344418052,
+   "ibs": 0.05732454716573458,
+   "seconds": 15.472611916949973
+  },
+  {
+   "dataset": "flchain",
+   "seed": 3,
+   "library": "bamboo_forest",
+   "c_index": 0.9245624872292453,
+   "ibs": 0.05893483282902002,
+   "seconds": 0.48387341701891273
+  },
+  {
+   "dataset": "flchain",
+   "seed": 3,
+   "library": "scikit-survival",
+   "c_index": 0.9306487484365052,
+   "ibs": 0.05820248084203159,
+   "seconds": 15.50749083305709
+  },
+  {
+   "dataset": "flchain",
+   "seed": 4,
+   "library": "bamboo_forest",
+   "c_index": 0.9271303566719608,
+   "ibs": 0.057201012470893736,
+   "seconds": 0.5740938340313733
+  },
+  {
+   "dataset": "flchain",
+   "seed": 4,
+   "library": "scikit-survival",
+   "c_index": 0.9347728972176432,
+   "ibs": 0.054531117144867115,
+   "seconds": 15.205366041045636
+  },
+  {
+   "dataset": "aids",
+   "seed": 0,
+   "library": "bamboo_forest",
+   "c_index": 0.7279513888888889,
+   "ibs": 0.04602659059995059,
+   "seconds": 0.0440194170223549
+  },
+  {
+   "dataset": "aids",
+   "seed": 0,
+   "library": "scikit-survival",
+   "c_index": 0.6927083333333334,
+   "ibs": 0.046035227908461415,
+   "seconds": 0.6125631670001894
+  },
+  {
+   "dataset": "aids",
+   "seed": 1,
+   "library": "bamboo_forest",
+   "c_index": 0.6903434634058623,
+   "ibs": 0.04198010941613318,
+   "seconds": 0.04114445799496025
+  },
+  {
+   "dataset": "aids",
+   "seed": 1,
+   "library": "scikit-survival",
+   "c_index": 0.7059881316310016,
+   "ibs": 0.04241471390130138,
+   "seconds": 0.3974797499831766
+  },
+  {
+   "dataset": "aids",
+   "seed": 2,
+   "library": "bamboo_forest",
+   "c_index": 0.7910677618069816,
+   "ibs": 0.038581476327106755,
+   "seconds": 0.04200558294542134
+  },
+  {
+   "dataset": "aids",
+   "seed": 2,
+   "library": "scikit-survival",
+   "c_index": 0.7549623545516769,
+   "ibs": 0.03915979347110672,
+   "seconds": 0.41269124997779727
+  },
+  {
+   "dataset": "aids",
+   "seed": 3,
+   "library": "bamboo_forest",
+   "c_index": 0.7334555759293215,
+   "ibs": 0.04818184940956558,
+   "seconds": 0.04147737508174032
+  },
+  {
+   "dataset": "aids",
+   "seed": 3,
+   "library": "scikit-survival",
+   "c_index": 0.7392898816469412,
+   "ibs": 0.04784396993219111,
+   "seconds": 0.4216083330102265
+  },
+  {
+   "dataset": "aids",
+   "seed": 4,
+   "library": "bamboo_forest",
+   "c_index": 0.7109255155957048,
+   "ibs": 0.039704934006956315,
+   "seconds": 0.043780333013273776
+  },
+  {
+   "dataset": "aids",
+   "seed": 4,
+   "library": "scikit-survival",
+   "c_index": 0.7308675643429351,
+   "ibs": 0.040584325605091794,
+   "seconds": 0.4044722500257194
+  }
+ ],
+ "causal": [
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 0,
+   "library": "bamboo_forest",
+   "rmse": 0.2044085652608791,
+   "coverage": 0.8765,
+   "width": 0.6823587399284604,
+   "ate_error": 0.00856217649019042,
+   "ate_covered": true,
+   "seconds": 1.0327837920049205
+  },
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 0,
+   "library": "econml",
+   "rmse": 0.2023267820754934,
+   "coverage": 0.881,
+   "width": 0.6657994810236139,
+   "ate_error": 0.01851878596839507,
+   "ate_covered": true,
+   "seconds": 6.490356917027384
+  },
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 1,
+   "library": "bamboo_forest",
+   "rmse": 0.17951927691122163,
+   "coverage": 0.9335,
+   "width": 0.6640215115792939,
+   "ate_error": 0.014685754530606943,
+   "ate_covered": true,
+   "seconds": 1.0302280420437455
+  },
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 1,
+   "library": "econml",
+   "rmse": 0.17593765505193704,
+   "coverage": 0.949,
+   "width": 0.6929380870848243,
+   "ate_error": 0.0007657510936232015,
+   "ate_covered": true,
+   "seconds": 5.571512291091494
+  },
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 2,
+   "library": "bamboo_forest",
+   "rmse": 0.2018167158646109,
+   "coverage": 0.829,
+   "width": 0.6879759337612745,
+   "ate_error": 0.03211175925009746,
+   "ate_covered": true,
+   "seconds": 1.014556874986738
+  },
+  {
+   "setting": "randomized",
+   "n": 2000,
+   "seed": 2,
+   "library": "econml",
+   "rmse": 0.2163682460485151,
+   "coverage": 0.7985,
+   "width": 0.6594855042459636,
+   "ate_error": 0.023432253242932077,
+   "ate_covered": true,
+   "seconds": 5.5497698748949915
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 0,
+   "library": "bamboo_forest",
+   "rmse": 0.10730256465770197,
+   "coverage": 0.9545,
+   "width": 0.4950324467654408,
+   "ate_error": 0.003231740440124753,
+   "ate_covered": true,
+   "seconds": 4.767356250085868
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 0,
+   "library": "econml",
+   "rmse": 0.10983974751075475,
+   "coverage": 0.967,
+   "width": 0.5086694870533164,
+   "ate_error": 0.0015446054680876564,
+   "ate_covered": true,
+   "seconds": 19.30524899996817
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 1,
+   "library": "bamboo_forest",
+   "rmse": 0.1306107441959937,
+   "coverage": 0.8975,
+   "width": 0.464015177010877,
+   "ate_error": 0.0010067374412443542,
+   "ate_covered": true,
+   "seconds": 4.763455417007208
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 1,
+   "library": "econml",
+   "rmse": 0.13671248070923073,
+   "coverage": 0.9045,
+   "width": 0.49371624794333696,
+   "ate_error": 0.01456459356421691,
+   "ate_covered": true,
+   "seconds": 19.622110457974486
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 2,
+   "library": "bamboo_forest",
+   "rmse": 0.12876336049472592,
+   "coverage": 0.9185,
+   "width": 0.4817890263206497,
+   "ate_error": 0.00482820210496282,
+   "ate_covered": true,
+   "seconds": 4.734025457990356
+  },
+  {
+   "setting": "randomized",
+   "n": 8000,
+   "seed": 2,
+   "library": "econml",
+   "rmse": 0.13167188108214953,
+   "coverage": 0.9255,
+   "width": 0.49000352070557207,
+   "ate_error": 0.001333780447763111,
+   "ate_covered": true,
+   "seconds": 19.332072291057557
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 0,
+   "library": "bamboo_forest",
+   "rmse": 0.2035996510755388,
+   "coverage": 0.8695,
+   "width": 0.6662206427824479,
+   "ate_error": 0.03839919607404019,
+   "ate_covered": true,
+   "seconds": 0.9801074579590932
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 0,
+   "library": "econml",
+   "rmse": 0.22009963801695656,
+   "coverage": 0.871,
+   "width": 0.6497347727671893,
+   "ate_error": 0.026098312812381952,
+   "ate_covered": true,
+   "seconds": 5.6251458750339225
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 1,
+   "library": "bamboo_forest",
+   "rmse": 0.21861311309079862,
+   "coverage": 0.868,
+   "width": 0.6682147987197393,
+   "ate_error": 0.032466796997334235,
+   "ate_covered": true,
+   "seconds": 0.975650875014253
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 1,
+   "library": "econml",
+   "rmse": 0.2151026795601615,
+   "coverage": 0.8605,
+   "width": 0.6776915188369366,
+   "ate_error": 0.013182888985313834,
+   "ate_covered": true,
+   "seconds": 5.521350874914788
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 2,
+   "library": "bamboo_forest",
+   "rmse": 0.21245382445465003,
+   "coverage": 0.785,
+   "width": 0.6731623262736297,
+   "ate_error": 0.02930939718346437,
+   "ate_covered": true,
+   "seconds": 0.9901113749947399
+  },
+  {
+   "setting": "confounded",
+   "n": 2000,
+   "seed": 2,
+   "library": "econml",
+   "rmse": 0.22354350389083705,
+   "coverage": 0.7925,
+   "width": 0.6693997834374338,
+   "ate_error": 0.03366474664792429,
+   "ate_covered": true,
+   "seconds": 5.51328795903828
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 0,
+   "library": "bamboo_forest",
+   "rmse": 0.11294626208194783,
+   "coverage": 0.967,
+   "width": 0.5010777740414274,
+   "ate_error": 0.0064843123661209034,
+   "ate_covered": true,
+   "seconds": 4.569972916971892
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 0,
+   "library": "econml",
+   "rmse": 0.12289715576090418,
+   "coverage": 0.958,
+   "width": 0.5286679218275392,
+   "ate_error": 0.006767787990046514,
+   "ate_covered": true,
+   "seconds": 18.953177917050198
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 1,
+   "library": "bamboo_forest",
+   "rmse": 0.15488757536855288,
+   "coverage": 0.8285,
+   "width": 0.4583437900063432,
+   "ate_error": 0.007699753344085458,
+   "ate_covered": true,
+   "seconds": 4.520844916929491
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 1,
+   "library": "econml",
+   "rmse": 0.15138773711375264,
+   "coverage": 0.8695,
+   "width": 0.49443087930658036,
+   "ate_error": 0.018974389494428312,
+   "ate_covered": true,
+   "seconds": 18.388972041080706
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 2,
+   "library": "bamboo_forest",
+   "rmse": 0.14069318500961484,
+   "coverage": 0.8945,
+   "width": 0.4760507399933487,
+   "ate_error": 0.0022178155083358853,
+   "ate_covered": true,
+   "seconds": 4.4740069169783965
+  },
+  {
+   "setting": "confounded",
+   "n": 8000,
+   "seed": 2,
+   "library": "econml",
+   "rmse": 0.15878742604340923,
+   "coverage": 0.877,
+   "width": 0.5065933923580462,
+   "ate_error": 0.0017866188564044094,
+   "ate_covered": true,
+   "seconds": 18.411682500038296
+  }
+ ]
+}

@@ -15,7 +15,7 @@ Bamboo Forest
 
    $ pip install bamboo_forest
 
-.. grid:: 1 2 3 3
+.. grid:: 1 2 4 4
    :gutter: 3
 
    .. grid-item-card:: Random forests
@@ -48,6 +48,20 @@ Bamboo Forest
 
       :class:`~bamboo_forest.ProbabilisticRegressor`: 20 distributions,
       quantiles, intervals, CRPS, censored targets.
+
+   .. grid-item-card:: Causal forests
+      :link: algorithms/causal
+      :link-type: doc
+
+      :class:`~bamboo_forest.CausalForest`: heterogeneous treatment effects,
+      confidence intervals, doubly robust average effects.
+
+   .. grid-item-card:: Survival forests
+      :link: algorithms/survival
+      :link-type: doc
+
+      :class:`~bamboo_forest.SurvivalForest`: survival curves and restricted
+      mean survival times from right-censored durations.
 
    .. grid-item-card:: Unsupervised models
       :link: algorithms/unsupervised

@@ -3,14 +3,17 @@
 pub mod arf;
 pub mod boosting;
 pub mod cat_encoding;
+pub mod causal;
 pub mod density;
 pub mod embedding;
 pub mod encoder;
 pub mod forest;
+pub(crate) mod grf;
 pub mod isolation;
 pub(crate) mod ordered;
 pub mod probreg;
 pub mod spectral;
+pub mod survival;
 
 use crate::data::Dataset;
 use crate::error::{BambooForestError, Result};
@@ -292,7 +295,7 @@ pub(crate) struct OobMask {
 
 impl OobMask {
     #[inline]
-    fn get(&self, row: usize, tree: usize) -> bool {
+    pub(crate) fn get(&self, row: usize, tree: usize) -> bool {
         self.bits[row * self.words + tree / 64] >> (tree % 64) & 1 == 1
     }
 

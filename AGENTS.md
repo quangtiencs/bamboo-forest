@@ -26,6 +26,8 @@ becomes wrong, fix the rule in the same change.
 | Density estimation | `DensityForest` (one tree: `n_estimators=1`) | `models::density` | density estimation trees (Ram & Gray 2011) |
 | Adversarial random forest | `AdversarialRandomForest` (density + synthetic data, mixed types) | `models::arf` | ARF (R package `arf`, Watson et al. 2023) |
 | Probabilistic regression | `ProbabilisticRegressor` | `models::probreg` + `distribution` | NGBoost |
+| Causal forest | `CausalForest` (heterogeneous treatment effects) | `models::causal` + `models::grf` | grf `causal_forest` (Athey, Tibshirani & Wager 2019); EconML `CausalForestDML` |
+| Survival forest | `SurvivalForest` (right-censored durations) | `models::survival` + `models::grf` | grf `survival_forest`; scikit-survival `RandomSurvivalForest` |
 | Isolation forest | `IsolationForest` | `models::isolation` | scikit-learn IsolationForest |
 | Random tree embedding | `RandomTreesEmbedding` | `models::embedding` | scikit-learn RandomTreesEmbedding |
 | Forest spectral embedding | `ForestSpectralEmbedding` (encoder of random forest autoencoders) | `models::spectral` + `linalg` | RFAE (R package, Vu et al. 2025) |
@@ -137,7 +139,7 @@ it as a commit-msg hook). Commits before its `BASELINE` predate the convention a
 - `type`: `feat` (new capability), `fix` (bug), `perf` (faster, same results), `refactor`,
   `docs`, `test`, `build` (Makefile, Cargo, packaging), `ci`, `chore`, `revert`.
 - `scope` (optional, comma-separated): `core`, `data`, `binning`, `tree`, `forest`, `boost`,
-  `probreg`, `density`, `isolation`, `embedding`, `encoding`, `geo`, `shap`, `onnx`, `io`, `params`,
+  `probreg`, `causal`, `survival`, `density`, `isolation`, `embedding`, `encoding`, `geo`, `shap`, `onnx`, `io`, `params`,
   `python`, `spark`, `dask`, `ray`, `js`, `wasm`, `docs`, `bench`, `ci`, `release`, `deps`, `agents`. Adding a scope
   means adding it to `SCOPES` in the script in the same commit.
 - Description: imperative, starts in lowercase (acronyms such as `ONNX` excepted), no final
@@ -166,7 +168,7 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   Tests use `node:test`.
 - Python dev: ruff, ty, pytest, sphinx with pydata-sphinx-theme, sphinx-gallery and sphinx-design
   (+ scikit-learn only in tests/benchmarks/examples, matplotlib in examples/ and tests;
-  catboost, lightgbm, xgboost, ngboost optional, only in benchmarks/; shapely,
+  catboost, lightgbm, xgboost, ngboost, econml, scikit-survival optional, only in benchmarks/; shapely,
   pyspark, pyarrow, dask[distributed,dataframe] and ray[data] only in tests and examples;
   onnxruntime in tests and examples; Spark tests skip without a Java runtime).
 
@@ -187,7 +189,9 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
    - boosting = any `objective::Loss`;
    - probabilistic regression = natural gradients of a `distribution::Distribution`.
    Unsupervised trees (isolation, embedding, density) use `tree::random` /
-   `models::density` builders.
+   `models::density` builders. Causal and survival forests, whose split
+   statistics depend on the node (relabeled rows, the node's event times), use
+   the honest builder of `models::grf` (ADR-40).
 4. **Tree configuration is orthogonal** (`tree::TreeConfig`):
    growth policy (depth-wise | leaf-wise | oblivious) × splitter (best | random) ×
    leaf estimation (shared/adaptive | honest/held-out) × feature sampling × regularization.

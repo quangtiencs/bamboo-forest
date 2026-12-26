@@ -10,6 +10,7 @@
 
 from bamboo_forest._base import BambooForestEstimator, NotFittedError, load
 from bamboo_forest._boost import BoostClassifier, BoostRanker, BoostRegressor, ranking_score
+from bamboo_forest._causal import CausalForest
 from bamboo_forest._core import core_version, param_names
 from bamboo_forest._density import AdversarialRandomForest, DensityForest
 from bamboo_forest._embedding import ForestSpectralEmbedding, RandomTreesEmbedding
@@ -18,6 +19,7 @@ from bamboo_forest._forest import RandomForestClassifier, RandomForestRegressor
 from bamboo_forest._history import StopInfo, TrainingHistory
 from bamboo_forest._isolation import IsolationForest
 from bamboo_forest._probreg import ProbabilisticRegressor
+from bamboo_forest._survival import SurvivalForest, concordance_index
 
 __version__ = core_version()
 
@@ -27,6 +29,7 @@ __all__ = [
     "BoostClassifier",
     "BoostRanker",
     "BoostRegressor",
+    "CausalForest",
     "DensityForest",
     "ForestSpectralEmbedding",
     "FrequencyEncoder",
@@ -38,8 +41,10 @@ __all__ = [
     "RandomForestRegressor",
     "RandomTreesEmbedding",
     "StopInfo",
+    "SurvivalForest",
     "TrainingHistory",
     "__version__",
+    "concordance_index",
     "load",
     "param_names",
     "ranking_score",

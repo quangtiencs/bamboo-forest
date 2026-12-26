@@ -13,12 +13,14 @@ use crate::metrics::{MetricLog, TrainingLog};
 use crate::models::arf::AdversarialForest;
 use crate::models::boosting::Booster;
 use crate::models::cat_encoding::{EncodedCombination, EncodedFeature, TargetEncoding};
+use crate::models::causal::{CausalFitted, CausalForest};
 use crate::models::density::DensityModel;
 use crate::models::embedding::RandomTreesEmbedding;
 use crate::models::encoder::{FrequencyEncoderModel, TargetEncoderModel};
 use crate::models::forest::{Bags, ForestTask, LeafTargets, RandomForest};
 use crate::models::isolation::{HyperplaneNode, HyperplaneTree, IsolationForest};
 use crate::models::probreg::ProbabilisticRegressor;
+use crate::models::survival::{SurvivalEstimator, SurvivalForest};
 use crate::objective::Loss;
 use crate::objective::rank::{PairMetric, RankLoss, RankObjective};
 use crate::tree::{
@@ -1322,6 +1324,90 @@ pub(super) fn decode_arf(r: &mut Reader<'_>) -> Result<AdversarialForest> {
     let n_trees = r.len(8)?;
     let leaves = (0..n_trees).map(|_| r.f64s()).collect::<Result<Vec<_>>>()?;
     AdversarialForest::from_parts(specs, trees, leaves, accuracies)
+}
+
+pub(super) fn encode_causal(w: &mut Writer, m: &CausalForest) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    w.len(m.ci_group_size);
+    let f = &m.fitted;
+    for v in [
+        &f.outcome,
+        &f.treatment,
+        &f.outcome_hat,
+        &f.treatment_hat,
+        &f.oob_effect,
+        &f.weight,
+    ] {
+        w.f64s(v);
+    }
+}
+
+pub(super) fn decode_causal(r: &mut Reader<'_>) -> Result<CausalForest> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    let ci_group_size = r.len(0)?;
+    let fitted = CausalFitted {
+        outcome: r.f64s()?,
+        treatment: r.f64s()?,
+        outcome_hat: r.f64s()?,
+        treatment_hat: r.f64s()?,
+        oob_effect: r.f64s()?,
+        weight: r.f64s()?,
+    };
+    CausalForest::from_parts(specs, trees, ci_group_size, fitted)
+}
+
+pub(super) fn encode_survival(w: &mut Writer, m: &SurvivalForest) {
+    encode_specs(w, &m.specs);
+    encode_trees(w, &m.trees);
+    for leaves in &m.members {
+        w.u32s(&leaves.offsets);
+        w.u32s(&leaves.rows);
+    }
+    w.f64s(&m.duration);
+    let events: Vec<u32> = m.event.iter().map(|&e| u32::from(e)).collect();
+    w.u32s(&events);
+    w.f64s(&m.weight);
+    w.u8(match m.prediction {
+        SurvivalEstimator::KaplanMeier => 0,
+        SurvivalEstimator::NelsonAalen => 1,
+    });
+}
+
+pub(super) fn decode_survival(r: &mut Reader<'_>) -> Result<SurvivalForest> {
+    let specs = decode_specs(r)?;
+    let trees = decode_trees(r, specs.len())?;
+    let mut members = Vec::with_capacity(trees.len());
+    for _ in 0..trees.len() {
+        let offsets = r.u32s()?;
+        let rows = r.u32s()?;
+        let ok = !offsets.is_empty()
+            && offsets[0] == 0
+            && offsets.windows(2).all(|p| p[0] <= p[1])
+            && *offsets.last().expect("not empty") as usize == rows.len();
+        if !ok {
+            return Err(bad("survival leaf rows"));
+        }
+        members.push(crate::models::grf::LeafRows { offsets, rows });
+    }
+    let duration = r.f64s()?;
+    let event = r
+        .u32s()?
+        .into_iter()
+        .map(|e| match e {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(bad("survival events")),
+        })
+        .collect::<Result<Vec<bool>>>()?;
+    let weight = r.f64s()?;
+    let prediction = match r.u8()? {
+        0 => SurvivalEstimator::KaplanMeier,
+        1 => SurvivalEstimator::NelsonAalen,
+        _ => return Err(bad("survival estimator")),
+    };
+    SurvivalForest::from_parts(specs, trees, members, duration, event, weight, prediction)
 }
 
 pub(super) fn encode_probreg(w: &mut Writer, m: &ProbabilisticRegressor) {

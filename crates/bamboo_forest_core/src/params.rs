@@ -14,6 +14,7 @@ use crate::metrics::{Metric, StopRule};
 use crate::models::arf::ArfConfig;
 use crate::models::boosting::{BoostConfig, BoostingType, Sampling};
 use crate::models::cat_encoding::CatEncoding;
+use crate::models::causal::CausalConfig;
 use crate::models::density::{DensityConfig, LeafModel};
 use crate::models::embedding::EmbeddingConfig;
 use crate::models::encoder::{FrequencyEncoderConfig, TargetEncoderConfig};
@@ -21,6 +22,7 @@ use crate::models::forest::{ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
 use crate::models::spectral::SpectralConfig;
+use crate::models::survival::{SurvivalConfig, SurvivalEstimator};
 use crate::objective::Loss;
 use crate::objective::rank::{PairMetric, RankLoss};
 use crate::tree::{
@@ -621,6 +623,43 @@ pub fn arf_config(p: &mut Params) -> Result<ArfConfig> {
     })
 }
 
+/// Causal forest configuration.
+pub fn causal_config(p: &mut Params) -> Result<CausalConfig> {
+    let d = CausalConfig::default();
+    Ok(CausalConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        min_samples_leaf: p.usize("min_samples_leaf", d.min_samples_leaf)?,
+        max_features: p.max_features("max_features", d.max_features)?,
+        sample_fraction: p.f64("sample_fraction", d.sample_fraction)?,
+        honest: p.bool("honest", d.honest)?,
+        honest_fraction: p.f64("honest_fraction", d.honest_fraction)?,
+        alpha: p.f64("alpha", d.alpha)?,
+        imbalance_penalty: p.f64("imbalance_penalty", d.imbalance_penalty)?,
+        ci_group_size: p.usize("ci_group_size", d.ci_group_size)?,
+        binning: binning_config(p, &d.binning)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
+/// Survival forest configuration.
+pub fn survival_config(p: &mut Params) -> Result<SurvivalConfig> {
+    let d = SurvivalConfig::default();
+    Ok(SurvivalConfig {
+        n_trees: p.usize("n_trees", d.n_trees)?,
+        min_samples_leaf: p.usize("min_samples_leaf", d.min_samples_leaf)?,
+        max_features: p.max_features("max_features", d.max_features)?,
+        sample_fraction: p.f64("sample_fraction", d.sample_fraction)?,
+        honest: p.bool("honest", d.honest)?,
+        honest_fraction: p.f64("honest_fraction", d.honest_fraction)?,
+        alpha: p.f64("alpha", d.alpha)?,
+        prediction: SurvivalEstimator::parse(&p.str("prediction_type", d.prediction.name())?)?,
+        binning: binning_config(p, &d.binning)?,
+        seed: seed(p)?,
+        n_jobs: n_jobs(p)?,
+    })
+}
+
 /// Frequency encoder configuration.
 pub fn frequency_encoder_config(p: &mut Params) -> Result<FrequencyEncoderConfig> {
     let d = FrequencyEncoderConfig::default();
@@ -670,7 +709,7 @@ pub fn probreg_config(p: &mut Params) -> Result<ProbRegConfig> {
 }
 
 /// Model kinds accepted by [`param_names`].
-pub const MODEL_KINDS: [&str; 11] = [
+pub const MODEL_KINDS: [&str; 13] = [
     "forest",
     "boost",
     "rank",
@@ -682,6 +721,8 @@ pub const MODEL_KINDS: [&str; 11] = [
     "frequency_encoder",
     "spectral",
     "arf",
+    "causal",
+    "survival",
 ];
 
 /// Every parameter key accepted by a model kind, sorted.
@@ -723,6 +764,12 @@ pub fn param_names(kind: &str) -> Result<Vec<&'static str>> {
         }
         "arf" => {
             arf_config(&mut p)?;
+        }
+        "causal" => {
+            causal_config(&mut p)?;
+        }
+        "survival" => {
+            survival_config(&mut p)?;
         }
         _ => {
             return Err(BambooForestError::InvalidParameter(format!(

@@ -39,6 +39,8 @@ SCOPES = (
     "forest",
     "boost",
     "probreg",
+    "causal",
+    "survival",
     "density",
     "isolation",
     "embedding",

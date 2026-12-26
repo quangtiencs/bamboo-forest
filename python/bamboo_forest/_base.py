@@ -607,10 +607,11 @@ class BambooForestEstimator:
         NotImplementedError
             For models ONNX cannot represent exactly: extended, generalized and
             SCiForest isolation forests, density models, embeddings, probabilistic
-            regression, encoders, boosters with categorical combinations, models
-            with geographic or text features, and models whose features need
-            Python-side encoding (string categories). Boosters with categorical
-            target statistics are supported (lookup tables).
+            regression, causal and survival forests, encoders, boosters with
+            categorical combinations, models with geographic or text features,
+            and models whose features need Python-side encoding (string
+            categories). Boosters with categorical target statistics are
+            supported (lookup tables).
         """
         self._check_fitted()
         for f in self._schema.features:

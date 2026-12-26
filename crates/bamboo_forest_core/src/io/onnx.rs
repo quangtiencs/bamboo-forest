@@ -632,6 +632,8 @@ pub fn to_onnx(model: &Model) -> Result<Vec<u8>> {
         Model::Embedding(_) => return unsupported("random trees embeddings"),
         Model::Density(_) => return unsupported("density models"),
         Model::Arf(_) => return unsupported("adversarial random forests"),
+        Model::Causal(_) => return unsupported("causal forests"),
+        Model::Survival(_) => return unsupported("survival forests"),
         Model::TargetEncoder(_) => return unsupported("target encoders"),
         Model::FrequencyEncoder(_) => return unsupported("frequency encoders"),
         Model::Spectral(_) => return unsupported("spectral embeddings"),

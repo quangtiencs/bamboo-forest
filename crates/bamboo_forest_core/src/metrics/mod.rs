@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use crate::error::{BambooForestError, Result};
+use crate::error::{BambooForestError, Result, ensure_data};
 use crate::objective::rank::{Groups, discount, gain, sort_desc};
 
 /// What a boosting model recorded at each iteration: its loss (the loss's
@@ -610,6 +610,73 @@ fn pairwise_auc(y: &[f64], pred: &[f64]) -> Option<f64> {
     Some(good / total)
 }
 
+/// Harrell's concordance index of right-censored durations: among the pairs
+/// whose order is known (the shorter duration ends in an event; a censored row
+/// tied with an event outlives it), the share where the row that failed first
+/// has the higher `risk`, ties in risk counting one half. NaN without such a
+/// pair. Runs in `O(n log n)`.
+pub fn concordance_index(duration: &[f64], event: &[bool], risk: &[f64]) -> Result<f64> {
+    let n = duration.len();
+    ensure_data!(
+        event.len() == n && risk.len() == n,
+        "durations, events and risks must have one value per row"
+    );
+    ensure_data!(
+        duration.iter().chain(risk).all(|v| !v.is_nan()),
+        "durations and risks must not be NaN"
+    );
+    let mut levels: Vec<f64> = risk.to_vec();
+    levels.sort_by(f64::total_cmp);
+    levels.dedup();
+    let rank = |v: f64| levels.partition_point(|&l| l < v);
+    // Fenwick tree of risk ranks over the rows already passed.
+    let mut tree = vec![0.0f64; levels.len() + 1];
+    let add = |tree: &mut [f64], r: usize| {
+        let mut i = r + 1;
+        while i < tree.len() {
+            tree[i] += 1.0;
+            i += i & i.wrapping_neg();
+        }
+    };
+    let below = |tree: &[f64], r: usize| {
+        // Rows with a risk rank < r.
+        let (mut i, mut s) = (r, 0.0);
+        while i > 0 {
+            s += tree[i];
+            i -= i & i.wrapping_neg();
+        }
+        s
+    };
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| duration[b].total_cmp(&duration[a]));
+    let (mut good, mut pairs, mut passed) = (0.0, 0.0, 0.0);
+    let mut start = 0;
+    while start < n {
+        let mut end = start;
+        while end < n && duration[order[end]] == duration[order[start]] {
+            end += 1;
+        }
+        let group = &order[start..end];
+        for &j in group.iter().filter(|&&j| !event[j]) {
+            add(&mut tree, rank(risk[j]));
+            passed += 1.0;
+        }
+        for &i in group.iter().filter(|&&i| event[i]) {
+            let r = rank(risk[i]);
+            let lower = below(&tree, r);
+            let tied = below(&tree, r + 1) - lower;
+            good += lower + 0.5 * tied;
+            pairs += passed;
+        }
+        for &i in group.iter().filter(|&&i| event[i]) {
+            add(&mut tree, rank(risk[i]));
+            passed += 1.0;
+        }
+        start = end;
+    }
+    Ok(if pairs > 0.0 { good / pairs } else { f64::NAN })
+}
+
 /// Index of the largest value (first on ties).
 pub fn argmax(x: &[f64]) -> usize {
     let mut best = 0;
@@ -847,6 +914,38 @@ impl StopHook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concordance_counts_comparable_pairs() {
+        // Brute force on small random data with ties.
+        let mut rng = crate::rng::Rng::new(5);
+        for _ in 0..20 {
+            let n = 30;
+            let d: Vec<f64> = (0..n).map(|_| rng.below(8) as f64).collect();
+            let e: Vec<bool> = (0..n).map(|_| rng.next_f64() < 0.6).collect();
+            let r: Vec<f64> = (0..n).map(|_| rng.below(5) as f64).collect();
+            let (mut good, mut pairs) = (0.0, 0.0);
+            for i in 0..n {
+                for j in 0..n {
+                    let known = e[i] && (d[i] < d[j] || (d[i] == d[j] && !e[j]));
+                    if known {
+                        pairs += 1.0;
+                        good += if r[i] > r[j] {
+                            1.0
+                        } else if r[i] == r[j] {
+                            0.5
+                        } else {
+                            0.0
+                        };
+                    }
+                }
+            }
+            let c = concordance_index(&d, &e, &r).unwrap();
+            assert!((c - good / pairs).abs() < 1e-12, "{c} vs {}", good / pairs);
+        }
+        assert!(concordance_index(&[1.0], &[true], &[0.0]).unwrap().is_nan());
+        assert!(concordance_index(&[1.0, 2.0], &[true], &[0.0, 1.0]).is_err());
+    }
 
     #[test]
     fn auc_perfect_and_random() {

@@ -460,6 +460,19 @@ impl CoreModel {
         Ok(arr.reshape([n_samples, d])?.into_any())
     }
 
+    /// Doubly robust average treatment effect of a causal forest over `target`:
+    /// `(estimate, standard error)`.
+    fn average_effect(&self, target: &str) -> PyResult<(f64, f64)> {
+        api::average_effect(&self.inner, target).map_err(to_py_err)
+    }
+
+    /// Training values stored by a causal forest (`outcome_hat`,
+    /// `treatment_hat`, `oob_effect`, ...).
+    fn fitted<'py>(&self, py: Python<'py>, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let v = api::fitted_values(&self.inner, name).map_err(to_py_err)?;
+        Ok(PyArray1::from_vec(py, v).into_any())
+    }
+
     /// Score of the model on `columns` against `y` (`scoring` names a metric,
     /// `log_likelihood` or `crps`; the estimator's default when `None`).
     #[pyo3(signature = (columns, y, scoring, n_jobs, sample_weight=None, group=None))]
@@ -829,6 +842,19 @@ fn ranking_metric(
     Ok(m.evaluate_ranking(&y, &pred, &groups))
 }
 
+/// Harrell's concordance index of right-censored durations against risk
+/// scores (`event` holds 1 for an observed event, 0 for a censored row).
+#[pyfunction]
+fn concordance_index(
+    duration: PyReadonlyArray1<'_, f64>,
+    event: PyReadonlyArray1<'_, f64>,
+    risk: PyReadonlyArray1<'_, f64>,
+) -> PyResult<f64> {
+    let event: Vec<bool> = to_vec(&event)?.iter().map(|&e| e != 0.0).collect();
+    bamboo_forest_core::metrics::concordance_index(&to_vec(&duration)?, &event, &to_vec(&risk)?)
+        .map_err(to_py_err)
+}
+
 /// Parameter names accepted by a model kind (single source of truth: the core).
 #[pyfunction]
 fn param_names(kind: &str) -> PyResult<Vec<&'static str>> {
@@ -853,6 +879,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(arrow::arrow_columns, m)?)?;
     m.add_function(wrap_pyfunction!(param_names, m)?)?;
     m.add_function(wrap_pyfunction!(ranking_metric, m)?)?;
+    m.add_function(wrap_pyfunction!(concordance_index, m)?)?;
     m.add_function(wrap_pyfunction!(core_version, m)?)?;
     m.add_function(wrap_pyfunction!(point_coordinates, m)?)?;
     Ok(())

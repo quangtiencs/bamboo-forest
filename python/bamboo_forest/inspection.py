@@ -469,7 +469,9 @@ def partial_dependence(
     ----------
     model : fitted Bamboo Forest estimator
         Any model with predictions: random forests, boosters, rankers,
-        probabilistic regressors, isolation forests, density forests.
+        probabilistic regressors, causal forests (treatment effects), survival
+        forests (restricted mean survival times), isolation forests, density
+        forests.
     X : array-like or DataFrame
         Rows to compute the effects on, in the format of the training data.
     y : array-like, optional

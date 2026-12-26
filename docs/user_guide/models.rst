@@ -6,7 +6,10 @@ scikit-learn compatibility
 
 Every estimator follows the scikit-learn API and passes scikit-learn's estimator
 checks, without importing scikit-learn: they work in pipelines, ``clone``,
-``GridSearchCV`` and ``cross_val_score``.
+``GridSearchCV`` and ``cross_val_score``. The causal and survival forests, whose
+``fit`` takes a treatment or censoring flags (and rejects negative durations),
+are outside the checks but clone and cross-validate the same way (fit
+parameters such as ``censored`` routed with ``params=``).
 
 .. doctest::
 
@@ -239,6 +242,46 @@ so the outcome is only known to exceed ``y``:
    >>> surv = bamboo_forest.ProbabilisticRegressor("weibull").fit(xs, t, censored=still_alive)
    >>> surv.predict_quantiles(xs[:2], 0.5).shape
    (2,)
+
+Survival curves
+---------------
+
+:class:`~bamboo_forest.SurvivalForest` estimates the survival curve
+:math:`P(T > t \mid x)` of the same kind of data without assuming a distribution
+(:doc:`../algorithms/survival`). ``predict`` gives the restricted mean survival
+time (higher means longer) and ``score`` Harrell's concordance index:
+
+.. doctest::
+
+   >>> sf = bamboo_forest.SurvivalForest(n_estimators=200).fit(xs, t, censored=still_alive)
+   >>> curves = sf.predict_survival(xs[:2], times=[1.0, 2.0, 4.0])
+   >>> curves.shape, bool(np.all(np.diff(curves, axis=1) <= 0))
+   ((2, 3), True)
+   >>> bool(sf.score(xs, t, censored=still_alive) > 0.6)
+   True
+
+Treatment effects
+-----------------
+
+:class:`~bamboo_forest.CausalForest` estimates how the effect of a treatment
+varies with the features, from observational data where the treatment may
+depend on them (:doc:`../algorithms/causal`). ``fit`` takes the outcome and the
+treatment; ``predict`` gives the effect for each row, with standard errors, and
+``average_treatment_effect`` a doubly robust average:
+
+.. doctest::
+
+   >>> rng = np.random.default_rng(1)
+   >>> xc = rng.uniform(size=(3000, 3))
+   >>> treated = (rng.uniform(size=3000) < 0.3 + 0.4 * xc[:, 1]).astype(float)
+   >>> outcome = xc[:, 1] + treated * (1 + 2 * xc[:, 0]) + rng.normal(size=3000)
+   >>> cf = bamboo_forest.CausalForest(n_estimators=500).fit(xc, outcome, treated)
+   >>> effect, std = cf.predict(np.array([[0.1, 0.5, 0.5], [0.9, 0.5, 0.5]]), return_std=True)
+   >>> bool(effect[1] - effect[0] > 1)
+   True
+   >>> ate, std_error = cf.average_treatment_effect()
+   >>> bool(abs(ate - 2.0) < 4 * std_error)
+   True
 
 Explaining predictions
 ----------------------

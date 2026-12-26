@@ -157,6 +157,67 @@ fn all_models_roundtrip() {
     };
     roundtrip(Model::Density(DensityModel::fit(&num, &dc).unwrap()));
 
+    // Causal forests (outcome and treatment) and survival forests (censored
+    // durations): their views survive.
+    let mut coin = Rng::new(9);
+    let treated: Vec<f64> = (0..x.len())
+        .map(|_| f64::from(u8::from(coin.next_f64() < 0.5)))
+        .collect();
+    let yw: Vec<f64> = (0..x.len())
+        .flat_map(|i| [x[i] + treated[i] * y[i], treated[i]])
+        .collect();
+    let causal = api::fit(
+        "causal",
+        &ds,
+        Some(&yw),
+        None,
+        None,
+        None,
+        None,
+        r#"{"n_trees": 20, "min_samples_leaf": 2}"#,
+        None,
+    )
+    .unwrap();
+    let back = Model::from_bytes(&causal.to_bytes()).unwrap();
+    for view in ["predict", "variance", "leaves"] {
+        let v = |m: &Model| api::predict(m, &ds, view, None, 1).unwrap();
+        assert!(v(&causal).0.iter().all(|t| t.is_finite()));
+        assert_eq!(v(&causal), v(&back));
+    }
+    assert_eq!(
+        api::average_effect(&causal, "all").unwrap(),
+        api::average_effect(&back, "all").unwrap()
+    );
+    roundtrip(causal);
+    let duration: Vec<f64> = x.iter().map(|v| 1.0 + 3.0 * v).collect();
+    let upper: Vec<f64> = (0..x.len())
+        .map(|i| {
+            if c[i] == 0 {
+                f64::INFINITY
+            } else {
+                duration[i]
+            }
+        })
+        .collect();
+    let survival = api::fit(
+        "survival",
+        &ds,
+        Some(&duration),
+        None,
+        None,
+        Some(&upper),
+        None,
+        r#"{"n_trees": 5, "prediction_type": "nelson-aalen"}"#,
+        None,
+    )
+    .unwrap();
+    let back = Model::from_bytes(&survival.to_bytes()).unwrap();
+    for view in ["predict", "survival", "cumulative_hazard", "leaves"] {
+        let v = |m: &Model| api::predict(m, &ds, view, Some(&[0.5, 2.0, 9.0]), 1).unwrap();
+        assert_eq!(v(&survival), v(&back));
+    }
+    roundtrip(survival);
+
     let mut pc = ProbRegConfig::default_for(Distribution::Normal);
     pc.n_iter = 5;
     roundtrip(Model::ProbReg(

@@ -81,6 +81,14 @@ def _cases() -> list[tuple[str, object, object, np.ndarray, str]]:
     ).fit(X, y)
     # Adversarial random forests: the density of every row.
     arf = bamboo_forest.AdversarialRandomForest(n_estimators=10).fit(X)
+    # Causal forests (treatment effects) and survival forests (restricted mean
+    # survival times).
+    treatment = (rng.uniform(size=len(y)) < 0.5).astype(float)
+    causal = bamboo_forest.CausalForest(n_estimators=20).fit(X, y, treatment)
+    durations = np.exp(X[:, 0])
+    survival = bamboo_forest.SurvivalForest(n_estimators=10).fit(
+        X, durations, censored=X[:, 2] > 1
+    )
     return [
         ("boost regressor", reg, X.tolist(), reg.predict(X), "predict"),
         ("boost ranker", ranker, X.tolist(), ranker.predict(X), "predict"),
@@ -89,7 +97,15 @@ def _cases() -> list[tuple[str, object, object, np.ndarray, str]]:
         ("text random forest", text, payload, text.predict({"num": num, "msg": msg}), "predict"),
         ("spectral embedding", spectral, X.tolist(), spectral.transform(X).ravel(), "transform"),
         ("adversarial random forest", arf, X.tolist(), arf.score_samples(X), "log_density"),
+        ("causal forest", causal, X.tolist(), _finite(causal.predict(X)), "predict"),
+        ("survival forest", survival, X.tolist(), survival.predict(X), "predict"),
     ]
+
+
+def _finite(values: np.ndarray) -> np.ndarray:
+    """``values``, checked to hold no NaN (which would compare equal)."""
+    assert np.all(np.isfinite(values))
+    return values
 
 
 def main() -> int:

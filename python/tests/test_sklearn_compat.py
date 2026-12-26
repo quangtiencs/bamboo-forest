@@ -75,3 +75,27 @@ def test_is_classifier_and_regressor() -> None:
     assert is_outlier_detector(bamboo_forest.IsolationForest())
     with pytest.raises(bamboo_forest.NotFittedError):
         bamboo_forest.BoostRegressor().predict([[0.0]])
+
+
+def test_causal_and_survival_forests_clone_and_cross_validate() -> None:
+    # Their fit signatures (a treatment; non-negative durations and censoring)
+    # are outside scikit-learn's checks; parameters, cloning and cross-validation
+    # with routed fit parameters still work.
+    import numpy as np
+    from sklearn.base import clone
+    from sklearn.model_selection import cross_val_score
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(200, 3))
+    for est in (
+        bamboo_forest.CausalForest(n_estimators=10),
+        bamboo_forest.SurvivalForest(n_estimators=10),
+    ):
+        twin = clone(est.set_params(min_samples_leaf=3))
+        assert twin.get_params() == est.get_params()
+    y = rng.exponential(np.exp(-x[:, 0]))
+    censored = rng.uniform(size=200) < 0.3
+    scores = cross_val_score(
+        bamboo_forest.SurvivalForest(n_estimators=20), x, y, cv=3, params={"censored": censored}
+    )
+    assert np.all(scores > 0.55)

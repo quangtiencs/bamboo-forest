@@ -49,6 +49,7 @@ def test_all_estimators_exported():
         "BoostClassifier",
         "BoostRanker",
         "BoostRegressor",
+        "CausalForest",
         "DensityForest",
         "ForestSpectralEmbedding",
         "FrequencyEncoder",
@@ -58,6 +59,7 @@ def test_all_estimators_exported():
         "RandomForestClassifier",
         "RandomForestRegressor",
         "RandomTreesEmbedding",
+        "SurvivalForest",
     }
 
 

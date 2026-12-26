@@ -62,7 +62,7 @@ fn totals(rows: &[u32], g: &Gradients<'_>) -> Vec<f64> {
 }
 
 /// Convert a bin-space candidate into a split with raw thresholds / codes.
-fn to_split(c: &Candidate, fb: &FeatureBins) -> Split {
+pub(crate) fn to_split(c: &Candidate, fb: &FeatureBins) -> Split {
     if let CandidateKind::Oblique(p) = &c.kind {
         return Split {
             feature: c.feature as u32,

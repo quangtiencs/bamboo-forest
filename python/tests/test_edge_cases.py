@@ -50,6 +50,7 @@ ESTIMATORS: dict[str, Callable[[], Any]] = {
     "density_tree": lambda: bamboo_forest.DensityForest(n_estimators=1, sample_fraction=1.0),
     "density_forest": lambda: bamboo_forest.DensityForest(n_estimators=5),
     "arf": lambda: bamboo_forest.AdversarialRandomForest(n_estimators=5, min_samples_leaf=2),
+    "survival": lambda: bamboo_forest.SurvivalForest(n_estimators=5, min_samples_leaf=2),
     "target_encoder": lambda: bamboo_forest.OrderedTargetEncoder(),
     "frequency_encoder": lambda: bamboo_forest.FrequencyEncoder(),
 }
@@ -84,6 +85,23 @@ def test_degenerate_input_never_panics(name: str, case: str) -> None:
             if hasattr(est, method):
                 with contextlib.suppress(ValueError, TypeError):
                     getattr(est, method)(x)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_degenerate_causal_input_never_panics(case: str) -> None:
+    x, y = CASES[case]
+    for treatment in (np.arange(len(y)) % 2, np.zeros(len(y)), y):
+        est = bamboo_forest.CausalForest(n_estimators=4, min_samples_leaf=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            try:
+                est.fit(x, y, treatment)
+            except (ValueError, TypeError):
+                continue
+            with contextlib.suppress(ValueError, TypeError):
+                est.predict(x, return_std=True)
+            with contextlib.suppress(ValueError, TypeError):
+                est.average_treatment_effect()
 
 
 @pytest.mark.parametrize("kind", ["forest", "boost", "probreg", "isolation"])

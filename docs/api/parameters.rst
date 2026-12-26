@@ -19,6 +19,12 @@ rank
 probreg
    .. bamboo-forest-params:: probreg
 
+causal
+   .. bamboo-forest-params:: causal
+
+survival
+   .. bamboo-forest-params:: survival
+
 isolation
    .. bamboo-forest-params:: isolation
 
