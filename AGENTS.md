@@ -92,6 +92,7 @@ make lint         # clippy -D warnings (Bazel aspect), ruff check, biome lint
 make typecheck    # ty (Python), tsc --noEmit (TS); Rust is type-checked by clippy
 make test         # bazel test //...: Rust tests, pytest (+doctests), node --test, Python->JS interop,
                   # then the number of test cases per suite (make test-counts)
+make test-release # the same tests on release-profile binaries (thin LTO, one codegen unit)
 make lock         # re-lock python/requirements.in into python/requirements_lock.txt
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo_forest_wasm -> js/wasm/bamboo_forest.wasm
@@ -118,7 +119,7 @@ Versions follow SemVer; before 1.0 a minor version may break the API.
    and add its `## [X.Y.Z] - date` section to `CHANGELOG.md`:
    `python3 scripts/release_notes.py --draft vX.Y.Z HEAD` drafts it from the commits;
    rewrite it for users (`make versions`, part of `make lint`, checks it exists).
-2. `make check dist`, then commit `chore(release): vX.Y.Z` on `main`.
+2. `make check test-release dist`, then commit `chore(release): vX.Y.Z` on `main`.
 3. Dry run: `gh workflow run release.yml` builds and smoke-tests every wheel, the
    sdist and the npm tarball without publishing.
 4. `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`: CI checks the tag

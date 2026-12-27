@@ -39,7 +39,8 @@ rust_shared_library(
     crate_root = "src/lib.rs",
     edition = "2024",
     lint_config = ":lints",
-    # Cargo profile `wasm`: opt-level "s" (panic=abort is the target's default).
+    # Cargo profile `wasm`: opt-level "s" and fat LTO (bazel/wasm.bzl); panic=abort
+    # is the target's default.
     rustc_flags = ["-Copt-level=s"],
     tags = ["manual"],  # only meaningful for the wasm32 platform
     version = VERSION,

@@ -604,8 +604,15 @@ ADR-41 — Bazel builds and tests every target, cached locally
    machine: rustc 1.99.1 (also for wasm32), Python 3.12 with the test
    dependencies locked in ``python/requirements_lock.txt`` (``make lock``, from
    ``python/requirements.in``), Node.js 24. Actions see a fixed ``PATH``.
-   Rust compiles with ``-c opt`` like ``cargo test --release``, without its LTO
-   (linking is not what tests measure).
+   Rust compiles with ``-c opt`` like ``cargo test --release``, but without
+   LTO: a change to the core rebuilds about 40 s faster (2 min 10 s against
+   2 min 54 s for every test), and models are byte-identical either way (18
+   model kinds saved by both builds and by the 0.7.0 wheel). ``--config=release``
+   (``make test-release``, a release step) adds the thin LTO and single codegen
+   unit of Cargo's ``release`` profile, in a configuration cached apart. The
+   wasm module always gets fat LTO, like Cargo's ``wasm`` profile: it costs
+   about 13 s, in the wasm32 configuration only, and brings the module from
+   1.80 MB to 1.65 MB.
 
    Three tests read files through ``Path(__file__).resolve()``, which leaves the
    runfiles for the source tree. Their inputs are declared all the same, so a

@@ -16,7 +16,7 @@ BAZEL     ?= bazel
 BAZELFLAGS ?=
 
 .PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
-        test-interop test-counts docs docs-check check bench gallery dist clean commits versions hooks lock
+        test-interop test-release test-counts docs docs-check check bench gallery dist clean commits versions hooks lock
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -83,6 +83,10 @@ test-interop: ## A model saved from Python is loaded and used from JS
 
 test: ## All test suites (unchanged targets come from the cache), then their counts
 	$(BAZEL) test $(BAZELFLAGS) //...
+	python3 scripts/test_counts.py
+
+test-release: ## All test suites on release-profile binaries (thin LTO, one codegen unit)
+	$(BAZEL) test $(BAZELFLAGS) --config=release //...
 	python3 scripts/test_counts.py
 
 test-counts: ## Test cases per suite and outcome of the last `make test`
