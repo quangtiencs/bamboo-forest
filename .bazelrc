@@ -22,6 +22,12 @@ common --host_macos_minimum_os=11.0
 # Python: no implicit __init__.py in runfiles (pytest sees the tree as in git).
 common --incompatible_default_to_explicit_init_py
 
+# Cargo's `release` profile (thin LTO, one codegen unit): the binaries that ship.
+# `bazel test --config=release //...` before a release; its outputs are cached
+# apart from the default ones, so switching back and forth rebuilds nothing.
+common:release --@rules_rust//rust/settings:lto=thin
+common:release --@rules_rust//rust/settings:codegen_units=1
+
 # --- Tests ---------------------------------------------------------------------
 test --test_output=errors
 test --test_summary=terse

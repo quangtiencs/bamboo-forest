@@ -1,12 +1,24 @@
-"""`wasm_module`: a Rust cdylib built for wasm32-unknown-unknown, whatever the host."""
+"""`wasm_module`: a Rust cdylib built for wasm32-unknown-unknown, whatever the host.
+
+Fat LTO, like Cargo's `wasm` profile (`lto = true`): the module the tests load is
+the size of the one npm ships. Only the wasm32 configuration pays for it.
+"""
+
+_LTO = "@rules_rust//rust/settings:lto"
 
 def _wasm32_impl(_settings, _attr):
-    return {"//command_line_option:platforms": str(Label("//bazel:wasm32"))}
+    return {
+        "//command_line_option:platforms": str(Label("//bazel:wasm32")),
+        _LTO: "fat",
+    }
 
 _wasm32 = transition(
     implementation = _wasm32_impl,
     inputs = [],
-    outputs = ["//command_line_option:platforms"],
+    outputs = [
+        "//command_line_option:platforms",
+        _LTO,
+    ],
 )
 
 def _wasm_module_impl(ctx):
