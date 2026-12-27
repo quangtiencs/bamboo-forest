@@ -2662,12 +2662,12 @@
     },
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
       "crates": {
-        "checksum": "9d93fc84bfe1613fec6d17539ebc795f30da982a5367f89122ad942ddd02a2f9",
+        "checksum": "aea3d9c5c354b3eb01f06638b37eedcfb5bccdb2fa9364e07130fcd6097e3938",
         "crates": {
           "autocfg 1.5.2": "{\"common_attrs\":{\"edition\":\"2015\"},\"license\":\"Apache-2.0 OR MIT\",\"repository\":{\"Http\":{\"sha256\":\"107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c\",\"url\":\"https://static.crates.io/crates/autocfg/1.5.2/download\"}},\"targets\":[{\"Library\":{\"crate_name\":\"autocfg\",\"crate_root\":\"src/lib.rs\"}}]}",
-          "bamboo_forest_core 0.7.0": "{\"common_attrs\":{\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[{\"Library\":{\"crate_name\":\"bamboo_forest_core\",\"crate_root\":\"src/lib.rs\"}}]}",
-          "bamboo_forest_python 0.7.0": "{\"common_attrs\":{\"deps\":[{\"id\":\"numpy 0.30.0\",\"target\":\"numpy\"},{\"id\":\"pyo3 0.30.1\",\"target\":\"pyo3\"}],\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[]}",
-          "bamboo_forest_wasm 0.7.0": "{\"common_attrs\":{\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[{\"Library\":{\"crate_name\":\"bamboo_forest_wasm\",\"crate_root\":\"src/lib.rs\"}}]}",
+          "bamboo_forest_core 0.7.1": "{\"common_attrs\":{\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[{\"Library\":{\"crate_name\":\"bamboo_forest_core\",\"crate_root\":\"src/lib.rs\"}}]}",
+          "bamboo_forest_python 0.7.1": "{\"common_attrs\":{\"deps\":[{\"id\":\"numpy 0.30.0\",\"target\":\"numpy\"},{\"id\":\"pyo3 0.30.1\",\"target\":\"pyo3\"}],\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[]}",
+          "bamboo_forest_wasm 0.7.1": "{\"common_attrs\":{\"edition\":\"2024\"},\"license\":\"Apache-2.0\",\"package_url\":\"https://github.com/quangtiencs/bamboo-forest\",\"repository\":null,\"targets\":[{\"Library\":{\"crate_name\":\"bamboo_forest_wasm\",\"crate_root\":\"src/lib.rs\"}}]}",
           "heck 0.5.0": "{\"common_attrs\":{\"edition\":\"2021\"},\"license\":\"MIT OR Apache-2.0\",\"repository\":{\"Http\":{\"sha256\":\"2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea\",\"url\":\"https://static.crates.io/crates/heck/0.5.0/download\"}},\"targets\":[{\"Library\":{\"crate_name\":\"heck\",\"crate_root\":\"src/lib.rs\"}}]}",
           "libc 0.2.192": "{\"build_script_attrs\":{},\"common_attrs\":{\"crate_features\":[\"default\",\"std\"],\"edition\":\"2021\",\"extra_deps\":[\":build_script_build\"]},\"license\":\"MIT OR Apache-2.0\",\"repository\":{\"Http\":{\"sha256\":\"8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308\",\"url\":\"https://static.crates.io/crates/libc/0.2.192/download\"}},\"targets\":[{\"Library\":{\"crate_name\":\"libc\",\"crate_root\":\"src/lib.rs\"}},{\"BuildScript\":{\"crate_name\":\"build_script_build\",\"crate_root\":\"build.rs\"}}]}",
           "matrixmultiply 0.3.11": "{\"build_script_attrs\":{\"deps\":[{\"id\":\"autocfg 1.5.2\",\"target\":\"autocfg\"}]},\"common_attrs\":{\"crate_features\":[\"cgemm\",\"std\"],\"deps\":[{\"id\":\"rawpointer 0.2.1\",\"target\":\"rawpointer\"}],\"edition\":\"2018\",\"extra_deps\":[\":build_script_build\"]},\"license\":\"MIT/Apache-2.0\",\"repository\":{\"Http\":{\"sha256\":\"3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7\",\"url\":\"https://static.crates.io/crates/matrixmultiply/0.3.11/download\"}},\"targets\":[{\"Library\":{\"crate_name\":\"matrixmultiply\",\"crate_root\":\"src/lib.rs\"}},{\"BuildScript\":{\"crate_name\":\"build_script_build\",\"crate_root\":\"build.rs\"}}]}",
@@ -2700,19 +2700,19 @@
         "inputs": {
           "cargo_bazel_version": "\"0.18.0\"",
           "cargo_config": "\"sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b\"",
-          "cargo_lock": "\"sha256:4639632e54d69ee4d53f0719316c0a0908dc3897752c906d4da19c683400004a\"",
+          "cargo_lock": "\"sha256:cdff5d06af0892b4716662602e27b54482ec4aa4d85411c62ef4ea8f516c2bf7\"",
           "direct_packages": "\"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a\"",
-          "manifests": "\"sha256:65f54d6368fa888b0a29a5a024051f796e42459136778ceb2727b9ab85ba1b6e\"",
-          "resolution": "\"sha256:dcbb7e07a275bffd87db138645321fb210a81189fa7be33e52cc6a89ece0333f\"",
+          "manifests": "\"sha256:b2cc21ba1fce3b7a358c21624b9e6ddaa34508434c022ab6448ae8d8e1c284cd\"",
+          "resolution": "\"sha256:6dd9d9a209862cab255287852e02617fead538d0d5f0a2062311d5b9f57ee617\"",
           "resolver_version": "\"2\"",
           "rustc_cfgs": "\"sha256:956e1dcbff0ede81a69d0ef23db2edbfb34a6cba8cdc0413ba232f34bc1a64f3\"",
           "rustc_release": "\"1.99.1\"",
           "supported_platform_triples": "\"sha256:048da302d3a7d2a6340881ed5b0a446b1e9074fc6ce66f8df427e7463262a047\""
         },
         "workspace_members": {
-          "bamboo_forest_core 0.7.0": "\"crates/bamboo_forest_core\"",
-          "bamboo_forest_python 0.7.0": "\"crates/bamboo_forest_python\"",
-          "bamboo_forest_wasm 0.7.0": "\"crates/bamboo_forest_wasm\""
+          "bamboo_forest_core 0.7.1": "\"crates/bamboo_forest_core\"",
+          "bamboo_forest_python 0.7.1": "\"crates/bamboo_forest_python\"",
+          "bamboo_forest_wasm 0.7.1": "\"crates/bamboo_forest_wasm\""
         }
       }
     },

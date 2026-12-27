@@ -6,6 +6,29 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.7.1] - 2026-12-27
+
+The library is unchanged: same models, parameters, predictions and native
+format (version 11) as 0.7.0. This release changes how Bamboo Forest is built
+and tested from a clone.
+
+### Changed
+
+- Tests and lints run through Bazel (`make test`, `make lint`) with pinned
+  toolchains and a local cache: a second `make test` reruns only the test
+  files a change can affect (one target per Rust, Python and JavaScript test
+  file); unchanged, it takes under a second. The same test cases run as for
+  0.7.0 (1466 on CI), with the same outcomes. `make test-release` runs them on binaries
+  built like the released ones (thin LTO). Working from a clone now needs
+  [Bazelisk](https://github.com/bazelbuild/bazelisk); wheels, the sdist and
+  the npm package are still built by Cargo, maturin and npm.
+
+### Compatibility
+
+- Models saved by 0.7.0 and 0.7.1 in the native format are byte-identical,
+  and each version loads the other's files (ONNX exports differ only in the
+  producer version they record).
+
 ## [0.7.0] - 2026-12-26
 
 Two models in the form of generalized random forests (Athey, Tibshirani &
