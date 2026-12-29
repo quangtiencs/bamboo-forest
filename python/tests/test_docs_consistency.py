@@ -1,5 +1,6 @@
 """Keep Python estimators, docs and the Rust core in sync."""
 
+import importlib.util
 import inspect
 import re
 from pathlib import Path
@@ -86,3 +87,20 @@ def test_packages_publish_the_repository_readme() -> None:
     targets = re.findall(r'(?:src|href)="([^"]+)"|\]\(([^)\s]+)\)', readme)
     relative = [t for pair in targets for t in pair if t and not t.startswith(("https://", "#"))]
     assert not relative, f"relative links in README.md: {relative}"
+
+
+def test_readme_captions_the_stored_tabarena_run() -> None:
+    # The line under the TabArena chart: date, version and time of the run in
+    # benchmarks/results/tabarena.json (make tabarena rewrites it).
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location(
+        "caption", root / "benchmarks" / "tabarena" / "caption.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    caption = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(caption)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    assert caption.LINE.findall(readme) == [caption.expected()], (
+        "run: python benchmarks/tabarena/caption.py"
+    )

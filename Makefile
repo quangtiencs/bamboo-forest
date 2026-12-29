@@ -108,7 +108,7 @@ bench: ## Rough training timings of the core
 	cargo run --release -q --example bench -p bamboo_forest_core -- 500 30
 	cargo run --release -q --example bench -p bamboo_forest_core -- 50000 30
 
-tabarena: ## TabArena-Lite of the defaults -> benchmarks/results/tabarena.json (Bazel-cached; ~20 min on a change)
+tabarena: ## Rerun TabArena-Lite on request -> benchmarks/results/tabarena.json (Bazel-cached; ~20 min)
 	test -x $(TABARENA_VENV)/bin/python || $(UV) venv -q --python 3.12 $(TABARENA_VENV)
 	cmp -s benchmarks/tabarena/requirements.txt $(TABARENA_VENV)/requirements.txt || { \
 		$(UV) pip sync -q --python $(TABARENA_VENV)/bin/python benchmarks/tabarena/requirements.txt && \
@@ -116,8 +116,9 @@ tabarena: ## TabArena-Lite of the defaults -> benchmarks/results/tabarena.json (
 	$(BAZEL) build $(BAZELFLAGS) //benchmarks/tabarena:results
 	cp -f bazel-bin/benchmarks/tabarena/tabarena.json benchmarks/results/tabarena.json
 	chmod u+w benchmarks/results/tabarena.json
+	$(PY) benchmarks/tabarena/caption.py
 
-gallery: tabarena ## Redraw the README gallery (examples/features/plot_*.py -> docs/_static/gallery/)
+gallery: ## Redraw the README gallery (examples/features/plot_*.py -> docs/_static/gallery/)
 	cd examples/features && for f in plot_*.py; do ../../$(PY) $$f || exit 1; done
 
 dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs

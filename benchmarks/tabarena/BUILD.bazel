@@ -7,6 +7,9 @@
 # changed and comes from the disk cache otherwise. Not part of //... (manual):
 # it needs the network for the TabArena and OpenML downloads and an
 # environment outside Bazel.
+# The README caption of the stored results (python/tests/test_docs_consistency.py).
+exports_files(["caption.py"])
+
 genrule(
     name = "results",
     srcs = [

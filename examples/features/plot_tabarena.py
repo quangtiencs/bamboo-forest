@@ -5,8 +5,8 @@ Bamboo Forest's booster and random forest with their defaults, placed on the
 full TabArena-Lite leaderboard (51 datasets), drawn from
 ``benchmarks/results/tabarena.json``.
 
-``make tabarena`` refreshes the results: Bazel reruns the benchmark (about 20
-minutes) only when the library changed; this script only draws them.
+``make tabarena`` refreshes the results on request (about 20 minutes; Bazel
+reuses them while the library is unchanged); this script only draws them.
 """
 
 import json
@@ -76,7 +76,7 @@ ax.margins(y=0.12)
 ax.legend(fontsize=8, loc="upper right")
 fig.suptitle(
     f"TabArena-Lite, {len(ROWS)} methods (line: 95% interval). Other methods: TabArena's "
-    f"results, tuned or not. Bamboo Forest {RESULTS['meta']['bamboo_forest']}: plain fit(X, y).",
+    "results, tuned or not. Bamboo Forest: plain fit(X, y).",
     color=MUTED,
     fontsize=9,
 )

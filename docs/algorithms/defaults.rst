@@ -246,7 +246,8 @@ airfoil_self_noise, diabetes, blood-transfusion-service-center: 6% to 11%
 less error than Bamboo Forest), which none of the variants above changes.
 
 The table is a snapshot of the comparison that chose the defaults. The
-README's chart places the current defaults on the full leaderboard:
-``make tabarena`` (``benchmarks/tabarena/``) reruns the default booster and
-random forest under the same protocol whenever the library changed, into
-``benchmarks/results/tabarena.json`` (ADR-43).
+README's chart places the defaults on the full leaderboard: ``make tabarena``
+(``benchmarks/tabarena/``) reruns the default booster and random forest under
+the same protocol on request, into ``benchmarks/results/tabarena.json``; the
+caption under the chart gives the date and version of the run (ADR-43,
+ADR-44).

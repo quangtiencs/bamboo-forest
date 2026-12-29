@@ -7,7 +7,8 @@ or RMSE (regression); Elo is calibrated so that scikit-learn's random forest
 is 1000. The other methods' results are TabArena's own, from other hardware
 (their times are not comparable with ours).
 
-Run through Bazel, which reruns it only when the library changed::
+Run on request through Bazel, which reuses the result while the library and
+these files are unchanged::
 
     make tabarena    # bazel build //benchmarks/tabarena:results, then copy
 
@@ -19,11 +20,15 @@ Usage (the environment of ``requirements.txt``, ``bamboo_forest`` importable)::
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
+import os
 import platform
 import re
+import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -85,11 +90,29 @@ def run(work: Path, only: list[str] | None) -> list[dict[str, Any]]:
     return [_row(r) for r in web.to_dict("records")]
 
 
-def save(rows: list[dict[str, Any]], out: Path) -> None:
+def processor() -> str:
+    """Name of the CPU (macOS and Linux), else the platform's architecture."""
+    try:
+        if platform.system() == "Darwin":
+            out = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True)
+            return out.stdout.decode().strip() or platform.machine()
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.machine()
+
+
+def save(rows: list[dict[str, Any]], out: Path, seconds: float) -> None:
     meta = {
         "protocol": __doc__.split("\n\n")[1].replace("\n", " ") if __doc__ else "",
         "machine": f"{platform.machine()} {platform.system()}",
+        "processor": processor(),
+        "cpus": os.cpu_count(),
         "bamboo_forest": bamboo_forest.__version__,
+        "date": datetime.date.today().isoformat(),
+        "seconds": round(seconds),
     }
     lines = ",\n  ".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows)
     out.write_text(
@@ -104,12 +127,13 @@ def main() -> None:
     parser.add_argument("--work", type=Path, help="experiment cache (default: a temporary directory)")
     parser.add_argument("--only", nargs="*", help="dataset names (a partial run)")
     args = parser.parse_args()
+    start = time.perf_counter()
     if args.work:
         rows = run(args.work, args.only)
     else:
         with tempfile.TemporaryDirectory() as work:
             rows = run(Path(work), args.only)
-    save(rows, args.out)
+    save(rows, args.out, time.perf_counter() - start)
     for r in rows:
         if r["bamboo_forest"]:
             print(f"{r['method']}: Elo {r['elo']:.0f}, #{r['position']}")

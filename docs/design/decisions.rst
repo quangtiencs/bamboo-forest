@@ -711,3 +711,18 @@ ADR-43 — TabArena-Lite in the README, rerun by Bazel when the library changes
    ``make tabarena`` syncs it into ``~/.cache/bamboo_forest/tabarena-venv``
    with ``uv`` and the action refuses to run on a different one. As an input
    of the action, the lock also reruns the benchmark when it changes.
+
+ADR-44 — TabArena-Lite reruns on request, its date and version under the chart
+   Supersedes the last step of ADR-43: ``make gallery`` no longer runs
+   ``make tabarena``. Any input of the Bazel target reruns the benchmark,
+   which reaches beyond the algorithms (a release bumps the version compiled
+   into the extension, a docstring edit changes a Python file), so a
+   20-minute run at every release or documentation change costs more than a
+   chart that may lag. TabArena-Lite now reruns only when asked
+   (``make tabarena``, still cached by Bazel), and the README says how old
+   the chart is: a caption under it gives the date, the Bamboo Forest version
+   and the time of the run, from the metadata ``benchmarks/tabarena/run.py``
+   stores with the results. ``make tabarena`` rewrites the caption
+   (``benchmarks/tabarena/caption.py``) and
+   ``python/tests/test_docs_consistency.py`` checks it against the stored
+   results.

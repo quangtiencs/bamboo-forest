@@ -97,8 +97,8 @@ make lock         # re-lock python/requirements.in into python/requirements_lock
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo_forest_wasm -> js/wasm/bamboo_forest.wasm
 make bench        # rough core training timings
-make tabarena     # TabArena-Lite of the defaults (Bazel-cached; ~20 min after a library change)
-make gallery      # make tabarena, then redraw the README gallery from examples/features/plot_*.py
+make tabarena     # rerun TabArena-Lite on request, then update the README caption (Bazel-cached; ~20 min)
+make gallery      # redraw the README gallery from examples/features/plot_*.py
 make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean environments
 make commits      # commit messages follow Conventional Commits (also part of make lint)
 make hooks        # install the commit-msg hook that runs the same check
@@ -120,7 +120,7 @@ Versions follow SemVer; before 1.0 a minor version may break the API.
    and add its `## [X.Y.Z] - date` section to `CHANGELOG.md`:
    `python3 scripts/release_notes.py --draft vX.Y.Z HEAD` drafts it from the commits;
    rewrite it for users (`make versions`, part of `make lint`, checks it exists).
-2. `make gallery` (README figures; reruns TabArena-Lite when the library changed, ADR-43),
+2. `make gallery` (README figures; TabArena-Lite only on request, ADR-44),
    `make check test-release dist`, then commit `chore(release): vX.Y.Z` on `main`.
 3. Dry run: `gh workflow run release.yml` builds and smoke-tests every wheel, the
    sdist and the npm tarball without publishing.

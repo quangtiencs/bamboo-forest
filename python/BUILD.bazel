@@ -69,6 +69,8 @@ TEST_DATA = {
         "//:README.md",
         "//js:LICENSE",
         "//js:README.md",
+        "//benchmarks:results",
+        "//benchmarks/tabarena:caption.py",
     ],
     "test_examples": [
         "//benchmarks:results",
