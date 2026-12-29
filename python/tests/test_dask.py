@@ -67,7 +67,8 @@ def test_array_forest_matches_standalone(client):
     dy = da.from_array(y, chunks=250)
     kw: dict[str, Any] = {"n_estimators": 8, "bootstrap": False, "min_samples_leaf": 20}
     model: Any = bf_dask.fit(RandomForestClassifier(**kw), dX, dy, client=client)
-    ref = RandomForestClassifier(**kw).fit(X, y)
+    # Distributed fits grow adaptive leaves; standalone classifiers are honest.
+    ref = RandomForestClassifier(**kw, honest=False).fit(X, y)
     assert model.classes_.tolist() == ["high", "low"]
     np.testing.assert_allclose(model.predict_proba(X), ref.predict_proba(X), atol=1e-9)
     proba = bf_dask.predict(model, dX, method="predict_proba").compute()

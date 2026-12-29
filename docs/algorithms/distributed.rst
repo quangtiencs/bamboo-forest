@@ -105,7 +105,8 @@ approximating them:
   (``cat_encoding="target"``, or ``"auto"`` with more than 16 categories: pass
   ``cat_encoding="native"``);
 * honest leaves (``honest=True``) and quantile regression forests
-  (``store_leaf_targets``);
+  (``store_leaf_targets``). A classifier left at ``honest=None``, whose
+  leaves are honest on one machine, grows adaptive leaves instead;
 * ``binning="exact"`` (every distinct value of every row);
 * text and geographic features (feature pipelines);
 * ``validation_fraction`` (a held-out split of all rows: pass an eval set);

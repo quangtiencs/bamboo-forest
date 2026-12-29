@@ -8,6 +8,7 @@ benchmarks behind their defaults.
 .. toctree::
    :maxdepth: 2
 
+   defaults
    binning
    trees
    importance

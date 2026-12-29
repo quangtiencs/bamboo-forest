@@ -46,7 +46,14 @@ impl Config {
         let cfg = match kind {
             "forest" => {
                 let task = params::forest_task(&mut p)?;
-                let cfg = params::forest_config(&mut p, task)?;
+                let explicit_honest = p.is_set("honest");
+                let mut cfg = params::forest_config(&mut p, task)?;
+                // Honest leaves are a default of classification forests that
+                // a distributed fit cannot honour: it grows adaptive leaves
+                // unless they were asked for (then `unsupported` says why not).
+                if !explicit_honest {
+                    cfg.tree.leaf_estimation = LeafEstimation::Shared;
+                }
                 Self::Forest(task, Box::new(cfg))
             }
             "rank" => Self::Boost(Box::new(params::rank_config(&mut p)?)),

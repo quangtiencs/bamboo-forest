@@ -55,7 +55,9 @@ Leaf values (``honest``)
    *Honest / held-out* (Wager & Athey 2018): a fraction ``honest_fraction`` of the
    rows is held out of structure learning and only estimates the leaf values,
    which removes the adaptivity bias (useful for calibrated estimates and
-   inference).
+   inference). Classification forests are honest by default, with 20% of the
+   rows held out: their fully grown trees would otherwise vote 0 or 1
+   (:doc:`defaults`).
 
 Feature sampling (``max_features``)
    Per node for depth-wise / leaf-wise trees, per level for oblivious trees.

@@ -225,11 +225,14 @@ fn forests_without_row_sampling_match_the_standalone_fit() {
         // (and the "does this feature vary" checks) must agree across workers.
         // Leaves of at least 25 rows: in tiny nodes several splits often tie
         // exactly, and summation order (different with workers) picks among them.
+        // Distributed fits grow adaptive leaves when `honest` is not given; the
+        // standalone classifier would be honest by default.
         let params = format!(
             r#"{{"task":"{task}","n_trees":12,"bootstrap":false,"max_features":"sqrt",
                 "min_samples_leaf":25,"max_depth":8,"seed":5{extra}}}"#
         );
-        let reference = standalone(&d, y, true, "forest", &params);
+        let adaptive = params.replacen('{', r#"{"honest":false,"#, 1);
+        let reference = standalone(&d, y, true, "forest", &adaptive);
         for world in [1, 3, 4] {
             let models = fit_workers(&d, y, 1, true, "forest", &params, world, None).unwrap();
             check(
@@ -504,6 +507,8 @@ fn unsupported_parameters_are_named_before_any_work() {
     assert!(err("boost", r#"{"cat_encoding":"target"}"#).contains("cat_encoding='native'"));
     assert!(err("forest", r#"{"store_leaf_targets":true}"#).contains("store_leaf_targets"));
     assert!(err("forest", r#"{"honest":true}"#).contains("honest"));
+    // Honest leaves by default (classification) fall back to adaptive leaves.
+    assert!(Plan::fit("forest", &ds, r#"{"task":"classification"}"#).is_ok());
     assert!(err("forest", r#"{"oblique":true}"#).contains("oblique"));
     assert!(err("boost", r#"{"oblique":true}"#).contains("oblique"));
     assert!(err("forest", r#"{"binning":"exact"}"#).contains("exact"));

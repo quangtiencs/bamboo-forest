@@ -57,17 +57,28 @@ pub struct ForestConfig {
     pub n_jobs: i32,
 }
 
+/// Fraction of the rows that estimate honest leaves of a forest (the rest
+/// grow the structure), chosen on the TabArena-Lite datasets
+/// (`docs/algorithms/defaults.rst`).
+pub const FOREST_HONEST_FRACTION: f64 = 0.2;
+
 impl ForestConfig {
-    /// scikit-learn-like defaults for a task.
+    /// Defaults for a task: scikit-learn's, except that classification trees
+    /// have honest leaves ([`FOREST_HONEST_FRACTION`] of the rows estimate the
+    /// class frequencies).
     pub fn default_for(task: ForestTask) -> Self {
-        let max_features = match task {
-            ForestTask::Classification { .. } => MaxFeatures::Sqrt,
-            ForestTask::Regression { .. } => MaxFeatures::All,
+        let (max_features, leaf_estimation) = match task {
+            ForestTask::Classification { .. } => (
+                MaxFeatures::Sqrt,
+                LeafEstimation::Honest(FOREST_HONEST_FRACTION),
+            ),
+            ForestTask::Regression { .. } => (MaxFeatures::All, LeafEstimation::Shared),
         };
         Self {
             n_trees: 100,
             tree: TreeConfig {
                 max_features,
+                leaf_estimation,
                 ..TreeConfig::default()
             },
             bootstrap: true,

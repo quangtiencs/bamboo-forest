@@ -58,7 +58,9 @@ def test_forest_without_row_sampling_matches_standalone(world):
         "max_depth": 8,
     }
     clf = _fit(RandomForestClassifier(**kw), X, y_cls, world)
-    ref = RandomForestClassifier(**kw).fit(X, y_cls)
+    # A distributed fit grows adaptive leaves unless honest=True is asked for
+    # (then it raises); the standalone classifier is honest by default.
+    ref = RandomForestClassifier(**kw, honest=False).fit(X, y_cls)
     np.testing.assert_allclose(clf.predict_proba(X), ref.predict_proba(X), atol=1e-9)
     assert clf.classes_.tolist() == ref.classes_.tolist()
     y2 = np.column_stack([y_reg, -y_reg])

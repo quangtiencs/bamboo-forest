@@ -110,6 +110,8 @@ Implemented
   LightGBM, XGBoost and NGBoost (``benchmarks/real_data.py``), drawn in the README.
 * Bazel build and tests with pinned toolchains and a local cache: one target per
   Rust, Python and JavaScript test file, clippy as a cached aspect (ADR-41).
+* Defaults chosen on the 51 datasets of TabArena-Lite (``benchmarks/defaults.py``,
+  ADR-42): classification forests with honest leaves; :doc:`../algorithms/defaults`.
 
 Planned
 -------

@@ -102,7 +102,10 @@ def test_weighted_string_labels_and_probabilities(spark):
         weight_col="w",
         num_workers=2,
     )
-    ref = RandomForestClassifier(**kw).fit(pdf[features], pdf["label"], sample_weight=pdf["w"])
+    # Distributed fits grow adaptive leaves; standalone classifiers are honest.
+    ref = RandomForestClassifier(**kw, honest=False).fit(
+        pdf[features], pdf["label"], sample_weight=pdf["w"]
+    )
     assert model.classes_.tolist() == ["high", "low"]
     np.testing.assert_allclose(
         model.predict_proba(pdf[features]), ref.predict_proba(pdf[features]), atol=1e-9

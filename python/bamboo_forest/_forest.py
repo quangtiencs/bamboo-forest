@@ -62,13 +62,25 @@ class _BaseForest(LeavesMixin, ShapMixin, BambooForestEstimator):
 
 @document(
     "A random forest classifier (Breiman 2001) on histogram trees.",
-    overrides={},
+    overrides={
+        "honest": (
+            "bool or None",
+            "Honest trees (Wager & Athey 2018): leaf values are estimated on rows held out "
+            "from structure learning. ``None`` (default): honest leaves, except in "
+            "distributed fits, which cannot hold rows out and grow adaptive leaves.",
+        ),
+    },
     extra="""
     Notes
     -----
     Trees are grown on one-hot targets with the Newton / variance criterion, which
     equals the Gini impurity decrease; leaves store class frequencies and
-    ``predict_proba`` averages them, as in scikit-learn.
+    ``predict_proba`` averages them. Unlike scikit-learn, the class frequencies
+    of a leaf come by default from rows that did not choose the splits
+    (``honest_fraction`` = 20% of each tree's rows): fully grown trees otherwise
+    vote 0 or 1, and the held-out frequencies rank and calibrate better (on the
+    TabArena-Lite datasets, 5.8% less ``1 - AUC`` and 34% less multiclass log
+    loss). ``honest=False`` restores scikit-learn's leaves.
     """,
 )
 class RandomForestClassifier(_BaseForest):
@@ -94,8 +106,8 @@ class RandomForestClassifier(_BaseForest):
         oblique_space: str = "bin",
         oblique_features: float | None = None,
         oblique_projections: int | None = None,
-        honest: bool = False,
-        honest_fraction: float = 0.5,
+        honest: bool | None = None,
+        honest_fraction: float = 0.2,
         max_bins: int | Mapping[Any, int] = 255,
         binning: str = "quantile",
         point_masses: bool = True,
@@ -264,7 +276,7 @@ class RandomForestRegressor(QuantileMixin, _BaseForest):
         oblique_features: float | None = None,
         oblique_projections: int | None = None,
         honest: bool = False,
-        honest_fraction: float = 0.5,
+        honest_fraction: float = 0.2,
         max_bins: int | Mapping[Any, int] = 255,
         binning: str = "quantile",
         point_masses: bool = True,

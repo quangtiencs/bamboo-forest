@@ -63,7 +63,7 @@ use crate::error::{BambooForestError, Result, ensure_data, ensure_param};
 use crate::models::forest::{ForestConfig, ForestTask, RandomForest};
 use crate::parallel;
 use crate::rng::Rng;
-use crate::tree::{MaxFeatures, Node, SplitCondition, Tree, TreeModel};
+use crate::tree::{LeafEstimation, MaxFeatures, Node, SplitCondition, Tree, TreeModel};
 
 /// Adversarial random forest hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +222,8 @@ fn discriminate(
     let task = ForestTask::Classification { n_classes: 2 };
     let mut fc = ForestConfig::default_for(task);
     fc.n_trees = cfg.n_trees;
+    // Every real row of a leaf shapes it: the leaves are the density's support.
+    fc.tree.leaf_estimation = LeafEstimation::Shared;
     fc.tree.max_features = cfg.max_features;
     fc.bootstrap = true;
     fc.oob_score = true;

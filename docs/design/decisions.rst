@@ -626,3 +626,27 @@ ADR-41 — Bazel builds and tests every target, cached locally
    release artifacts (``make dev``, ``make wasm``, ``make dist``; ADR-18) and
    ``make bench`` (comparable timings). The core keeps zero dependencies:
    Bazel rulesets are build tools, not crates.
+
+ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests
+   Defaults are chosen on the 51 datasets of TabArena-Lite
+   (``benchmarks/defaults.py``, :doc:`../algorithms/defaults`), by the geometric
+   mean of error ratios over datasets with TabArena's metrics. One default
+   comes out of it for forests; the other candidates (extra trees, oblique
+   splits, larger leaves, fewer features) gained less or nothing, cost
+   features, or both, and stay options.
+
+   Classification forests have honest leaves, 20% of each tree's rows held
+   out to estimate the class frequencies: 9.5% less error over the datasets
+   (34% less multiclass log loss), at 0.92 times the fit time. Fully grown
+   trees vote 0 or 1; held-out frequencies are graded. Regression forests
+   stay adaptive (level), and the honest fraction of forests defaults to 0.2.
+   The Python classifier's ``honest`` is ``None`` (the core's default, honest
+   for classification) rather than ``True``, because distributed fits cannot
+   hold rows out: they grow adaptive leaves unless ``honest`` is given, and
+   reject ``honest=True`` as before. ``models::arf`` pins adaptive leaves: its
+   leaves are the density's support. ``honest=False`` restores scikit-learn's
+   forests.
+
+   This changes the default classifiers (a breaking change before 1.0, minor
+   version): predictions differ from 0.7, the native format does not (version
+   11).

@@ -18,7 +18,7 @@ use crate::models::causal::CausalConfig;
 use crate::models::density::{DensityConfig, LeafModel};
 use crate::models::embedding::EmbeddingConfig;
 use crate::models::encoder::{FrequencyEncoderConfig, TargetEncoderConfig};
-use crate::models::forest::{ForestConfig, ForestTask};
+use crate::models::forest::{FOREST_HONEST_FRACTION, ForestConfig, ForestTask};
 use crate::models::isolation::{IsolationConfig, IsolationMethod};
 use crate::models::probreg::ProbRegConfig;
 use crate::models::spectral::SpectralConfig;
@@ -161,6 +161,11 @@ impl Params {
         })
     }
 
+    /// Whether `key` holds a value other than `null` (does not mark it read).
+    pub fn is_set(&self, key: &str) -> bool {
+        !matches!(self.map.get(key), None | Some(Value::Null))
+    }
+
     /// Reject keys that no builder read.
     pub fn finish(self) -> Result<()> {
         let unknown: Vec<&String> = self
@@ -183,8 +188,19 @@ impl Params {
     }
 }
 
-/// Tree parameters (`defaults` provides model-specific defaults).
+/// Tree parameters (`defaults` provides model-specific defaults; an honest
+/// default leaf estimation also gives the default `honest_fraction`, else 0.5).
 pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> {
+    tree_config_with(p, defaults, 0.5)
+}
+
+/// [`tree_config`] whose `honest_fraction` defaults to `honest_fraction` when
+/// `defaults` grows adaptive leaves.
+fn tree_config_with(
+    p: &mut Params,
+    defaults: &TreeConfig,
+    honest_fraction: f64,
+) -> Result<TreeConfig> {
     let growth = match p.opt_str("growth")? {
         Some(s) => GrowthPolicy::parse(&s)?,
         None => defaults.growth,
@@ -197,7 +213,13 @@ pub fn tree_config(p: &mut Params, defaults: &TreeConfig) -> Result<TreeConfig> 
         "honest",
         matches!(defaults.leaf_estimation, LeafEstimation::Honest(_)),
     )?;
-    let honest_fraction = p.f64("honest_fraction", 0.5)?;
+    let honest_fraction = p.f64(
+        "honest_fraction",
+        match defaults.leaf_estimation {
+            LeafEstimation::Honest(f) => f,
+            LeafEstimation::Shared => honest_fraction,
+        },
+    )?;
     let max_depth = match p.get("max_depth").cloned() {
         None => {
             if growth == GrowthPolicy::Oblivious {
@@ -390,7 +412,7 @@ pub fn forest_config(p: &mut Params, task: ForestTask) -> Result<ForestConfig> {
     let d = ForestConfig::default_for(task);
     Ok(ForestConfig {
         n_trees: p.usize("n_trees", d.n_trees)?,
-        tree: tree_config(p, &d.tree)?,
+        tree: tree_config_with(p, &d.tree, FOREST_HONEST_FRACTION)?,
         bootstrap: p.bool("bootstrap", d.bootstrap)?,
         max_samples: p.f64("max_samples", d.max_samples)?,
         oob_score: p.bool("oob_score", d.oob_score)?,
@@ -966,6 +988,30 @@ mod tests {
             q.max_features("max_features", MaxFeatures::Sqrt).unwrap(),
             MaxFeatures::Sqrt
         );
+    }
+
+    #[test]
+    fn forest_leaves_are_honest_for_classification_only() {
+        let leaves = |json: &str, task| {
+            let mut p = Params::from_json(json).unwrap();
+            forest_config(&mut p, task).unwrap().tree.leaf_estimation
+        };
+        let clf = ForestTask::Classification { n_classes: 2 };
+        let reg = ForestTask::Regression { n_targets: 1 };
+        let honest = LeafEstimation::Honest(FOREST_HONEST_FRACTION);
+        assert_eq!(leaves("{}", clf), honest);
+        assert_eq!(leaves(r#"{"honest": null}"#, clf), honest);
+        assert_eq!(leaves(r#"{"honest": false}"#, clf), LeafEstimation::Shared);
+        assert_eq!(leaves("{}", reg), LeafEstimation::Shared);
+        assert_eq!(leaves(r#"{"honest": true}"#, reg), honest);
+        assert_eq!(
+            leaves(r#"{"honest_fraction": 0.4}"#, clf),
+            LeafEstimation::Honest(0.4)
+        );
+        // Boosters keep held-out halves.
+        let mut p = Params::from_json(r#"{"honest": true}"#).unwrap();
+        let cfg = boost_config(&mut p).unwrap();
+        assert_eq!(cfg.tree.leaf_estimation, LeafEstimation::Honest(0.5));
     }
 
     #[test]

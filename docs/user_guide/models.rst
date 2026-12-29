@@ -28,9 +28,12 @@ Random forests
 
 :class:`~bamboo_forest.RandomForestClassifier` and :class:`~bamboo_forest.RandomForestRegressor`
 reproduce scikit-learn's estimators (bootstrap, ``max_features``, out-of-bag
-score, MDI importances) on histogram trees. The same classes cover
+score, MDI importances) on histogram trees, except that the classifier's
+leaves are honest by default: 20% of each tree's rows estimate the class
+frequencies (``honest=False`` gives scikit-learn's leaves; see
+:doc:`/algorithms/defaults`). The same classes cover
 Extremely Randomized Trees (``splitter="random", bootstrap=False``),
-honest forests (``honest=True``) and other growth policies.
+honest regression forests (``honest=True``) and other growth policies.
 
 .. doctest::
 
