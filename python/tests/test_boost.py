@@ -7,7 +7,7 @@ from sklearn.datasets import load_breast_cancer, make_classification, make_fried
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.model_selection import train_test_split
 
-from bamboo_forest import BoostClassifier, BoostRegressor
+from bamboo_forest import BoostClassifier, BoostRanker, BoostRegressor
 
 
 def test_regression_competitive_with_hgb():
@@ -275,6 +275,30 @@ def test_categorical_combinations(tmp_path):
         m.fit(coded, y).to_onnx()
     with pytest.raises(ValueError, match="cat_combinations"):
         BoostRegressor(cat_combinations=0).fit(Xt, yt)
+
+
+def test_auto_combinations_join_high_cardinality_features():
+    pd = pytest.importorskip("pandas")
+    rng = np.random.default_rng(2)
+    n = 4000
+    a, b, c = rng.integers(0, 40, n), rng.integers(0, 30, n), rng.integers(0, 5, n)
+    effect = rng.normal(size=(40, 30))
+    y = (effect[a, b] + 0.3 * rng.normal(size=n) > 0).astype(int)
+    X = pd.DataFrame({"a": pd.Categorical(a), "b": pd.Categorical(b), "c": pd.Categorical(c)})
+    Xt, yt, Xv, yv = X.iloc[:3000], y[:3000], X.iloc[3000:], y[3000:]
+    auto = BoostClassifier(n_estimators=150).fit(Xt, yt)
+    assert auto.cat_combinations == "auto"
+    plain = BoostClassifier(n_estimators=150, cat_combinations=1).fit(Xt, yt)
+    # a and b (above 16 categories) are encoded by target statistics, which
+    # hide their interaction; their pair brings it back.
+    assert auto.score(Xv, yv) > plain.score(Xv, yv) + 0.1
+    # Combinations have no ONNX operator.
+    coded = np.column_stack([a, b, c]).astype(np.float64)
+    kw: dict[str, Any] = {"n_estimators": 5, "categorical_features": [0, 1, 2]}
+    with pytest.raises(Exception, match="combinations"):
+        BoostClassifier(**kw).fit(coded, y).to_onnx()
+    BoostClassifier(cat_combinations=1, **kw).fit(coded, y).to_onnx()
+    assert BoostRanker().cat_combinations == 1
 
 
 def test_catboost_statistics_and_higher_order_combinations():

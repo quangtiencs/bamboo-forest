@@ -56,6 +56,8 @@ prior entry), as in the native model.
 
 Models ONNX cannot represent exactly raise ``NotImplementedError``: extended,
 generalized and SCiForest isolation forests, density models, embeddings,
-probabilistic regression, encoders, boosters with categorical combinations,
-models with geographic or text features, and models whose features are encoded
-in Python (string categories). In JavaScript, use ``model.toOnnx()``.
+probabilistic regression, encoders, boosters with categorical combinations
+(by default, boosters with two or more features of over 16 categories combine
+them: fit with ``cat_combinations=1`` to export), models with geographic or
+text features, and models whose features are encoded in Python (string
+categories). In JavaScript, use ``model.toOnnx()``.

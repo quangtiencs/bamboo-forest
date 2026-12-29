@@ -296,8 +296,19 @@ Adult, CatBoost default                       **0.2755**          **0.9294**    
 On a synthetic task whose target depends on the pair of a 30- and a 20-category
 feature (5 000 rows), the RMSE falls from 1.93 to 1.24. Combinations help when
 categorical features interact (Amazon's access rights) and add noisy statistics
-when they mostly do not (Adult, where the numerical features matter most), so
-the default stays ``1``.
+when they mostly do not (Adult, where the numerical features matter most).
+
+``cat_combinations="auto"``, the default of ``BoostClassifier`` and
+``BoostRegressor``, combines only the features encoded by target statistics
+(above 16 categories with ``cat_encoding="auto"``), in subsets of 2 up to the
+largest size (at most 4) that adds at most 256 combinations: pairs up to 23
+encoded features, all four sizes up to 9. A tree splits on a native feature
+directly and finds its interactions with two splits; an encoded feature is one
+statistic, which hides them. On TabArena-Lite, combining every categorical
+feature loses 1.2% (4-way: qsar-biodeg 16%, Marketing_Campaign 21%, both of
+few categories), while ``"auto"`` touches 5 of the 51 datasets and removes
+25% of Amazon's error (:doc:`defaults`). ``BoostRanker`` keeps ``1``. An integer
+combines every categorical feature, as before.
 
 CatBoost's statistics: priors and counters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

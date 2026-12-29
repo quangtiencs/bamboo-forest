@@ -4,7 +4,7 @@
 //! regularisation 3, ~254 bins, row subsampling. Multiclass uses one multi-output
 //! tree per iteration (like CatBoost's `MultiClass`).
 
-use super::cat_encoding::{CatEncoding, StatsConfig, TargetEncoding};
+use super::cat_encoding::{CatCombinations, CatEncoding, StatsConfig, TargetEncoding};
 use super::ordered::OrderedState;
 use crate::binning::{BinnedMatrix, Binner, BinningConfig, FeatureBins};
 use crate::collective::{
@@ -229,9 +229,10 @@ pub struct BoostConfig {
     pub cat_priors: Vec<f64>,
     /// Category frequency columns (see `StatsConfig::counter`).
     pub cat_counter: bool,
-    /// Largest number of categorical features combined into one target-statistics
-    /// feature: 1 (none) to 4 (every subset of 2 to 4 features).
-    pub cat_combinations: usize,
+    /// Categorical features combined into one target-statistics feature:
+    /// `UpTo(1)` (none) to `UpTo(4)` (every subset of 2 to 4 features), or
+    /// `Auto` (the high-cardinality ones, see `CatCombinations`).
+    pub cat_combinations: CatCombinations,
     /// Noise on oblivious split scores (CatBoost's `random_strength`): standard
     /// deviation `random_strength * (sum g^2 / sum h) * m / (1 + m)` with
     /// `m = n exp(-iteration * learning_rate)`, i.e. the scale of the gain of a
@@ -281,7 +282,7 @@ impl BoostConfig {
             cat_prior_weight: 1.0,
             cat_priors: Vec::new(),
             cat_counter: false,
-            cat_combinations: 1,
+            cat_combinations: CatCombinations::UpTo(1),
             seed: 0,
             n_jobs: -1,
         }
@@ -1264,8 +1265,8 @@ impl Booster {
             "cat_priors must be finite"
         );
         ensure_param!(
-            (1..=4).contains(&cfg.cat_combinations),
-            "cat_combinations must be between 1 and 4"
+            !matches!(cfg.cat_combinations, CatCombinations::UpTo(m) if !(1..=4).contains(&m)),
+            "cat_combinations must be between 1 and 4, or auto"
         );
         if let Some(e) = &eval {
             e.data.check_schema(&ds.specs())?;

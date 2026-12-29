@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import platform
 import re
 import time
@@ -57,7 +58,13 @@ TASKS = [363612, 363613, 363614, 363615, 363616, 363618, 363619, 363620, 363621,
          363698, 363699, 363700, 363702, 363704, 363705, 363706, 363707, 363708, 363711,
          363712]  # fmt: skip
 
-# name -> (family, keyword arguments). "old" variants pin the defaults of 0.7.
+# Most combination columns a "combinations" variant adds: (m, cap) uses the
+# largest cat_combinations <= m whose subsets of categorical features stay
+# within the cap (1 otherwise).
+COMBINATION_CAP = 256
+
+# name -> (family, keyword arguments). Variants pin the defaults they were
+# measured against (cat_combinations=1 before "auto").
 VARIANTS: dict[str, tuple[str, dict[str, Any]]] = {
     "rf": ("rf", {"honest": False}),
     "rf_extra": ("rf", {"honest": False, "splitter": "random"}),
@@ -74,26 +81,41 @@ VARIANTS: dict[str, tuple[str, dict[str, Any]]] = {
     "rf_honest_0.5_extra": ("rf", {"honest": True, "honest_fraction": 0.5, "splitter": "random"}),
     "rf_honest_0.2_oblique": ("rf", {"honest": True, "honest_fraction": 0.2, "oblique": True}),
     "rf_default": ("rf", {}),
-    "boost_500": ("boost", {"n_estimators": 500}),
-    "boost_random_strength": ("boost", {"n_estimators": 500, "random_strength": 1.0}),
-    "boost_ordered": ("boost", {"n_estimators": 500, "boosting_type": "ordered"}),
+    "boost_500": ("boost", {"n_estimators": 500, "cat_combinations": 1}),
+    "boost_random_strength": ("boost", {"n_estimators": 500, "cat_combinations": 1, "random_strength": 1.0}),
+    "boost_ordered": ("boost", {"n_estimators": 500, "cat_combinations": 1, "boosting_type": "ordered"}),
     "boost_stop_0.08": (
         "boost",
-        {"learning_rate": 0.08, "validation_fraction": 0.1, "early_stopping_rounds": 100,
+        {"cat_combinations": 1, "learning_rate": 0.08, "validation_fraction": 0.1, "early_stopping_rounds": 100,
          "n_estimators": 5000},
     ),
     "boost_stop_0.04": (
         "boost",
-        {"learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
+        {"cat_combinations": 1, "learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
          "n_estimators": 5000},
     ),
     "boost_stop_0.04_refit": (
         "boost",
-        {"learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
+        {"cat_combinations": 1, "learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
          "n_estimators": 5000, "refit": 1.1},
     ),
+    "boost_auto": ("boost", {"cat_combinations": 1}),
+    # Toward CatBoost's defaults, against boost_auto (REFERENCE); the patience
+    # scales with the learning rate.
+    "boost_lr_0.05": ("boost", {"cat_combinations": 1, "learning_rate": 0.05, "early_stopping_rounds": 160}),
+    "boost_lr_0.04": ("boost", {"cat_combinations": 1, "learning_rate": 0.04, "early_stopping_rounds": 200}),
+    "boost_greedy_logsum": ("boost", {"cat_combinations": 1, "binning": "greedy_logsum"}),
+    "boost_mvs": ("boost", {"cat_combinations": 1, "sampling": "mvs"}),
+    "boost_cat_priors": ("boost", {"cat_combinations": 1, "cat_priors": (0.0, 0.5, 1.0)}),
+    "boost_cat_counter": ("boost", {"cat_combinations": 1, "cat_counter": True}),
+    "boost_combos_2": ("boost", {"combinations": (2, COMBINATION_CAP)}),
+    "boost_combos_4": ("boost", {"combinations": (4, COMBINATION_CAP)}),
     "boost_default": ("boost", {}),
 }  # fmt: skip
+
+# Reference of each variant in the report (default: rf, boost_500).
+REFERENCE = {name: "boost_auto" for name in VARIANTS if name.startswith(
+    ("boost_lr", "boost_greedy", "boost_mvs", "boost_cat", "boost_combos", "boost_default"))}
 
 LEARNING_RATES = (0.02, 0.04, 0.08, 0.16)
 CURVE_ITER = 3000
@@ -186,9 +208,21 @@ def make(family: str, regression: bool, kw: dict[str, Any]) -> Any:
     return cls(**kw)
 
 
+def combinations_for(X: pd.DataFrame, most: int, cap: int) -> int:
+    """Largest order <= `most` whose subsets of categorical columns fit in `cap`."""
+    c = sum(str(t) == "category" for t in X.dtypes)
+    order = 1
+    for m in range(2, most + 1):
+        if sum(math.comb(c, k) for k in range(2, m + 1)) <= cap:
+            order = m
+    return order if c >= 2 else 1
+
+
 def fit_variant(family: str, kw: dict[str, Any], regression: bool, X: Any, y: Any) -> Any:
     kw = dict(kw)
     refit = kw.pop("refit", None)
+    if "combinations" in kw:
+        kw["cat_combinations"] = combinations_for(X, *kw.pop("combinations"))
     model = make(family, regression, kw).fit(X, y)
     if refit is not None:
         # The number of trees found on 90% of the rows, refitted on all of them.
@@ -319,12 +353,13 @@ def report() -> None:
     for r in results["fits"]:
         err[(r["variant"], r["dataset"])].append(r["error"])
         sec[(r["variant"], r["dataset"])] += r["seconds"]
-    for ref, family in (("rf", "rf"), ("boost_500", "boost")):
+    family_ref = {"rf": "rf", "boost": "boost_500"}
+    for ref, family in (("rf", "rf"), ("boost_500", "boost"), ("boost_auto", "boost")):
         print(f"\nError ratio against {ref} (geometric mean over datasets)")
         print(f"{'variant':26s} {'all':>6s} {'bin':>6s} {'multi':>6s} {'reg':>6s} "
               f"{'W/L':>7s} {'time':>5s}")  # fmt: skip
         for name, (fam, _) in VARIANTS.items():
-            if fam != family or name == ref:
+            if fam != family or name == ref or REFERENCE.get(name, family_ref[fam]) != ref:
                 continue
             ds = [d for d in kind if (ref, d) in err and len(err[(name, d)]) == len(err[(ref, d)])]
             if not ds:

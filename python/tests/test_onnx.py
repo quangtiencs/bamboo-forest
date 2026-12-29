@@ -131,6 +131,7 @@ def test_onnx_boosters_with_target_statistics(classifier: bool, stats: dict[str,
     y = np.nan_to_num(X[:, 0]) + rng.normal(size=100)[np.nan_to_num(X[:, 1]).astype(int)]
     X_test = X[:50].copy()
     X_test[:4, 1] = [150.0, -3.0, 99.0, np.nan]  # unseen, negative, last, missing
+    stats = {"cat_combinations": 1, **stats}  # both features would be combined
     if classifier:
         clf = bamboo_forest.BoostClassifier(n_estimators=30, categorical_features=[1, 2], **stats)
         clf.fit(X, y > 0)

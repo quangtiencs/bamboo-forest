@@ -627,7 +627,7 @@ ADR-41 — Bazel builds and tests every target, cached locally
    ``make bench`` (comparable timings). The core keeps zero dependencies:
    Bazel rulesets are build tools, not crates.
 
-ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests, boosters that count their trees
+ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests, boosters that count their trees and combine high-cardinality features
    Defaults are chosen on the 51 datasets of TabArena-Lite
    (``benchmarks/defaults.py``, :doc:`../algorithms/defaults`), by the geometric
    mean of error ratios over datasets with TabArena's metrics. Two defaults
@@ -668,6 +668,20 @@ ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests, boos
    was measured (``BoostRanker`` keeps 500 trees and accepts ``"auto"``).
    ``ProbabilisticRegressor`` keeps its own Python-side early stopping.
 
-   Both change the default models (a breaking change before 1.0, minor
+   Boosters combine their high-cardinality categorical features
+   (``cat_combinations="auto"``, ``CatCombinations::Auto``): only the features
+   encoded by target statistics, in subsets of up to 4 within 256
+   combinations. Combining every categorical feature removes 25% of Amazon's
+   error but adds 11% to 21% on datasets of few categories, which trees split
+   on directly, and choosing per dataset on the held-out 10% picked wrongly
+   on every fold of two of them; restricted to encoded features, the
+   combinations touch 5 of 51 datasets, gain 0.5% overall (Amazon 25%) at
+   1.1 times the fit time, and 18 Elo on TabArena-Lite. Like the number of
+   trees, the parser applies it to pointwise losses only (``BoostRanker``
+   keeps 1, ``BoostConfig::default_for`` too). The other defaults of CatBoost
+   measured on top (learning rate 0.04 or 0.05, greedy log-sum borders, MVS,
+   several priors, counters) gain at most 0.4%.
+
+   All three change the default models (a breaking change before 1.0, minor
    version): predictions differ from 0.7, the native format does not (version
    11).

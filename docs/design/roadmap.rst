@@ -112,8 +112,9 @@ Implemented
   Rust, Python and JavaScript test file, clippy as a cached aspect (ADR-41).
 * Defaults chosen on the 51 datasets of TabArena-Lite (``benchmarks/defaults.py``,
   ADR-42): classification forests with honest leaves, boosters that choose their
-  number of trees (early stopping on held-out rows, then a refit on every row);
-  :doc:`../algorithms/defaults`.
+  number of trees (early stopping on held-out rows, then a refit on every row)
+  and combine their high-cardinality categorical features
+  (``cat_combinations="auto"``); :doc:`../algorithms/defaults`.
 
 Planned
 -------

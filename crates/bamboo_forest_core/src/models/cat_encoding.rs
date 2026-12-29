@@ -170,7 +170,7 @@ impl TargetEncoding {
         loss: Loss,
         mode: CatEncoding,
         stats: &StatsConfig,
-        combinations: usize,
+        combinations: CatCombinations,
         may_interact: &dyn Fn(&[usize]) -> bool,
         seed: u64,
     ) -> Result<(Self, EncodedColumns)> {
@@ -200,11 +200,21 @@ impl TargetEncoding {
             });
         }
         let mut pairs = Vec::new();
-        if combinations >= 2 && mode != CatEncoding::Native {
-            let cats: Vec<usize> = (0..ds.n_features())
-                .filter(|&j| matches!(ds.column(j), ColumnData::Categorical(_)))
-                .collect();
-            for subset in subsets(&cats, combinations) {
+        if mode != CatEncoding::Native {
+            let (cats, order) = match combinations {
+                CatCombinations::UpTo(m) => {
+                    let cats: Vec<usize> = (0..ds.n_features())
+                        .filter(|&j| matches!(ds.column(j), ColumnData::Categorical(_)))
+                        .collect();
+                    (cats, m)
+                }
+                CatCombinations::Auto => {
+                    let cats: Vec<usize> = features.iter().map(|f| f.feature).collect();
+                    let order = auto_combination_order(cats.len());
+                    (cats, order)
+                }
+            };
+            for subset in subsets(&cats, order) {
                 if !may_interact(&subset) {
                     continue;
                 }
@@ -432,6 +442,38 @@ fn lookup(table: &[f64], view: &CategoricalView<'_>) -> Vec<f64> {
         .collect()
 }
 
+/// Which categorical features are combined into one (`cat_combinations`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatCombinations {
+    /// Every subset of 2 to `m` categorical features, native or encoded
+    /// (`UpTo(1)`: none).
+    UpTo(usize),
+    /// The features encoded by target statistics only, at the largest order (at
+    /// most 4) that adds at most [`AUTO_COMBINATIONS_MAX`] combinations.
+    /// Native features are split on directly, so a tree already finds their
+    /// interactions; an encoded feature is one statistic, which loses them.
+    Auto,
+}
+
+/// Most combinations `CatCombinations::Auto` adds.
+pub const AUTO_COMBINATIONS_MAX: usize = 256;
+
+/// Largest order (at most 4) whose subsets of `n` features stay within
+/// [`AUTO_COMBINATIONS_MAX`]; 1 (none) when even pairs exceed it.
+fn auto_combination_order(n: usize) -> usize {
+    let choose = |k: usize| (0..k).fold(1usize, |acc, i| acc * (n - i) / (i + 1));
+    let mut total = 0;
+    let mut order = 1;
+    for k in 2..=4.min(n) {
+        total += choose(k);
+        if total > AUTO_COMBINATIONS_MAX {
+            break;
+        }
+        order = k;
+    }
+    order
+}
+
 /// Subsets of `items` with 2 to `max_size` elements, by size then lexicographically.
 fn subsets(items: &[usize], max_size: usize) -> Vec<Vec<usize>> {
     fn extend(items: &[usize], size: usize, cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
@@ -492,7 +534,7 @@ mod tests {
             Loss::BinaryLogLoss,
             CatEncoding::Auto,
             &StatsConfig::default(),
-            1,
+            CatCombinations::UpTo(1),
             &|_| true,
             0,
         )
@@ -532,7 +574,7 @@ mod tests {
             loss,
             CatEncoding::Target,
             &StatsConfig::default(),
-            1,
+            CatCombinations::UpTo(1),
             &|_| true,
             0,
         )
@@ -540,6 +582,50 @@ mod tests {
         assert_eq!(enc.features[0].encoders.len(), 3);
         let t = enc.dataset(&ds, &cols).unwrap();
         assert_eq!(t.n_features(), 3);
+    }
+
+    #[test]
+    fn auto_combinations_join_the_encoded_features_only() {
+        // Orders that stay within AUTO_COMBINATIONS_MAX subsets.
+        let orders: Vec<usize> = [0, 1, 2, 9, 10, 11, 19, 23, 24]
+            .map(auto_combination_order)
+            .into();
+        assert_eq!(orders, [1, 1, 2, 4, 3, 3, 2, 2, 1]);
+        // Two features of 20 categories are encoded and combined; the native
+        // one (3 categories) is left out of the combination.
+        let n: usize = 400;
+        let a: Vec<i32> = (0..n).map(|i| (i % 20) as i32).collect();
+        let b: Vec<i32> = (0..n).map(|i| (i / 20 % 20) as i32).collect();
+        let c: Vec<i32> = (0..n).map(|i| (i % 3) as i32).collect();
+        let y: Vec<f64> = (0..n).map(|i| f64::from((a[i] + b[i]) % 2 == 0)).collect();
+        let mut ds = Dataset::new();
+        for (name, codes, card) in [("a", &a, 20), ("b", &b, 20), ("c", &c, 3)] {
+            let view = CategoricalView::from_i32(codes, card);
+            ds.push(name, ColumnData::Categorical(view)).unwrap();
+        }
+        let fit = |combinations| {
+            let stats = StatsConfig::default();
+            let loss = Loss::BinaryLogLoss;
+            TargetEncoding::fit(
+                &ds,
+                &y,
+                loss,
+                CatEncoding::Auto,
+                &stats,
+                combinations,
+                &|_| true,
+                0,
+            )
+            .unwrap()
+            .0
+        };
+        let auto = fit(CatCombinations::Auto);
+        assert_eq!(auto.features.len(), 2);
+        let joined: Vec<&[usize]> = auto.combinations.iter().map(|c| &c.features[..]).collect();
+        assert_eq!(joined, [&[0, 1][..]]);
+        // An integer combines every categorical feature, native ones included.
+        assert_eq!(fit(CatCombinations::UpTo(2)).combinations.len(), 3);
+        assert!(fit(CatCombinations::UpTo(1)).combinations.is_empty());
     }
 
     #[test]
@@ -567,7 +653,7 @@ mod tests {
             loss,
             CatEncoding::Auto,
             &StatsConfig::default(),
-            2,
+            CatCombinations::UpTo(2),
             &|_| true,
             0,
         )
@@ -609,7 +695,7 @@ mod tests {
             loss,
             CatEncoding::Auto,
             &StatsConfig::default(),
-            2,
+            CatCombinations::UpTo(2),
             &|_| false,
             0,
         )
@@ -638,9 +724,17 @@ mod tests {
             counter: true,
         };
         let loss = Loss::BinaryLogLoss;
-        let (enc, cols) =
-            TargetEncoding::fit(&ds, &y, loss, CatEncoding::Target, &stats, 1, &|_| true, 0)
-                .unwrap();
+        let (enc, cols) = TargetEncoding::fit(
+            &ds,
+            &y,
+            loss,
+            CatEncoding::Target,
+            &stats,
+            CatCombinations::UpTo(1),
+            &|_| true,
+            0,
+        )
+        .unwrap();
         let t = enc.dataset(&ds, &cols).unwrap();
         assert_eq!(t.names(), ["c#ts0", "c#ts1", "c#ts2", "c#count"]);
         let f = &enc.features[0];

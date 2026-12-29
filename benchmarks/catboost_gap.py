@@ -41,21 +41,22 @@ OUT = Path(__file__).parent / "results" / "catboost_gap.json"
 SEEDS = (0, 1, 2)
 EARLY_STOPPING = 50
 
-#: Bamboo Forest variants: name -> BoostClassifier parameters.
+#: Bamboo Forest variants: name -> BoostClassifier parameters ("default" is
+#: the default of version 0.7: no combinations).
 BAMBOO: dict[str, dict[str, Any]] = {
-    "default": {},
+    "default": {"cat_combinations": 1},
     "pairs": {"cat_combinations": 2},
     "triples": {"cat_combinations": 3},
     "4-way": {"cat_combinations": 4},
-    "priors (0, 0.5, 1)": {"cat_priors": [0.0, 0.5, 1.0]},
+    "priors (0, 0.5, 1)": {"cat_combinations": 1, "cat_priors": [0.0, 0.5, 1.0]},
     "pairs + priors (0, 0.5, 1)": {
         "cat_combinations": 2,
         "cat_priors": [0.0, 0.5, 1.0],
     },
-    "counter": {"cat_counter": True},
+    "counter": {"cat_combinations": 1, "cat_counter": True},
     "pairs + counter": {"cat_combinations": 2, "cat_counter": True},
-    "prior weight 0.3": {"cat_prior_weight": 0.3},
-    "prior weight 5": {"cat_prior_weight": 5.0},
+    "prior weight 0.3": {"cat_combinations": 1, "cat_prior_weight": 0.3},
+    "prior weight 5": {"cat_combinations": 1, "cat_prior_weight": 5.0},
 }
 
 #: CatBoost CTR descriptions (CatBoost's documented syntax).

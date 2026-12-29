@@ -2,11 +2,12 @@ Defaults
 ========
 
 A model with its default parameters should be close to its tuned self, so
-that ``fit(X, y)`` is enough. Two defaults are chosen from the data or the
+that ``fit(X, y)`` is enough. Three defaults are chosen from the data or the
 task rather than fixed: boosters pick their number of trees
-(``n_estimators="auto"``), and classification forests estimate their leaves
-on held-out rows (``honest=None``). Both were chosen, and the alternatives
-below rejected, on the 51 datasets of TabArena-Lite
+(``n_estimators="auto"``) and the categorical features they combine
+(``cat_combinations="auto"``), and classification forests estimate their
+leaves on held-out rows (``honest=None``). All three were chosen, and the
+alternatives below rejected, on the 51 datasets of TabArena-Lite
 (``benchmarks/defaults.py``).
 
 Protocol
@@ -122,7 +123,7 @@ Variant (against 500 trees at 0.08)                 all    binary  multi   regr.
 stop early on 10% held out, rate 0.08               0.982  0.980   0.988   0.982   34/16  0.85
 stop early on 10% held out, rate 0.04               0.974  0.971   0.979   0.978   37/14  1.67
 same, then refit on every row (1.1 x trees), 0.04   0.954  0.957   0.921   0.968   43/7   4.12
-**default**: same at rate 0.08                      0.961  0.965   0.932   0.971   40/9   1.21
+**default**: same at rate 0.08 (``boost_auto``)     0.961  0.965   0.932   0.971   40/9   1.21
 ==================================================  =====  ======  ======  ======  =====  =====
 
 ``n_estimators="auto"`` (``BoostClassifier``, ``BoostRegressor``)
@@ -161,3 +162,85 @@ Oblique splits stay off
 ``BoostRanker`` and ``ProbabilisticRegressor`` keep 500 iterations: no ranking
 or distributional dataset was part of these runs. ``BoostRanker`` accepts
 ``n_estimators="auto"`` (query groups are held out whole).
+
+Toward CatBoost's other defaults
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+On top of ``n_estimators="auto"`` (``boost_auto`` above, which combines no
+categorical features), the remaining differences from CatBoost were measured.
+Combinations of categorical features are formed on datasets whose subsets
+stay within 256 (23 of 51), the others keep none:
+
+=========================================================  =====  ======  ======  ======  =====  =====
+Variant (against ``boost_auto``)                           all    binary  multi   regr.   W / L  time
+=========================================================  =====  ======  ======  ======  =====  =====
+learning rate 0.05 (patience 160)                          0.998  0.997   0.997   0.999   30/18  1.62
+learning rate 0.04 (patience 200)                          0.996  0.998   0.986   0.999   32/15  2.07
+``binning="greedy_logsum"`` (CatBoost's borders)           1.002  1.004   0.996   1.003   15/22  0.96
+``sampling="mvs"``                                         1.004  1.007   0.996   1.004   16/31  1.10
+``cat_priors=(0, 0.5, 1)``                                 1.003  1.002   1.000   1.007   4/10   1.07
+``cat_counter=True``                                       1.000  1.000   1.000   1.000   7/7    1.04
+``cat_combinations=2`` (every categorical feature)         1.010  1.014   1.010   1.002   5/16   1.40
+``cat_combinations=4`` (every categorical feature)         1.012  1.020   1.002   1.001   5/17   1.62
+**default**: ``cat_combinations="auto"``                   0.995  0.990   1.004   1.000   3/1    1.10
+=========================================================  =====  ======  ======  ======  =====  =====
+
+``cat_combinations="auto"`` (``BoostClassifier``, ``BoostRegressor``)
+   Combines only the features encoded by target statistics (above 16
+   categories), in subsets of 2 up to the largest size (at most 4) that adds
+   at most 256 combinations. Combining every categorical feature removes 25%
+   of Amazon_employee_access's error (9 features of 67 to 7518 categories)
+   but adds 11% to 21% to credit-g, Marketing_Campaign, qsar-biodeg and
+   in_vehicle_coupon_recommendation, whose categories are few: a tree splits
+   on those directly and finds their interactions, while an encoded feature
+   is one statistic that hides them. Choosing between the two on the 10% held
+   out by ``n_estimators="auto"`` does not work: the held-out log loss
+   preferred the combinations on every fold of qsar-biodeg and seismic-bumps,
+   whose test error they raised by 1% to 23%. ``"auto"`` touches 5 datasets:
+   Amazon_employee_access (−25%), Diabetes130US (−1.7%), kddcup09_appetency,
+   SDSS17 (level) and students_dropout_and_academic_success (+2.9%, eight
+   features of 17 to 46 categories, multiclass), and costs 1.1 times the fit
+   time (3.6 times on Amazon). Against 500 trees, the two defaults remove
+   4.4% of the error.
+
+A lower learning rate and the other statistics of CatBoost stay off: none
+gains more than 0.4%, the learning rate at twice the fit time.
+
+On the TabArena leaderboard
+---------------------------
+
+TabArena's own pipeline scores the same defaults differently. Each model,
+wrapped as an AutoGluon model, is fitted by 8-fold bagging on the first split
+of the 51 TabArena-Lite datasets. It is then ranked by Elo against the 138
+entries of the leaderboard (TabArena of 2026-12-23: default, tuned and
+ensembled configurations of every method), calibrated so that
+scikit-learn's random forest scores 1000 (95% intervals of about ±50 for
+boosters, ±85 for forests). The rows below are default configurations:
+
+======================================================  ====  ====
+Model (default configuration)                           Elo   Rank
+======================================================  ====  ====
+CatBoost                                                1339  69
+**Boosting, default**                                   1309  77
+Boosting, 10 000 trees stopped on AutoGluon's folds     1298  79
+Boosting, ``n_estimators="auto"`` without combinations  1291  83
+Boosting, 500 trees (version 0.7)                       1154  115
+LightGBM                                                1147  117
+**Random forest, default** (honest classification)      1049  127
+ExtraTrees (scikit-learn)                               1010  132
+Random forest, adaptive leaves (version 0.7)            1008  133
+RandomForest (scikit-learn)                             1000  134
+======================================================  ====  ====
+
+Elo counts wins rather than their size, so the same changes weigh more here:
+``n_estimators="auto"`` beats 500 trees on 80% of the datasets (+137 Elo),
+and honest leaves beat adaptive ones on 66% (+41 Elo). With nothing but
+``fit(X, y)``, the booster matches a wrapper that stops it on the folds
+AutoGluon holds out, with the metric being scored (it wins 49% of the
+datasets against it).
+``cat_combinations="auto"`` adds 18 Elo: few datasets change, but on Amazon
+the error goes from 25% above CatBoost's (its largest win) to 4% below.
+CatBoost's remaining lead is on small datasets with few or no categorical
+features (polish_companies_bankruptcy, qsar-biodeg, maternal_health_risk,
+airfoil_self_noise, diabetes, blood-transfusion-service-center: 6% to 11%
+less error than Bamboo Forest), which none of the variants above changes.

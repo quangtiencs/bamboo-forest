@@ -260,13 +260,18 @@ PARAMS: dict[str, tuple[str, str]] = {
         "``count / largest count`` over the training rows (CatBoost's ``Counter``).",
     ),
     "cat_combinations": (
-        "{1, 2, 3, 4}",
-        "Largest number of categorical features combined into one: every subset of 2 "
-        "to ``cat_combinations`` categorical features also becomes one categorical "
-        "feature (the combinations seen in training), encoded by target statistics "
-        "(CatBoost's feature combinations, all formed before training). ``2`` adds "
-        "``p (p - 1) / 2`` statistics for ``p`` categorical features; ignored with "
-        "``cat_encoding='native'``.",
+        "{1, 2, 3, 4} or 'auto'",
+        "Categorical features combined into one categorical feature (the combinations "
+        "seen in training), encoded by target statistics (CatBoost's feature "
+        "combinations, all formed before training). An integer ``m``: every subset of "
+        "2 to ``m`` categorical features (``1``: none; ``2`` adds ``p (p - 1) / 2`` "
+        "statistics for ``p`` categorical features). ``'auto'`` (the default of "
+        "``BoostClassifier`` and ``BoostRegressor``): the features encoded by target "
+        "statistics only (above 16 categories with ``cat_encoding='auto'``), in "
+        "subsets of 2 up to the largest size (at most 4) that adds at most 256 "
+        "combinations; trees split on native features directly and find their "
+        "interactions. Ignored with ``cat_encoding='native'``. See "
+        ":doc:`/algorithms/defaults`.",
     ),
     "random_strength": (
         "float",

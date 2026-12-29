@@ -6,6 +6,7 @@ use bamboo_forest_core::distribution::Distribution;
 use bamboo_forest_core::io::Model;
 use bamboo_forest_core::metrics::{Metric, TrainingLog};
 use bamboo_forest_core::models::boosting::{BoostConfig, Booster, EvalSet};
+use bamboo_forest_core::models::cat_encoding::CatCombinations;
 use bamboo_forest_core::models::density::{DensityConfig, DensityModel};
 use bamboo_forest_core::models::embedding::{EmbeddingConfig, RandomTreesEmbedding};
 use bamboo_forest_core::models::forest::{ForestConfig, ForestTask, RandomForest};
@@ -346,14 +347,14 @@ fn booster_with_combinations_roundtrips_and_version_7_boosters_load() {
     .unwrap();
     let mut cfg = BoostConfig::default_for(Loss::SquaredError);
     cfg.n_iter = 10;
-    cfg.cat_combinations = 2;
+    cfg.cat_combinations = CatCombinations::UpTo(2);
     let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
     assert_eq!(m.cat_encoding.combinations.len(), 1);
     let back = Model::from_bytes(&Model::Boost(m.clone()).to_bytes()).unwrap();
     assert_eq!(back, Model::Boost(m.clone()));
     roundtrip(back);
     // Version 7 boosters end before the (empty) combination count.
-    cfg.cat_combinations = 1;
+    cfg.cat_combinations = CatCombinations::UpTo(1);
     let plain = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
     let (v8, plain) = as_version_10(Model::Boost(plain));
     let n = v8.len();

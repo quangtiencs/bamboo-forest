@@ -13,7 +13,7 @@ use crate::error::{BambooForestError, Result, ensure_param};
 use crate::metrics::{Metric, StopRule};
 use crate::models::arf::ArfConfig;
 use crate::models::boosting::{AUTO_MAX_ITER, BoostConfig, BoostingType, Sampling};
-use crate::models::cat_encoding::CatEncoding;
+use crate::models::cat_encoding::{CatCombinations, CatEncoding};
 use crate::models::causal::CausalConfig;
 use crate::models::density::{DensityConfig, LeafModel};
 use crate::models::embedding::EmbeddingConfig;
@@ -513,7 +513,15 @@ fn boost_config_for(p: &mut Params, loss: Loss, pointwise: bool) -> Result<Boost
             }
         },
         cat_prior_weight: p.f64("cat_prior_weight", d.cat_prior_weight)?,
-        cat_combinations: p.usize("cat_combinations", d.cat_combinations)?,
+        // "auto" (the default of pointwise losses) combines the features
+        // encoded by target statistics; an integer, every categorical feature.
+        cat_combinations: match p.get("cat_combinations").cloned() {
+            None if pointwise => CatCombinations::Auto,
+            None => d.cat_combinations,
+            Some(Value::Str(s)) if s == "auto" => CatCombinations::Auto,
+            Some(Value::Int(v)) if (1..=4).contains(&v) => CatCombinations::UpTo(v as usize),
+            Some(v) => return Err(invalid("cat_combinations", "1 to 4 or 'auto'", &v)),
+        },
         cat_priors: match p.opt_str("cat_priors")? {
             None => d.cat_priors.clone(),
             Some(text) => parse_f64_list("cat_priors", &text)?,
@@ -998,6 +1006,30 @@ mod tests {
             q.max_features("max_features", MaxFeatures::Sqrt).unwrap(),
             MaxFeatures::Sqrt
         );
+    }
+
+    #[test]
+    fn auto_combinations_for_pointwise_boosters_only() {
+        let combos = |json: &str, rank: bool| {
+            let mut p = Params::from_json(json).unwrap();
+            let cfg = if rank {
+                rank_config(&mut p)
+            } else {
+                boost_config(&mut p)
+            };
+            cfg.map(|c| c.cat_combinations)
+        };
+        assert_eq!(combos("{}", false).unwrap(), CatCombinations::Auto);
+        assert_eq!(combos("{}", true).unwrap(), CatCombinations::UpTo(1));
+        let auto = r#"{"cat_combinations": "auto"}"#;
+        assert_eq!(combos(auto, true).unwrap(), CatCombinations::Auto);
+        let three = r#"{"cat_combinations": 3}"#;
+        assert_eq!(combos(three, false).unwrap(), CatCombinations::UpTo(3));
+        for bad in ["0", "5", "\"all\"", "2.5"] {
+            let json = format!(r#"{{"cat_combinations": {bad}}}"#);
+            let err = combos(&json, false).unwrap_err().to_string();
+            assert!(err.contains("1 to 4 or 'auto'"), "{err}");
+        }
     }
 
     #[test]

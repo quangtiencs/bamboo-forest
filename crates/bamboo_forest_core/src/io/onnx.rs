@@ -133,7 +133,9 @@ fn target_statistics_nodes(
 ) -> Result<()> {
     if !enc.combinations.is_empty() {
         return Err(BambooForestError::Unsupported(
-            "ONNX export of categorical combinations (no ONNX operator looks up pairs of categories)".into(),
+            "ONNX export of categorical combinations (no ONNX operator looks up pairs of \
+             categories); fit with cat_combinations=1 to export"
+                .into(),
         ));
     }
     let n = specs.len();
