@@ -30,6 +30,17 @@ py_library(
     deps = ["@pypi//numpy"],
 )
 
+# The same package as plain files, for actions that run it in an environment of
+# their own (//benchmarks/tabarena:results).
+filegroup(
+    name = "package_files",
+    srcs = glob(["bamboo_forest/**/*.py"]) + glob(["bamboo_forest/_static/**"]) + [
+        "bamboo_forest/_core.pyi",
+        "bamboo_forest/py.typed",
+        ":core_extension",
+    ],
+)
+
 # Optional inputs and test oracles of python/tests (python/requirements.in).
 TEST_DEPS = [
     ":bamboo_forest",

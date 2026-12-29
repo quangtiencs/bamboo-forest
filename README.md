@@ -254,6 +254,16 @@ at 1/14 to 1/60 of its fit time:
 
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
 
+On [TabArena](https://tabarena.ai)-Lite (51 datasets, TabArena's protocol: 8-fold bagging,
+Elo calibrated so that scikit-learn's random forest scores 1000), the default booster and
+random forest, fitted with a plain `fit(X, y)`, take their place on the full leaderboard
+of default, tuned and ensembled methods. The other methods' results are TabArena's own;
+ours are rerun by `make tabarena` whenever the library changes
+([`benchmarks/tabarena/`](https://github.com/quangtiencs/bamboo-forest/tree/main/benchmarks/tabarena),
+raw numbers in [`tabarena.json`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/results/tabarena.json)):
+
+<p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_tabarena.png" alt="Bamboo Forest's defaults on the TabArena-Lite leaderboard"></p>
+
 In learning to rank (MSLR-WEB10K, 723k rows,
 [`benchmarks/ranking.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/ranking.py)),
 the default ranker reaches NDCG@10 0.504, level with XGBoost (0.504), LightGBM (0.503)

@@ -244,3 +244,9 @@ CatBoost's remaining lead is on small datasets with few or no categorical
 features (polish_companies_bankruptcy, qsar-biodeg, maternal_health_risk,
 airfoil_self_noise, diabetes, blood-transfusion-service-center: 6% to 11%
 less error than Bamboo Forest), which none of the variants above changes.
+
+The table is a snapshot of the comparison that chose the defaults. The
+README's chart places the current defaults on the full leaderboard:
+``make tabarena`` (``benchmarks/tabarena/``) reruns the default booster and
+random forest under the same protocol whenever the library changed, into
+``benchmarks/results/tabarena.json`` (ADR-43).

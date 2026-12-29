@@ -97,7 +97,8 @@ make lock         # re-lock python/requirements.in into python/requirements_lock
 make docs         # sphinx-build -W (warnings are errors) + sphinx doctest
 make wasm         # build crates/bamboo_forest_wasm -> js/wasm/bamboo_forest.wasm
 make bench        # rough core training timings
-make gallery      # redraw the README gallery from examples/features/plot_*.py
+make tabarena     # TabArena-Lite of the defaults (Bazel-cached; ~20 min after a library change)
+make gallery      # make tabarena, then redraw the README gallery from examples/features/plot_*.py
 make dist         # wheel + sdist + npm tarball in dist/, smoke-tested in clean environments
 make commits      # commit messages follow Conventional Commits (also part of make lint)
 make hooks        # install the commit-msg hook that runs the same check
@@ -119,7 +120,8 @@ Versions follow SemVer; before 1.0 a minor version may break the API.
    and add its `## [X.Y.Z] - date` section to `CHANGELOG.md`:
    `python3 scripts/release_notes.py --draft vX.Y.Z HEAD` drafts it from the commits;
    rewrite it for users (`make versions`, part of `make lint`, checks it exists).
-2. `make check test-release dist`, then commit `chore(release): vX.Y.Z` on `main`.
+2. `make gallery` (README figures; reruns TabArena-Lite when the library changed, ADR-43),
+   `make check test-release dist`, then commit `chore(release): vX.Y.Z` on `main`.
 3. Dry run: `gh workflow run release.yml` builds and smoke-tests every wheel, the
    sdist and the npm tarball without publishing.
 4. `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`: CI checks the tag
@@ -184,6 +186,9 @@ Examples: `feat(probreg): hurdle gamma and log-normal distributions`,
   catboost, lightgbm, xgboost, ngboost, econml, scikit-survival optional, only in benchmarks/; shapely,
   pyspark, pyarrow, dask[distributed,dataframe] and ray[data] only in tests and examples;
   onnxruntime in tests and examples; Spark tests skip without a Java runtime).
+- TabArena (`benchmarks/tabarena/` only): its own environment, locked by
+  `benchmarks/tabarena/requirements.txt` and synced by `make tabarena`, never a Bazel
+  or package dependency (ADR-43).
 
 ## Architecture rules
 

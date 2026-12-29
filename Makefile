@@ -14,9 +14,11 @@ JSDIR     := js
 # `bazel` should be bazelisk, which runs the version pinned in .bazelversion.
 BAZEL     ?= bazel
 BAZELFLAGS ?=
+# Environment of the TabArena benchmark (benchmarks/tabarena/requirements.txt).
+TABARENA_VENV := $(HOME)/.cache/bamboo_forest/tabarena-venv
 
 .PHONY: help setup dev wasm build fmt fmt-check lint typecheck test test-rust test-python test-js \
-        test-interop test-release test-counts docs docs-check check bench gallery dist clean commits versions hooks lock
+        test-interop test-release test-counts docs docs-check check bench tabarena gallery dist clean commits versions hooks lock
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -106,7 +108,16 @@ bench: ## Rough training timings of the core
 	cargo run --release -q --example bench -p bamboo_forest_core -- 500 30
 	cargo run --release -q --example bench -p bamboo_forest_core -- 50000 30
 
-gallery: ## Redraw the README gallery (examples/features/plot_*.py -> docs/_static/gallery/)
+tabarena: ## TabArena-Lite of the defaults -> benchmarks/results/tabarena.json (Bazel-cached; ~20 min on a change)
+	test -x $(TABARENA_VENV)/bin/python || $(UV) venv -q --python 3.12 $(TABARENA_VENV)
+	cmp -s benchmarks/tabarena/requirements.txt $(TABARENA_VENV)/requirements.txt || { \
+		$(UV) pip sync -q --python $(TABARENA_VENV)/bin/python benchmarks/tabarena/requirements.txt && \
+		cp benchmarks/tabarena/requirements.txt $(TABARENA_VENV)/requirements.txt; }
+	$(BAZEL) build $(BAZELFLAGS) //benchmarks/tabarena:results
+	cp -f bazel-bin/benchmarks/tabarena/tabarena.json benchmarks/results/tabarena.json
+	chmod u+w benchmarks/results/tabarena.json
+
+gallery: tabarena ## Redraw the README gallery (examples/features/plot_*.py -> docs/_static/gallery/)
 	cd examples/features && for f in plot_*.py; do ../../$(PY) $$f || exit 1; done
 
 dist: wasm ## Release artifacts in dist/ (wheel, sdist, npm tarball), smoke-tested in clean envs

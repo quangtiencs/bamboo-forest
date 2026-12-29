@@ -685,3 +685,29 @@ ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests, boos
    All three change the default models (a breaking change before 1.0, minor
    version): predictions differ from 0.7, the native format does not (version
    11).
+
+ADR-43 — TabArena-Lite in the README, rerun by Bazel when the library changes
+   The README places the default booster and random forest on the full
+   TabArena-Lite leaderboard (``benchmarks/results/tabarena.json``, drawn by
+   ``examples/features/plot_tabarena.py``). The other methods' results are
+   TabArena's own; ours come from ``benchmarks/tabarena/run.py``: AutoGluon
+   wrappers fitting the library defaults with a plain ``fit(X, y)``, under
+   TabArena's protocol (51 datasets, first split, 8-fold bagging).
+
+   The run is the Bazel target ``//benchmarks/tabarena:results``, whose
+   inputs are the built package (``//python:package_files``: the Python
+   sources and the extension) and the benchmark files. A change to any of
+   them reruns it (about 20 minutes on 8 cores); otherwise the result comes
+   from the disk cache (ADR-41). ``make tabarena`` builds it and copies the
+   result into the source tree, and ``make gallery``, which redraws the
+   README figures before a release, runs it first: the chart follows every
+   change of the algorithms, at no cost when there was none.
+
+   The target is not hermetic and stays out of ``//...`` (``manual``): it
+   needs the network (TabArena's results, OpenML's tasks, both cached under
+   the home directory) and an environment Bazel does not build, since
+   TabArena pins AutoGluon to a git commit and pulls torch.
+   ``benchmarks/tabarena/requirements.txt`` locks that environment;
+   ``make tabarena`` syncs it into ``~/.cache/bamboo_forest/tabarena-venv``
+   with ``uv`` and the action refuses to run on a different one. As an input
+   of the action, the lock also reruns the benchmark when it changes.

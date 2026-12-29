@@ -1,0 +1,28 @@
+# TabArena-Lite on the library's defaults (ADR-43). `make tabarena` syncs the
+# environment, builds this target and copies its output to
+# benchmarks/results/tabarena.json.
+#
+# The inputs are the built package (sources and extension) and the benchmark
+# files: the action reruns (about 20 minutes on 8 cores) only when one of them
+# changed and comes from the disk cache otherwise. Not part of //... (manual):
+# it needs the network for the TabArena and OpenML downloads and an
+# environment outside Bazel.
+genrule(
+    name = "results",
+    srcs = [
+        "run.py",
+        "wrappers.py",
+        "requirements.txt",
+        "//python:package_files",
+    ],
+    outs = ["tabarena.json"],
+    cmd = "$(location run.sh) $@ $(location run.py) $(location requirements.txt) " +
+          "$(locations //python:package_files)",
+    tags = [
+        "manual",
+        "no-remote",
+        "no-sandbox",
+        "requires-network",
+    ],
+    tools = ["run.sh"],
+)

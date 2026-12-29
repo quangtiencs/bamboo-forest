@@ -108,6 +108,9 @@ Implemented
   entry lists the examples that use it.
 * Default-parameter benchmark on twelve real datasets against scikit-learn, CatBoost,
   LightGBM, XGBoost and NGBoost (``benchmarks/real_data.py``), drawn in the README.
+* The default booster and random forest on the full TabArena-Lite leaderboard, drawn
+  in the README and rerun by Bazel whenever the library changed (``make tabarena``,
+  ADR-43).
 * Bazel build and tests with pinned toolchains and a local cache: one target per
   Rust, Python and JavaScript test file, clippy as a cached aspect (ADR-41).
 * Defaults chosen on the 51 datasets of TabArena-Lite (``benchmarks/defaults.py``,
