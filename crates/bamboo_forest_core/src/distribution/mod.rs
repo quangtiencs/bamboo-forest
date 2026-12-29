@@ -45,6 +45,38 @@ fn poisson_cdf(y: f64, lambda: f64) -> f64 {
     }
 }
 
+/// `P(Y <= y)` of a negative binomial with mean `mu` and size `r`.
+///
+/// The incomplete beta `I_x(r, y + 1)` differences log-gammas of size `r ln r`
+/// and keeps about `r ln r` ulps of error: 3e-4 at `r = 3e12` (a fitted
+/// `alpha` near 0, i.e. Poisson data). For large `r` and a first probability
+/// `P(0) = exp(-r log1p(mu / r))` that does not underflow, the pmf is summed
+/// by its recurrence `P(j + 1) = P(j) (j + r) / (j + 1) * mu / (r + mu)`
+/// instead, stopping past the mode once the terms no longer count.
+fn nbinom_cdf(y: f64, mu: f64, r: f64) -> f64 {
+    if y < 0.0 {
+        return 0.0;
+    }
+    let k = y.floor();
+    let log_p0 = -r * (mu / r).ln_1p();
+    if r <= 1e4 || log_p0 < -700.0 {
+        return beta_inc(r, k + 1.0, r / (r + mu));
+    }
+    let q = mu / (r + mu);
+    let mut term = log_p0.exp();
+    let mut sum = term;
+    let mut j = 0.0;
+    while j < k {
+        term *= (j + r) / (j + 1.0) * q;
+        j += 1.0;
+        sum += term;
+        if j > mu && term < 1e-17 * sum {
+            break;
+        }
+    }
+    sum.min(1.0)
+}
+
 /// `log P(N = λ + d)` of a Poisson rate `λ`, for real `d` and `λ` above ~1 000,
 /// in Loader's saddle-point form `-½ log 2πn - λ φ(n/λ - 1) - 1/12n` with
 /// `φ(x) = (1 + x) log(1 + x) - x`: the textbook `-λ + n log λ - log n!` loses
@@ -1217,14 +1249,7 @@ impl Distribution {
             }
             Self::Beta => beta_inc(e(t[0]), e(t[1]), y.clamp(0.0, 1.0)),
             Self::Poisson => poisson_cdf(y, e(t[0])),
-            Self::NegativeBinomial => {
-                if y < 0.0 {
-                    0.0
-                } else {
-                    let (mu, r) = (e(t[0]), 1.0 / e(t[1]));
-                    beta_inc(r, y.floor() + 1.0, r / (r + mu))
-                }
-            }
+            Self::NegativeBinomial => nbinom_cdf(y, e(t[0]), 1.0 / e(t[1])),
             Self::InverseGaussian => {
                 if y <= 0.0 {
                     0.0
@@ -1809,6 +1834,26 @@ mod tests {
         let mut g = [0.0];
         Distribution::Exponential.grad_interval(2.0, f64::INFINITY, &[0.5], &mut g);
         assert!((g[0] + 2.0 * (-0.5f64).exp()).abs() < 1e-8);
+    }
+
+    #[test]
+    fn negative_binomial_cdf_tends_to_poisson() {
+        // alpha -> 0 (r -> inf): the incomplete beta was 3e-4 off at r = 3e12.
+        let mu = 2.9_f64;
+        for alpha in [1e-13_f64, 1e-9] {
+            for k in [0.0, 2.0, 5.0, 12.0] {
+                let nb = Distribution::NegativeBinomial.cdf(k, &[mu.ln(), alpha.ln()]);
+                let po = poisson_cdf(k, mu);
+                assert!((nb - po).abs() < 1e-8 * po, "{alpha} {k}: {nb} vs {po}");
+            }
+        }
+        // Both formulas agree where they meet.
+        let r = 1.0001e4;
+        for k in [0.0, 3.0, 9.0] {
+            let sum = nbinom_cdf(k, mu, r);
+            let beta = beta_inc(r, k + 1.0, r / (r + mu));
+            assert!((sum - beta).abs() < 1e-10, "{k}: {sum} vs {beta}");
+        }
     }
 
     #[test]

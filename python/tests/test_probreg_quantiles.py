@@ -37,6 +37,9 @@ def _frozen(dist: str, params: dict[str, np.ndarray], i: int):
             return stats.poisson(p["rate"])
         case "negative_binomial":
             r = 1.0 / p["alpha"]
+            if r > 1e9:
+                # scipy's nbinom loses ~1e-5 there; the Poisson limit is off by ~mu^2 / r.
+                return stats.poisson(p["mu"])
             return stats.nbinom(r, r / (r + p["mu"]))
         case "inverse_gaussian":
             return stats.invgauss(p["mean"] / p["shape"], scale=p["shape"])

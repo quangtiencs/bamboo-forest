@@ -300,9 +300,14 @@ predicted distributions. The CDFs are closed-form or reduce to the regularized
 incomplete gamma :math:`P(a, x)` (gamma, Poisson, normal through
 :math:`\operatorname{erfc}(t) = Q(\tfrac12, t^2)`) and beta :math:`I_x(a, b)`
 (beta, Student-t, negative binomial) functions, computed in the core with series
-and Lentz continued fractions to about 1e-15. Quantiles are closed-form where
-possible (normal through Acklam's approximation refined by Newton steps,
-Laplace, logistic, exponential, Weibull and their log versions). Otherwise they
+and Lentz continued fractions to about 1e-15. The negative binomial with a size
+:math:`r = 1/\alpha` above :math:`10^4` sums its probabilities instead, from
+:math:`P(0) = e^{-r \log(1 + \mu/r)}`: :math:`I_x(r, k + 1)` takes differences
+of log-gammas of size :math:`r \log r` and was 3e-4 off at :math:`r = 3 \cdot
+10^{12}` (a fitted :math:`\alpha` near 0, i.e. Poisson data). Quantiles are
+closed-form where possible (normal through Acklam's approximation refined by
+Newton steps, Laplace, logistic, exponential, Weibull and their log versions).
+Otherwise they
 come from bisection on the log scale (gamma), the logit scale (beta) or the real
 line (Student-t). For counts the quantile is the smallest integer :math:`k` with
 :math:`P(Y \le k) \ge q`. Tests compare every distribution with
