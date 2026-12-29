@@ -74,6 +74,25 @@ VARIANTS: dict[str, tuple[str, dict[str, Any]]] = {
     "rf_honest_0.5_extra": ("rf", {"honest": True, "honest_fraction": 0.5, "splitter": "random"}),
     "rf_honest_0.2_oblique": ("rf", {"honest": True, "honest_fraction": 0.2, "oblique": True}),
     "rf_default": ("rf", {}),
+    "boost_500": ("boost", {"n_estimators": 500}),
+    "boost_random_strength": ("boost", {"n_estimators": 500, "random_strength": 1.0}),
+    "boost_ordered": ("boost", {"n_estimators": 500, "boosting_type": "ordered"}),
+    "boost_stop_0.08": (
+        "boost",
+        {"learning_rate": 0.08, "validation_fraction": 0.1, "early_stopping_rounds": 100,
+         "n_estimators": 5000},
+    ),
+    "boost_stop_0.04": (
+        "boost",
+        {"learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
+         "n_estimators": 5000},
+    ),
+    "boost_stop_0.04_refit": (
+        "boost",
+        {"learning_rate": 0.04, "validation_fraction": 0.1, "early_stopping_rounds": 200,
+         "n_estimators": 5000, "refit": 1.1},
+    ),
+    "boost_default": ("boost", {}),
 }  # fmt: skip
 
 LEARNING_RATES = (0.02, 0.04, 0.08, 0.16)
@@ -300,7 +319,7 @@ def report() -> None:
     for r in results["fits"]:
         err[(r["variant"], r["dataset"])].append(r["error"])
         sec[(r["variant"], r["dataset"])] += r["seconds"]
-    for ref, family in (("rf", "rf"),):
+    for ref, family in (("rf", "rf"), ("boost_500", "boost")):
         print(f"\nError ratio against {ref} (geometric mean over datasets)")
         print(f"{'variant':26s} {'all':>6s} {'bin':>6s} {'multi':>6s} {'reg':>6s} "
               f"{'W/L':>7s} {'time':>5s}")  # fmt: skip

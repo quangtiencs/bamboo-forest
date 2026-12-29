@@ -109,7 +109,9 @@ approximating them:
   leaves are honest on one machine, grows adaptive leaves instead;
 * ``binning="exact"`` (every distinct value of every row);
 * text and geographic features (feature pipelines);
-* ``validation_fraction`` (a held-out split of all rows: pass an eval set);
+* ``validation_fraction`` (a held-out split of all rows: pass an eval set).
+  For the same reason, boosters left at ``n_estimators="auto"`` stop early on
+  the eval set, or grow 500 trees without one, instead of holding rows out;
 * categories given as labels (strings): a vocabulary learned from a sample
   could miss some, so categorical features are integer codes, whose
   cardinality is taken over every row.

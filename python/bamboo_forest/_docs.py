@@ -278,8 +278,9 @@ PARAMS: dict[str, tuple[str, str]] = {
     "early_stopping_rounds": (
         "int or None",
         "Stop when the validation metrics have not improved for this many iterations "
-        "(which metrics: ``early_stopping_rule``; needs ``eval_set`` in ``fit`` or "
-        "``validation_fraction``). The model keeps the trees up to the first eval "
+        "(which metrics: ``early_stopping_rule``; needs ``eval_set`` in ``fit``, "
+        "``validation_fraction`` or ``n_estimators='auto'``, whose patience is 100 "
+        "when this is ``None``). The model keeps the trees up to the first eval "
         "metric's best iteration.",
     ),
     "early_stopping_rule": (

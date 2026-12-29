@@ -55,7 +55,29 @@ def test_validation_fraction():
     reg.fit(X, y)
     assert reg.n_trees_ < 2000
     with pytest.raises(ValueError, match="early_stopping_rounds"):
-        BoostRegressor(early_stopping_rounds=5).fit(X, y)
+        BoostRegressor(n_estimators=100, early_stopping_rounds=5).fit(X, y)
+
+
+def test_auto_number_of_trees():
+    X, y = make_friedman1(n_samples=1000, noise=3.0, random_state=0)
+    # Held-out rows choose the number of trees; the refit keeps no eval history.
+    reg = BoostRegressor(early_stopping_rounds=20).fit(X, y)
+    assert reg.get_params()["n_estimators"] == "auto"
+    assert 1 <= reg.n_trees_ < 1000
+    assert reg.best_iteration_ is None
+    assert "validation" not in reg.evals_result_
+    again = BoostRegressor(early_stopping_rounds=20, n_jobs=1).fit(X, y)
+    np.testing.assert_array_equal(reg.predict(X), again.predict(X))
+    # With validation data: early stopping on it, best iteration kept.
+    Xv, yv = make_friedman1(n_samples=300, noise=3.0, random_state=1)
+    ev = BoostRegressor(early_stopping_rounds=20).fit(X, y, eval_set=(Xv, yv))
+    assert ev.best_iteration_ is not None
+    assert ev.n_trees_ == ev.best_iteration_ + 1
+    # Classification holds out every class; tiny data grows a fixed 500.
+    Xc, yc = make_classification(n_samples=600, weights=[0.9], random_state=0)
+    clf = BoostClassifier().fit(Xc, yc)
+    assert 1 <= clf.n_trees_ <= 5000
+    assert BoostClassifier().fit(Xc[:150], yc[:150]).n_trees_ == 500
 
 
 @pytest.mark.parametrize(

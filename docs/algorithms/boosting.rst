@@ -155,8 +155,13 @@ Defaults
 --------
 
 CatBoost's: oblivious trees of depth 6, ``l2_reg=3``, 254 bins, 80% row
-subsampling, learning rate 0.08 for 500 iterations. ``growth="leafwise"`` with
-``max_leaf_nodes=31`` grows unbalanced trees instead.
+subsampling, learning rate 0.08. ``growth="leafwise"`` with
+``max_leaf_nodes=31`` grows unbalanced trees instead. The number of trees is
+chosen from the data (``n_estimators="auto"``): early stopping on 10% of the
+rows held out, then a refit on every row with 1.1 times the best number of
+trees, or early stopping on the eval set when one is given. On the 51 datasets
+of TabArena-Lite this removes 3.9% of the error of a fixed 500 trees for 1.2
+times the fit time (:doc:`defaults`).
 
 CatBoost picks its learning rate from the data size. We compared both choices
 over 500 iterations (``benchmarks/compare.py`` problems, 25% held out):
@@ -173,9 +178,9 @@ regression 100 000 (R²)    0.9587     0.9594               0.9585 (0.142)
 =========================  =========  ===================  ==============================
 
 Given the same rate, the two libraries match. The size-dependent rate only
-pays off on the largest classification problem, so the fixed default stays.
-For large data, raise ``learning_rate`` or ``n_estimators`` (with early
-stopping).
+pays off on the largest classification problem. On TabArena-Lite, the number
+of trees a dataset wants does not follow its size either (:doc:`defaults`), so
+the rate stays fixed and the number of trees is measured instead.
 
 Row sampling
 ------------

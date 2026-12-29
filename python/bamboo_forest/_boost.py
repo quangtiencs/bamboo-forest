@@ -31,6 +31,19 @@ _LOSS_OVERRIDE_REG = (
 _LOSS_OVERRIDE_CLF = ("{'log_loss'}", "Training loss: binary or multinomial cross-entropy.")
 
 
+_N_ESTIMATORS_AUTO = (
+    "int or 'auto'",
+    "Number of boosting iterations (trees). ``'auto'`` chooses it from the data: "
+    "boosting stops early on ``eval_set`` (or ``validation_fraction``) and keeps the "
+    "best iteration; without validation data it stops early on 10% of the rows "
+    "held out (stratified by class), then refits on every row with 1.1 times the "
+    "best number of trees. At most 5000 trees; below 200 rows, 500. The patience "
+    "is ``early_stopping_rounds`` (default 100); an ``early_stopping`` function "
+    "runs on the held-out rows. ``n_trees_`` gives the number grown. See "
+    ":doc:`/algorithms/defaults`.",
+)
+
+
 class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
     _kind: ClassVar[str] = "boost"
     _rename: ClassVar[dict[str, str]] = {"n_estimators": "n_iter", "max_leaf_nodes": "max_leaves"}
@@ -45,6 +58,7 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
     tweedie_power: float
     validation_fraction: float | None
     early_stopping_rounds: int | None
+    n_estimators: int | str
     random_state: Any
 
     def _loss_param(self) -> float | None:
@@ -77,8 +91,14 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
             yv = encode_y(np.asarray(yv), fitting=False)
             wv = None if len(eval_set) == 2 else check_sample_weight(eval_set[2], len(yv))
             eval_data = (to_core_columns(Xv, self._schema), np.asarray(yv, dtype=np.float64), wv)
-        if self.early_stopping_rounds is not None and eval_data is None:
-            raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
+        if (
+            self.early_stopping_rounds is not None
+            and eval_data is None
+            and self.n_estimators != "auto"
+        ):
+            raise ValueError(
+                "early_stopping_rounds needs eval_set, validation_fraction or n_estimators='auto'"
+            )
         extra = self._core_extra(len(y), 0.0)
         self._fit_core(columns, np.asarray(y, dtype=np.float64), sample_weight, extra, eval_data)
 
@@ -118,12 +138,13 @@ class _BaseBoost(LeavesMixin, ShapMixin, BambooForestEstimator):
 
 @document(
     "Gradient boosting regressor.",
-    overrides={"loss": _LOSS_OVERRIDE_REG},
+    overrides={"loss": _LOSS_OVERRIDE_REG, "n_estimators": _N_ESTIMATORS_AUTO},
     extra="""
     Notes
     -----
     Defaults follow CatBoost: symmetric (oblivious) trees of depth 6, L2 leaf
-    regularisation 3, 254 quantile bins, 80% row subsampling.
+    regularisation 3, 254 quantile bins, 80% row subsampling. The number of
+    trees is chosen from the data (``n_estimators='auto'``).
     """,
 )
 class BoostRegressor(_BaseBoost):
@@ -135,7 +156,7 @@ class BoostRegressor(_BaseBoost):
         self,
         loss: str = "squared_error",
         *,
-        n_estimators: int = 500,
+        n_estimators: int | str = "auto",
         learning_rate: float = 0.08,
         growth: str = "oblivious",
         oblique: bool = False,
@@ -316,7 +337,7 @@ class BoostRegressor(_BaseBoost):
 
 @document(
     "Gradient boosting classifier; binary and multiclass.",
-    overrides={"loss": _LOSS_OVERRIDE_CLF},
+    overrides={"loss": _LOSS_OVERRIDE_CLF, "n_estimators": _N_ESTIMATORS_AUTO},
     extra="""
     Notes
     -----
@@ -332,7 +353,7 @@ class BoostClassifier(_BaseBoost):
         self,
         loss: str = "log_loss",
         *,
-        n_estimators: int = 500,
+        n_estimators: int | str = "auto",
         learning_rate: float = 0.08,
         growth: str = "oblivious",
         oblique: bool = False,
@@ -638,6 +659,13 @@ def ranking_score(
 @document(
     "Gradient boosting for learning to rank.",
     overrides={
+        "n_estimators": (
+            "int or 'auto'",
+            "Number of boosting iterations (trees). ``'auto'`` chooses it from the data "
+            "as :class:`BoostRegressor` does, holding out 10% of the query groups whole "
+            "when there is no validation data (not yet the default: it was not "
+            "measured on ranking datasets).",
+        ),
         "loss": (
             "{'yetirank', 'lambdarank', 'pairwise', 'xendcg', 'query_rmse', 'query_softmax'}",
             "Ranking loss: ``'yetirank'`` (pairwise logistic loss on neighbours of "
@@ -684,7 +712,7 @@ class BoostRanker(_BaseBoost):
         self,
         loss: str = "yetirank",
         *,
-        n_estimators: int = 500,
+        n_estimators: int | str = 500,
         learning_rate: float = 0.08,
         growth: str = "oblivious",
         oblique: bool = False,
@@ -855,8 +883,14 @@ class BoostRanker(_BaseBoost):
             wv = None if len(eval_set) == 3 else check_sample_weight(eval_set[3], len(yv))
             eval_data = (to_core_columns(Xv, self._schema), yv, wv)
             eval_group = group_ids(eval_set[2], len(yv))
-        if self.early_stopping_rounds is not None and eval_data is None:
-            raise ValueError("early_stopping_rounds needs eval_set or validation_fraction")
+        if (
+            self.early_stopping_rounds is not None
+            and eval_data is None
+            and self.n_estimators != "auto"
+        ):
+            raise ValueError(
+                "early_stopping_rounds needs eval_set, validation_fraction or n_estimators='auto'"
+            )
         self._fit_core(
             columns,
             y,

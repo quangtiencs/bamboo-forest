@@ -477,7 +477,12 @@ fn fit_inner(
 ) -> Result<Model> {
     let mut cfg = Config::parse(&plan.kind, &plan.params)?;
     match &mut cfg {
-        Config::Boost(c) => c.stop_hook = opts.stop.clone(),
+        Config::Boost(c) => {
+            // Rows cannot be held out across workers: an automatic number of
+            // trees stops early on the eval set, or falls back to a fixed one.
+            **c = c.without_holdout(eval.is_some());
+            c.stop_hook = opts.stop.clone();
+        }
         Config::Forest(..) if opts.stop.is_some() => {
             return Err(BambooForestError::InvalidParameter(
                 "random forests do not stop early (early_stopping is for boosting)".into(),

@@ -111,7 +111,9 @@ Implemented
 * Bazel build and tests with pinned toolchains and a local cache: one target per
   Rust, Python and JavaScript test file, clippy as a cached aspect (ADR-41).
 * Defaults chosen on the 51 datasets of TabArena-Lite (``benchmarks/defaults.py``,
-  ADR-42): classification forests with honest leaves; :doc:`../algorithms/defaults`.
+  ADR-42): classification forests with honest leaves, boosters that choose their
+  number of trees (early stopping on held-out rows, then a refit on every row);
+  :doc:`../algorithms/defaults`.
 
 Planned
 -------
@@ -124,11 +126,10 @@ Trees / boosting
    tree (CatBoost's default and 4-way static combinations are level on
    Amazon, AUC 0.8804 against 0.8801, but with pairs only CatBoost leads, 0.879
    against 0.875, and it is 3 to 4 times slower; see :doc:`../algorithms/boosting`);
-   a size-dependent
-   default learning rate
-   (CatBoost's log-linear rule was tried: no consistent gain, so the default
-   stays 0.08); faster oblivious levels
-   (histogram pooling).
+   faster oblivious levels
+   (histogram pooling); an automatic number of trees for ``BoostRanker`` and
+   ``ProbabilisticRegressor`` once measured on ranking and distributional
+   datasets (ADR-42).
 Distributed fits
    A ``pyspark.ml`` Estimator / Model wrapper for ML pipelines; Ray tasks
    placed next to the blocks they read; vector and tensor columns for Dask and

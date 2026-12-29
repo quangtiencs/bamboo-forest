@@ -168,10 +168,37 @@ fn mvs_keep(score: &[f64], mut sorted: Vec<f64>, subsample: f64) -> Vec<f64> {
     score.iter().map(|s| (s / mu).min(1.0)).collect()
 }
 
+/// Largest number of trees an [`BoostConfig::auto_iterations`] fit grows
+/// before it stops early.
+pub const AUTO_MAX_ITER: usize = 5000;
+/// Number of trees of an [`BoostConfig::auto_iterations`] fit that has no
+/// held-out rows to stop on (too few rows, or a distributed fit without an
+/// eval set).
+pub const AUTO_FALLBACK_ITER: usize = 500;
+/// Fraction of the rows an [`BoostConfig::auto_iterations`] fit holds out.
+pub const AUTO_VALIDATION_FRACTION: f64 = 0.1;
+/// The refit on every row grows this many times the best number of trees
+/// found on the other rows (it sees `1 / (1 - fraction)` times as many rows).
+pub const AUTO_REFIT_FACTOR: f64 = 1.1;
+/// Default patience of an [`BoostConfig::auto_iterations`] fit.
+pub const AUTO_EARLY_STOPPING_ROUNDS: usize = 100;
+/// Below this many rows an [`BoostConfig::auto_iterations`] fit holds no rows
+/// out and grows [`AUTO_FALLBACK_ITER`] trees.
+pub const AUTO_MIN_ROWS: usize = 200;
+
 /// Boosting hyper-parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoostConfig {
+    /// Number of trees (iterations), or the most trees when
+    /// `auto_iterations` holds.
     pub n_iter: usize,
+    /// Choose the number of trees from the data (`docs/algorithms/defaults.rst`):
+    /// stop early on the eval set and keep the best iteration; without an eval
+    /// set, stop early on [`AUTO_VALIDATION_FRACTION`] of the rows held out
+    /// (stratified by class, or whole query groups), then refit on every row
+    /// with [`AUTO_REFIT_FACTOR`] times the best number of trees. The patience
+    /// is `early_stopping_rounds`, by default [`AUTO_EARLY_STOPPING_ROUNDS`].
+    pub auto_iterations: bool,
     pub learning_rate: f64,
     pub loss: Loss,
     pub tree: TreeConfig,
@@ -224,7 +251,8 @@ impl BoostConfig {
     /// CatBoost-like defaults for a loss.
     pub fn default_for(loss: Loss) -> Self {
         Self {
-            n_iter: 500,
+            n_iter: AUTO_FALLBACK_ITER,
+            auto_iterations: false,
             learning_rate: 0.08,
             loss,
             tree: TreeConfig {
@@ -300,6 +328,85 @@ fn add_tree_binned(
         let start = ci * 4096;
         tree.add_binned(bins, |j| start + j, chunk);
     });
+}
+
+impl BoostConfig {
+    /// The configuration of an [`Self::auto_iterations`] fit that holds no rows
+    /// out: early stopping on the eval set when there is one (`has_eval`),
+    /// else [`AUTO_FALLBACK_ITER`] trees. Other configurations are unchanged.
+    pub fn without_holdout(&self, has_eval: bool) -> Self {
+        let mut cfg = self.clone();
+        if cfg.auto_iterations {
+            cfg.auto_iterations = false;
+            if has_eval {
+                cfg.early_stopping_rounds = Some(
+                    cfg.early_stopping_rounds
+                        .unwrap_or(AUTO_EARLY_STOPPING_ROUNDS),
+                );
+            } else {
+                cfg.n_iter = cfg.n_iter.min(AUTO_FALLBACK_ITER);
+                cfg.early_stopping_rounds = None;
+            }
+        }
+        cfg
+    }
+}
+
+/// Rows held out by an `auto_iterations` fit (sorted), the others training:
+/// [`AUTO_VALIDATION_FRACTION`] of every class for classification losses
+/// (none of a class with one row), of the query groups for ranking losses,
+/// else of the rows. `None` when there are too few rows to hold any out.
+fn holdout_rows(
+    y: &[f64],
+    group: Option<&[u64]>,
+    loss: Loss,
+    n: usize,
+    seed: u64,
+) -> Option<(Vec<usize>, Vec<usize>)> {
+    if n < AUTO_MIN_ROWS {
+        return None;
+    }
+    let mut rng = Rng::new(seed ^ 0x5851_F42D_4C95_7F2D);
+    let take = |count: usize| (count as f64 * AUTO_VALIDATION_FRACTION).round() as usize;
+    let mut held = vec![false; n];
+    if let (true, Some(ids)) = (loss.is_ranking(), group) {
+        let mut groups: Vec<u64> = ids.to_vec();
+        groups.sort_unstable();
+        groups.dedup();
+        rng.shuffle(&mut groups);
+        let k = take(groups.len()).min(groups.len().saturating_sub(1));
+        let chosen: std::collections::HashSet<u64> = groups[..k].iter().copied().collect();
+        for (i, g) in ids.iter().enumerate() {
+            held[i] = chosen.contains(g);
+        }
+    } else if loss.is_classification() {
+        let mut by_class: std::collections::BTreeMap<u64, Vec<usize>> = Default::default();
+        for (i, &v) in y.iter().enumerate() {
+            by_class.entry(v.to_bits()).or_default().push(i);
+        }
+        for rows in by_class.values_mut() {
+            rng.shuffle(rows);
+            let k = take(rows.len()).min(rows.len() - 1);
+            for &i in &rows[..k] {
+                held[i] = true;
+            }
+        }
+    } else {
+        let mut rows: Vec<usize> = (0..n).collect();
+        rng.shuffle(&mut rows);
+        for &i in &rows[..take(n)] {
+            held[i] = true;
+        }
+    }
+    let (val, train): (Vec<usize>, Vec<usize>) = (0..n).partition(|&i| held[i]);
+    (!val.is_empty() && !train.is_empty()).then_some((train, val))
+}
+
+/// Values of `rows` of a row-major matrix with `width` values per row.
+fn take_rows<T: Copy>(values: &[T], rows: &[usize], width: usize) -> Vec<T> {
+    rows.iter()
+        .flat_map(|&i| values[i * width..(i + 1) * width].iter().copied())
+        .collect()
 }
 
 /// Validate the parameters every fit checks first.
@@ -1051,6 +1158,74 @@ impl Booster {
         eval: Option<EvalSet<'_, '_>>,
         cfg: &BoostConfig,
     ) -> Result<Self> {
+        if !cfg.auto_iterations {
+            return Self::fit_fixed(ds, y, group, sample_weight, eval, cfg);
+        }
+        validate_config(cfg)?;
+        let n = ds.n_rows();
+        let tw = cfg.loss.target_width();
+        // Weights are checked on every row, so that a problem is not reported
+        // as one of the held-out rows.
+        crate::data::check_sample_weight(sample_weight, n, "sample_weight")?;
+        let positive =
+            |rows: &[usize]| sample_weight.is_none_or(|w| rows.iter().any(|&i| w[i] > 0.0));
+        let split = match (&eval, group) {
+            (None, Some(ids)) if ids.len() != n => None, // reported by the fit
+            (None, _) if y.len() == n * tw => holdout_rows(y, group, cfg.loss, n, cfg.seed)
+                .filter(|(train, val)| positive(train) && positive(val)),
+            _ => None,
+        };
+        let Some((train, val)) = split else {
+            let fixed = cfg.without_holdout(eval.is_some());
+            return Self::fit_fixed(ds, y, group, sample_weight, eval, &fixed);
+        };
+        // Choose the number of trees on the held-out rows ...
+        let search = cfg.without_holdout(true);
+        let (train_x, val_x) = (ds.take_rows(&train), ds.take_rows(&val));
+        let (train_ds, val_ds) = (train_x.dataset(), val_x.dataset());
+        let (y_train, y_val) = (take_rows(y, &train, tw), take_rows(y, &val, tw));
+        let (w_train, w_val) = match sample_weight {
+            Some(w) => (Some(take_rows(w, &train, 1)), Some(take_rows(w, &val, 1))),
+            None => (None, None),
+        };
+        let (g_train, g_val) = match group {
+            Some(g) => (Some(take_rows(g, &train, 1)), Some(take_rows(g, &val, 1))),
+            None => (None, None),
+        };
+        let held_out = Self::fit_fixed(
+            &train_ds,
+            &y_train,
+            g_train.as_deref(),
+            w_train.as_deref(),
+            Some(EvalSet {
+                data: &val_ds,
+                y: &y_val,
+                sample_weight: w_val.as_deref(),
+                group: g_val.as_deref(),
+            }),
+            &search,
+        )?;
+        drop((train_x, val_x));
+        // ... then grow a little more of them on every row.
+        let best = held_out.best_iteration.unwrap_or(held_out.trees.len() - 1) + 1;
+        let mut refit = cfg.clone();
+        refit.auto_iterations = false;
+        refit.early_stopping_rounds = None;
+        refit.stop_hook = None;
+        refit.n_iter = ((best as f64 * AUTO_REFIT_FACTOR).ceil() as usize).clamp(1, cfg.n_iter);
+        Self::fit_fixed(ds, y, group, sample_weight, None, &refit)
+    }
+
+    /// [`Self::fit_grouped`] with a fixed number of trees (`auto_iterations`
+    /// is ignored).
+    fn fit_fixed(
+        ds: &Dataset<'_>,
+        y: &[f64],
+        group: Option<&[u64]>,
+        sample_weight: Option<&[f64]>,
+        eval: Option<EvalSet<'_, '_>>,
+        cfg: &BoostConfig,
+    ) -> Result<Self> {
         validate_config(cfg)?;
         let n = ds.n_rows();
         ensure_data!(n > 0, "empty dataset");
@@ -1428,6 +1603,120 @@ impl Booster {
 mod tests {
     use super::*;
     use crate::objective::rank::RankLoss;
+
+    #[test]
+    fn holdout_rows_stratify_classes_and_keep_query_groups_whole() {
+        // 900 rows of class 0, 100 of class 1, one of class 2.
+        let y: Vec<f64> = (0..1001)
+            .map(|i| match i {
+                1000 => 2.0,
+                i if i % 10 == 0 => 1.0,
+                _ => 0.0,
+            })
+            .collect();
+        let (train, val) =
+            holdout_rows(&y, None, Loss::MultiLogLoss { n_classes: 3 }, 1001, 3).unwrap();
+        assert_eq!(train.len() + val.len(), 1001);
+        let count = |rows: &[usize], c: f64| rows.iter().filter(|&&i| y[i] == c).count();
+        assert_eq!(
+            (count(&val, 0.0), count(&val, 1.0), count(&val, 2.0)),
+            (90, 10, 0)
+        );
+        assert!(val.windows(2).all(|w| w[0] < w[1]));
+        // The same seed holds out the same rows.
+        assert_eq!(
+            holdout_rows(&y, None, Loss::MultiLogLoss { n_classes: 3 }, 1001, 3)
+                .unwrap()
+                .1,
+            val
+        );
+        // Ranking: whole groups of 7 rows.
+        let ids: Vec<u64> = (0..700).map(|i| (i / 7) as u64).collect();
+        let r = Loss::Rank(RankLoss::parse("yetirank").unwrap());
+        let (_, val) = holdout_rows(&vec![0.0; 700], Some(&ids), r, 700, 1).unwrap();
+        assert_eq!(val.len(), 70);
+        assert!(
+            val.chunks(7)
+                .all(|g| g.iter().all(|&i| ids[i] == ids[g[0]]))
+        );
+        // Too few rows: none held out.
+        assert!(holdout_rows(&y[..100], None, Loss::BinaryLogLoss, 100, 0).is_none());
+    }
+
+    #[test]
+    fn auto_iterations_stop_on_held_out_rows_then_refit() {
+        let mut rng = Rng::new(4);
+        let n = 1500;
+        let mut x = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..n {
+            let row: Vec<f64> = (0..4).map(|_| rng.next_f64()).collect();
+            // Mostly noise: few trees are worth growing.
+            y.push(row[0] + 2.0 * rng.normal());
+            x.extend(row);
+        }
+        let ds = Dataset::from_row_major_f64(&x, n, 4).unwrap();
+        let mut cfg = BoostConfig::default_for(Loss::SquaredError);
+        cfg.auto_iterations = true;
+        cfg.n_iter = AUTO_MAX_ITER;
+        cfg.early_stopping_rounds = Some(30);
+        let m = Booster::fit(&ds, &y, None, None, &cfg).unwrap();
+        // The refit has no eval set; its size is 1.1 times the best size of a
+        // fit on the 90% kept rows, stopped on the other 10%.
+        assert_eq!(m.best_iteration, None);
+        let (train, val) = holdout_rows(&y, None, cfg.loss, n, cfg.seed).unwrap();
+        let (tx, vx) = (ds.take_rows(&train), ds.take_rows(&val));
+        let mut search = cfg.clone();
+        search.auto_iterations = false;
+        let held_out = Booster::fit(
+            &tx.dataset(),
+            &take_rows(&y, &train, 1),
+            None,
+            Some(EvalSet {
+                data: &vx.dataset(),
+                y: &take_rows(&y, &val, 1),
+                sample_weight: None,
+                group: None,
+            }),
+            &search,
+        )
+        .unwrap();
+        let best = held_out.best_iteration.unwrap() + 1;
+        assert!(best < 300, "{best}");
+        assert_eq!(
+            m.trees.len(),
+            (best as f64 * AUTO_REFIT_FACTOR).ceil() as usize
+        );
+        // Deterministic and independent of the number of threads.
+        cfg.n_jobs = 1;
+        assert_eq!(Booster::fit(&ds, &y, None, None, &cfg).unwrap(), m);
+        // With an eval set: early stopping on it, no refit.
+        let ev = EvalSet {
+            data: &ds,
+            y: &y,
+            sample_weight: None,
+            group: None,
+        };
+        let e = Booster::fit(&ds, &y, None, Some(ev), &cfg).unwrap();
+        assert_eq!(e.trees.len(), e.best_iteration.unwrap() + 1);
+        // Too few rows: a fixed number of trees.
+        let small = Dataset::from_row_major_f64(&x[..4 * 150], 150, 4).unwrap();
+        let s = Booster::fit(&small, &y[..150], None, None, &cfg).unwrap();
+        assert_eq!(s.trees.len(), AUTO_FALLBACK_ITER);
+        // So do held-out rows of zero weight; bad weights name every row.
+        let mut w = vec![1.0; n];
+        for &i in &val {
+            w[i] = 0.0;
+        }
+        let z = Booster::fit(&ds, &y, Some(&w), None, &cfg).unwrap();
+        assert_eq!(z.trees.len(), AUTO_FALLBACK_ITER);
+        w[val[0]] = -1.0;
+        let err = Booster::fit(&ds, &y, Some(&w), None, &cfg).unwrap_err();
+        assert!(
+            err.to_string().starts_with("invalid data: sample_weight"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn random_strength_is_deterministic_and_changes_splits() {

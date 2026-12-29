@@ -41,12 +41,14 @@ times passed as ``y`` (average treatment effects are offered in Python only).
 The ``"target_encoder"`` kind gives ordered target statistics through the
 ``"transform"`` and ``"ordered"`` views.
 
-There is no eval set in JavaScript, hence no early stopping. Defaults are the
-core's, so a ``"forest"`` classifier has honest leaves (see
-:doc:`/algorithms/defaults`). For ``"probreg"`` they differ: the Python
-estimator holds out 10% of the rows (from 500 rows on) and stops early within
-up to 1000 iterations, while a JavaScript fit runs the core's 500 iterations on
-every row. Set ``n_iter`` to choose.
+There is no eval set in JavaScript. Defaults are the core's, so a ``"boost"``
+fit chooses its number of trees as in Python (``n_iter: "auto"``: early
+stopping on 10% of the rows held out, then a refit on every row; see
+:doc:`/algorithms/defaults`), and a ``"forest"`` classifier has honest leaves.
+For ``"probreg"`` they differ: the Python estimator holds out 10% of the rows
+(from 500 rows on) and stops early within up to 1000 iterations, while a
+JavaScript fit runs the core's 500 iterations on every row. Set ``n_iter`` to
+choose.
 
 Text columns go next to the numeric matrix as ``{ x, texts }`` (one array of
 strings or ``null`` per column) and are turned into features by a ``text``

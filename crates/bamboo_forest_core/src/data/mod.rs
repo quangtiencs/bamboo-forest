@@ -554,6 +554,62 @@ impl<'a> Dataset<'a> {
         }
         Ok(())
     }
+
+    /// Copy the feature columns of `rows` (in that order); text columns are not
+    /// copied. Categories keep their cardinality, so the copy has this
+    /// dataset's schema; numbers are stored as `f64`.
+    pub fn take_rows(&self, rows: &[usize]) -> RowSubset {
+        let columns = self
+            .columns
+            .iter()
+            .map(|c| match c {
+                ColumnData::Numerical(v) => {
+                    OwnedColumn::Numerical(rows.iter().map(|&i| v.get(i)).collect())
+                }
+                ColumnData::Categorical(v) => OwnedColumn::Categorical(
+                    rows.iter()
+                        .map(|&i| v.get(i).map_or(-1, |code| code as i32))
+                        .collect(),
+                    v.cardinality,
+                ),
+            })
+            .collect();
+        RowSubset {
+            names: self.names.clone(),
+            columns,
+        }
+    }
+}
+
+/// Owned copies of some rows of a dataset (see [`Dataset::take_rows`]).
+#[derive(Debug, Clone)]
+pub struct RowSubset {
+    names: Vec<String>,
+    columns: Vec<OwnedColumn>,
+}
+
+#[derive(Debug, Clone)]
+enum OwnedColumn {
+    Numerical(Vec<f64>),
+    Categorical(Vec<i32>, u32),
+}
+
+impl RowSubset {
+    /// A dataset viewing the copied rows.
+    pub fn dataset(&self) -> Dataset<'_> {
+        let mut ds = Dataset::new();
+        for (name, c) in self.names.iter().zip(&self.columns) {
+            let column = match c {
+                OwnedColumn::Numerical(v) => ColumnData::Numerical(NumericView::from_f64(v)),
+                OwnedColumn::Categorical(v, card) => {
+                    ColumnData::Categorical(CategoricalView::from_i32(v, *card))
+                }
+            };
+            ds.push(name.clone(), column)
+                .expect("copied columns have equal lengths");
+        }
+        ds
+    }
 }
 
 #[cfg(test)]
@@ -615,5 +671,32 @@ mod tests {
         assert_eq!(v.get(1), None);
         assert_eq!(v.get(2), None);
         assert_eq!(v.get(3), Some(2));
+    }
+
+    #[test]
+    fn take_rows_copies_values_and_keeps_the_schema() {
+        let num = [1.0f32, f32::NAN, 3.0, 4.0];
+        let codes = [0i32, 5, -1, 2];
+        let mut ds = Dataset::new();
+        ds.push("x", ColumnData::Numerical(NumericView::from_f32(&num)))
+            .unwrap();
+        ds.push(
+            "c",
+            ColumnData::Categorical(CategoricalView::from_i32(&codes, 3)),
+        )
+        .unwrap();
+        let text = TextBuffer::from_values([Some("a"), None, Some("b"), Some("c")]);
+        ds.push_text("t", text.view()).unwrap();
+        let sub = ds.take_rows(&[3, 1, 0]);
+        let d = sub.dataset();
+        assert_eq!(d.n_rows(), 3);
+        assert_eq!(d.specs(), ds.specs());
+        assert!(d.texts().is_empty());
+        assert_eq!(d.column(0).value(0), 4.0);
+        assert!(d.column(0).value(1).is_nan());
+        // Codes out of range are missing, as in the source.
+        assert!(d.column(1).value(1).is_nan());
+        assert_eq!(d.column(1).value(0), 2.0);
+        assert_eq!(d.column(1).value(2), 0.0);
     }
 }

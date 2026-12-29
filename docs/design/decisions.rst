@@ -627,12 +627,13 @@ ADR-41 — Bazel builds and tests every target, cached locally
    ``make bench`` (comparable timings). The core keeps zero dependencies:
    Bazel rulesets are build tools, not crates.
 
-ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests
+ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests, boosters that count their trees
    Defaults are chosen on the 51 datasets of TabArena-Lite
    (``benchmarks/defaults.py``, :doc:`../algorithms/defaults`), by the geometric
-   mean of error ratios over datasets with TabArena's metrics. One default
-   comes out of it for forests; the other candidates (extra trees, oblique
-   splits, larger leaves, fewer features) gained less or nothing, cost
+   mean of error ratios over datasets with TabArena's metrics. Two defaults
+   come out of it; the other candidates (extra trees, oblique splits, larger
+   leaves, fewer features, split-score noise, ordered boosting, a learning
+   rate that grows with the data as CatBoost's) gained less or nothing, cost
    features, or both, and stay options.
 
    Classification forests have honest leaves, 20% of each tree's rows held
@@ -647,6 +648,26 @@ ADR-42 — Defaults chosen on TabArena-Lite: honest classification forests
    leaves are the density's support. ``honest=False`` restores scikit-learn's
    forests.
 
-   This changes the default classifiers (a breaking change before 1.0, minor
+   Boosters choose their number of trees (``n_iter`` absent, ``null`` or
+   ``"auto"``; Python ``n_estimators="auto"``): early stopping on 10% of the
+   rows held out (stratified by class, whole query groups for ranking), then a
+   refit on every row with 1.1 times the best number of trees; with an eval
+   set, early stopping on it and the best iteration kept. 3.9% less error
+   than 500 trees, at 1.2 times the fit time. The best budget (learning rate
+   times trees) spans less than 1 to over 200 across datasets and does not
+   follow their size, so no fixed number of trees nor size-dependent rate
+   can find it. The holdout lives in the core (``Booster::fit_grouped`` copies
+   the two parts of the rows with ``Dataset::take_rows``, as ``float64``: the
+   one exception to rule 2, for the search only), so JavaScript fits get it
+   too and the target statistics of categorical features are refitted on the
+   kept rows. The learning rate stays 0.08: 0.04 adds 0.7% at 3.4
+   times the cost. Fewer than 200 rows, and distributed fits without an eval
+   set, grow a fixed 500 trees. ``BoostConfig::default_for`` keeps a fixed
+   number of trees (``auto_iterations: false``); the parameter parser applies
+   the automatic default for pointwise losses only, since no ranking dataset
+   was measured (``BoostRanker`` keeps 500 trees and accepts ``"auto"``).
+   ``ProbabilisticRegressor`` keeps its own Python-side early stopping.
+
+   Both change the default models (a breaking change before 1.0, minor
    version): predictions differ from 0.7, the native format does not (version
    11).

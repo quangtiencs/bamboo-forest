@@ -93,6 +93,15 @@ def test_validation_fraction_holds_out_whole_groups(data):
     assert len(set(g[val])) == 50
 
 
+def test_auto_number_of_trees(data):
+    X, y, g, Xt, yt, gt = data
+    model = BoostRanker(n_estimators="auto", learning_rate=0.3, early_stopping_rounds=10)
+    model.fit(X, y, g)
+    assert model.best_iteration_ is None
+    assert 1 <= model.n_trees_ < 1000
+    assert ranking_score(yt, model.predict(Xt), gt) > 0.8
+
+
 def test_parameters_and_errors(data):
     X, y, g = data[:3]
     with pytest.raises(ValueError, match="unknown ranking loss"):

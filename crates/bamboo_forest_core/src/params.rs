@@ -12,7 +12,7 @@ use crate::distribution::Distribution;
 use crate::error::{BambooForestError, Result, ensure_param};
 use crate::metrics::{Metric, StopRule};
 use crate::models::arf::ArfConfig;
-use crate::models::boosting::{BoostConfig, BoostingType, Sampling};
+use crate::models::boosting::{AUTO_MAX_ITER, BoostConfig, BoostingType, Sampling};
 use crate::models::cat_encoding::CatEncoding;
 use crate::models::causal::CausalConfig;
 use crate::models::density::{DensityConfig, LeafModel};
@@ -473,8 +473,18 @@ pub fn rank_config(p: &mut Params) -> Result<BoostConfig> {
 /// only apply to per-row losses (leaf refitting, ordered boosting).
 fn boost_config_for(p: &mut Params, loss: Loss, pointwise: bool) -> Result<BoostConfig> {
     let d = BoostConfig::default_for(loss);
+    // An integer is the number of trees; "auto" (the default of pointwise
+    // losses) chooses it from the data, growing at most AUTO_MAX_ITER.
+    let n_iter = match p.get("n_iter").cloned() {
+        None if pointwise => None,
+        None => Some(d.n_iter),
+        Some(Value::Str(s)) if s == "auto" => None,
+        Some(Value::Int(v)) if v >= 1 => Some(v as usize),
+        Some(v) => return Err(invalid("n_iter", "a positive integer or 'auto'", &v)),
+    };
     Ok(BoostConfig {
-        n_iter: p.usize("n_iter", d.n_iter)?,
+        n_iter: n_iter.unwrap_or(AUTO_MAX_ITER),
+        auto_iterations: n_iter.is_none(),
         learning_rate: p.f64("learning_rate", d.learning_rate)?,
         loss,
         tree: tree_config(p, &d.tree)?,
