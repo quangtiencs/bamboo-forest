@@ -44,7 +44,7 @@ def test_point_masses_isolate_zeros(binning):
     y = (x == 0).astype(float)
     m = _tree(max_depth=2, binning=binning, max_bins=16).fit(x[:, None], y)
     # Two splits isolate exactly the zeros, even from their nearest neighbours.
-    near = [[0.0], [x[x > 0].min()], [x[x < 0].max()]]
+    near = [[0.0], [np.min(x[x > 0])], [np.max(x[x < 0])]]
     np.testing.assert_allclose(m.predict(np.array(near)), [1, 0, 0])
 
 

@@ -1020,7 +1020,7 @@ def _draw_effect(
     else:
         known = e.values[np.isfinite(e.values)]
         hist.hist(np.clip(known, x[0], x[-1]), bins=min(40, max(len(x), 10)), color=color)
-        hist.set_xlim(x[0], x[-1])
+        hist.set_xlim(float(x[0]), float(x[-1]))
     hist.set_ylabel("rows", fontsize="small")
     hist.set_xlabel(f"{e.feature} (category)" if e.kind == "categorical" else e.feature)
     hist.tick_params(axis="y", labelsize="small")
