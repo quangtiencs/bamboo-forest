@@ -1101,32 +1101,50 @@ impl Distribution {
         self.precondition(0.0, t, &g, out);
     }
 
-    /// `out = F(θ)^{-1} g` (small ridge for stability).
+    /// `out = F(θ)^{-1} g`, with a small ridge for stability.
+    ///
+    /// The ridge is relative to the diagonal of `F` (Jacobi scaling): with
+    /// `S = diag(F)^{-1/2}`, `out = S (S F S + εI)^{-1} S g`. An absolute ridge
+    /// would depend on the units of `y`: for a normal location, `F = 1/σ²`
+    /// equals a ridge of 1e-6 at `σ = 1000`, which halved every step there and
+    /// all but froze the location for larger `σ`.
     fn precondition(&self, y: f64, t: &[f64], g: &[f64; MAX_PARAMS], out: &mut [f64]) {
         let p = self.n_params();
         let mut f = [0.0; MAX_PARAMS * MAX_PARAMS];
         self.fisher(y, t, &mut f[..p * p]);
         const RIDGE: f64 = 1e-6;
-        if p == 1 {
-            out[0] = g[0] / (f[0] + RIDGE);
+        // A zero (or non-finite) diagonal entry keeps unit scaling, i.e. an
+        // absolute ridge on that parameter.
+        let mut s = [1.0; MAX_PARAMS];
+        for (i, si) in s.iter_mut().enumerate().take(p) {
+            let d = f[i * p + i];
+            if d.is_finite() && d > 0.0 {
+                *si = 1.0 / d.sqrt();
+            }
+        }
+        let mut h = [0.0; MAX_PARAMS];
+        for i in 0..p {
+            for j in 0..p {
+                f[i * p + j] *= s[i] * s[j];
+            }
+            f[i * p + i] += RIDGE;
+            h[i] = s[i] * g[i];
+        }
+        let mut z = [0.0; MAX_PARAMS];
+        let solved = if p == 1 {
+            z[0] = h[0] / f[0];
+            true
         } else if p == 3 {
-            for i in 0..3 {
-                f[i * 3 + i] += RIDGE;
-            }
-            match solve3(&f, g) {
-                Some(x) => out[..3].copy_from_slice(&x),
-                None => out[..3].copy_from_slice(&g[..3]),
-            }
+            solve3(&f, &h).map(|x| z[..3].copy_from_slice(&x)).is_some()
         } else {
-            let (a, b, c, d) = (f[0] + RIDGE, f[1], f[2], f[3] + RIDGE);
+            let (a, b, c, d) = (f[0], f[1], f[2], f[3]);
             let det = a * d - b * c;
-            if det.abs() < 1e-300 {
-                out[0] = g[0];
-                out[1] = g[1];
-            } else {
-                out[0] = (d * g[0] - b * g[1]) / det;
-                out[1] = (-c * g[0] + a * g[1]) / det;
-            }
+            z[0] = (d * h[0] - b * h[1]) / det;
+            z[1] = (-c * h[0] + a * h[1]) / det;
+            det.abs() >= 1e-300
+        };
+        for i in 0..p {
+            out[i] = if solved { s[i] * z[i] } else { g[i] };
         }
     }
 
@@ -1853,6 +1871,21 @@ mod tests {
             let sum = nbinom_cdf(k, mu, r);
             let beta = beta_inc(r, k + 1.0, r / (r + mu));
             assert!((sum - beta).abs() < 1e-10, "{k}: {sum} vs {beta}");
+        }
+    }
+
+    #[test]
+    fn natural_gradient_ridge_is_relative() {
+        // The natural gradient of a normal location is the residual whatever
+        // the scale (an absolute ridge of 1e-6 shrank it 100x at sigma = 1e4).
+        let mut out = [0.0; 2];
+        for sigma in [1e-4_f64, 1.0, 1e4, 1e8] {
+            Distribution::Normal.natural_grad(3.0 * sigma, &[0.0, sigma.ln()], &mut out);
+            assert!(
+                (out[0] + 3.0 * sigma).abs() < 1e-5 * sigma,
+                "{sigma}: {out:?}"
+            );
+            assert!((out[1] + 4.0).abs() < 1e-5, "{sigma}: {out:?}");
         }
     }
 

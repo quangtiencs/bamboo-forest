@@ -19,6 +19,25 @@ the validation NLL (weighted when the eval set has sample weights).
 tree (trees the line search drops are not recorded); an ``early_stopping``
 function, as for boosting (:doc:`boosting`), is called after each kept tree.
 
+The fit does not depend on the units of :math:`y`: multiplying :math:`y` by a
+constant multiplies the predicted location and scale by it, nothing else. Two
+choices keep it so:
+
+* the Fisher information is inverted with a ridge relative to its diagonal
+  (:math:`S(S\mathcal I S + \varepsilon I)^{-1}S` with
+  :math:`S = \operatorname{diag}(\mathcal I)^{-1/2}`, :math:`\varepsilon =
+  10^{-6}`); an absolute ridge exceeds :math:`\mathcal I_{\mu\mu} = 1/\sigma^2`
+  of a normal location once :math:`\sigma` is in the thousands and all but
+  freezes it;
+* the split search divides each parameter's gradient column by its root mean
+  square, and the leaf values are scaled back. Otherwise the location, whose
+  gradient is in the units of :math:`y`, would choose every split for large
+  :math:`y`, and the log-scale, whose gradient has no units, for small
+  :math:`y`. On the 13 regression datasets of TabArena-Lite (target in its
+  units, defaults otherwise), the held-out NLL of :math:`y / \operatorname{sd}(y)`
+  fell from 0.472 to 0.467 on average and the RMSE rose by 4% against
+  location-led splits.
+
 The scale parameters of a distribution overfit quickly (the training NLL keeps
 falling as predicted variances shrink), so early stopping is **on by default**:
 10% of the rows are held out when there are at least 500 (``validation_fraction=

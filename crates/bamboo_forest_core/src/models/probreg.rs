@@ -119,6 +119,22 @@ fn validate_targets(d: &Distribution, y: &[f64], upper: Option<&[f64]>) -> Resul
     Ok(())
 }
 
+/// Root mean square of each column of a row-major `n x p` matrix (1 for a
+/// column of zeros or a non-finite one), summed in row order.
+fn column_rms(m: &[f64], p: usize) -> Vec<f64> {
+    let mut sq = vec![0.0; p];
+    for row in m.chunks(p) {
+        sq.iter_mut().zip(row).for_each(|(s, v)| *s += v * v);
+    }
+    let n = (m.len() / p).max(1) as f64;
+    sq.iter()
+        .map(|s| {
+            let r = (s / n).sqrt();
+            if r.is_finite() && r > 0.0 { r } else { 1.0 }
+        })
+        .collect()
+}
+
 /// Constant parameters maximising the censored likelihood, from a moment
 /// estimate `t0` on representative points (biased for censored rows):
 /// natural-gradient steps with step halving, so the NLL never increases.
@@ -398,6 +414,15 @@ impl ProbabilisticRegressor {
             } else {
                 (0..n as u32).collect()
             };
+            // The split search sees every parameter at the same scale: each
+            // gradient column is divided by its root mean square, and the leaf
+            // values are scaled back below. Otherwise the units of y would set
+            // the weight of the location against the other parameters (a
+            // location gradient is in the units of y, a log-scale one has none).
+            let col_scale = column_rms(&grad, p);
+            for gi in grad.chunks_mut(p) {
+                gi.iter_mut().zip(&col_scale).for_each(|(v, c)| *v /= c);
+            }
             // Least-squares fit to the (natural) gradient: g = grad, h = w gives
             // leaf value = -mean(grad), i.e. a descent direction.
             let g = Gradients {
@@ -408,6 +433,7 @@ impl ProbabilisticRegressor {
             let mut tree_rng = rng.fork(it as u64);
             let (mut tree, partition) =
                 grow_tree_partitioned(&cfg.tree, &ctx, &g, rows, &mut tree_rng);
+            tree.scale_outputs(&col_scale);
             // Sampled rows take their step from the growth's leaf partition, the
             // others (and every row of honest trees) by traversal.
             let honest = matches!(cfg.tree.leaf_estimation, LeafEstimation::Honest(_));
@@ -812,6 +838,39 @@ mod tests {
         assert!((params[2] - 1.8).abs() < 0.25, "loc {}", params[2]);
         assert!(params[1] < params[3], "scale must grow with x: {params:?}");
         assert!((params[3] - 1.0).abs() < 0.3, "scale {}", params[3]);
+    }
+
+    #[test]
+    fn units_of_y_do_not_change_the_fit() {
+        // Rescaling y rescales the location and the scale, nothing else: no
+        // absolute ridge in the natural gradient (which froze the location for
+        // y in the thousands), no weight of the location set by the units of
+        // y in the split search (which let the scale pick the splits for
+        // small y).
+        let mut rng = Rng::new(3);
+        let n = 1000;
+        let x: Vec<f64> = (0..2 * n).map(|_| rng.next_f64()).collect();
+        let y: Vec<f64> = (0..n)
+            .map(|i| (x[2 * i] * 6.0).sin() + (0.1 + x[2 * i + 1]) * rng.normal())
+            .collect();
+        let ds = Dataset::from_row_major_f64(&x, n, 2).unwrap();
+        let mut cfg = ProbRegConfig::default_for(Distribution::Normal);
+        cfg.n_iter = 100;
+        let fit = |s: f64| {
+            let ys: Vec<f64> = y.iter().map(|v| v * s).collect();
+            let m = ProbabilisticRegressor::fit(&ds, &ys, None, None, None, &cfg).unwrap();
+            m.predict_params(&ds, 1).unwrap()
+        };
+        let unit = fit(1.0);
+        for s in [1e-4, 1e5] {
+            let scaled = fit(s);
+            for (a, b) in unit.iter().zip(&scaled) {
+                assert!(
+                    (a * s - b).abs() <= 1e-6 * (a * s).abs().max(s),
+                    "{s}: {a} vs {b}"
+                );
+            }
+        }
     }
 
     #[test]

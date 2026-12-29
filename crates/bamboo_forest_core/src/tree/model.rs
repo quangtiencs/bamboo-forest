@@ -384,6 +384,15 @@ impl TreeModel {
         }
     }
 
+    /// Multiply output `j` of every leaf by `factors[j]`.
+    pub fn scale_outputs(&mut self, factors: &[f64]) {
+        let k = self.n_outputs();
+        debug_assert_eq!(factors.len(), k);
+        for leaf in self.leaf_values_mut().chunks_mut(k) {
+            leaf.iter_mut().zip(factors).for_each(|(v, f)| *v *= f);
+        }
+    }
+
     /// Add `out += leaf values` for raw row `row`.
     #[inline]
     pub fn accumulate(&self, ds: &Dataset<'_>, row: usize, out: &mut [f64]) {
