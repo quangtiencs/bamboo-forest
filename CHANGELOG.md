@@ -6,6 +6,70 @@ Every release of Bamboo Forest, newest first. The format follows
 break the API). Each section is also the release's notes on
 [GitHub](https://github.com/quangtiencs/bamboo-forest/releases).
 
+## [0.8.0] - 2026-12-30
+
+Defaults that need no tuning: boosters choose their number of trees from the
+data and combine high-cardinality categorical features, classification
+forests have honest leaves. On the 51 datasets of TabArena-Lite, against the
+0.7 defaults, the default booster rises from 1154 to 1309 Elo (CatBoost's
+default: 1339) and the default forest from 1008 to 1049 (scikit-learn's:
+1000); `docs/algorithms/defaults.rst` gives the protocol and every variant
+measured. Default predictions change for these models and for probabilistic
+regression; the native format stays version 11.
+
+### Changed
+
+- `BoostClassifier` and `BoostRegressor` default to `n_estimators="auto"`:
+  boosting stops early on 10% of the rows held out (stratified by class),
+  then refits on every row with 1.1 times the best number of trees; with an
+  `eval_set` it stops early on it and keeps the best iteration. At most 5000
+  trees; below 200 rows, and in distributed fits without an eval set, 500.
+  Against 500 trees: 3.9% less error on TabArena-Lite, better on 40 datasets
+  and worse on 9, for 1.2 times the fit time overall, but much longer fits
+  where a dataset wants thousands of trees (covertype, 100 000 rows: 4570
+  trees in 131 s, accuracy 0.852 -> 0.913). `n_estimators=500` restores the
+  0.7 boosters. JavaScript fits get it too (`n_iter: "auto"`).
+- `BoostClassifier` and `BoostRegressor` default to `cat_combinations="auto"`:
+  the features encoded by target statistics (over 16 categories) are combined
+  in subsets of 2 up to 4, at most 256 combinations. It touches 5 of the 51
+  datasets and removes 25% of Amazon's error; combining every categorical
+  feature (an integer, as before) loses 1.2% overall. `BoostRanker` keeps 1.
+- `RandomForestClassifier` defaults to `honest=None`: 20% of each tree's rows
+  estimate the class frequencies of its leaves. 9.5% less error than the 0.7
+  forests (34% less multiclass log loss), better on 30 datasets and worse on
+  7, at 0.92 times the fit time. Distributed fits keep adaptive leaves;
+  `honest=False` restores the 0.7 forests. Regression forests are unchanged.
+- The README charts the default booster and forest on the full TabArena-Lite
+  leaderboard, and its twelve-dataset benchmark was rerun: the booster has
+  the best mean rank in classification and the second in regression, behind
+  CatBoost.
+
+### Fixed
+
+- `ProbabilisticRegressor` no longer depends on the units of the target. The
+  natural gradient used an absolute ridge, which halved the location steps
+  of a normal at a scale of 1000 and stalled them beyond (on house prices,
+  1000 trees barely moved the prediction from the mean), and the split
+  search was led by whichever parameter had the largest gradients. Scaling
+  `y` now scales the predicted distribution and changes nothing else. Fitted
+  models differ, also for targets of unit scale: on the README's regression
+  datasets the held-out likelihood improves on three (california 0.448 ->
+  0.411) and worsens slightly on two (bike_sharing 0.024 -> 0.032).
+- The CDF of the negative binomial distribution (`predict_cdf`, quantiles,
+  intervals) is accurate when the dispersion `alpha` is near zero, where it
+  tends to the Poisson CDF.
+
+### Compatibility
+
+- Models saved by 0.7 load and predict exactly as before, and 0.7 reads
+  models saved by 0.8 (format version 11).
+- Default boosters with two or more categorical features of over 16
+  categories cannot be exported to ONNX; the error says to fit with
+  `cat_combinations=1`.
+- To reproduce 0.7 fits: `n_estimators=500, cat_combinations=1` for
+  boosters, `honest=False` for classification forests. Probabilistic
+  regression has no switch back.
+
 ## [0.7.1] - 2026-12-27
 
 The library is unchanged: same models, parameters, predictions and native

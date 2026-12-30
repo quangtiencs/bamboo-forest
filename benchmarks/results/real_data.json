@@ -3,7 +3,7 @@
   "protocol": "default parameters, 3 random 75/25 splits (seeds 0-2), all threads",
   "machine": "Apple M2, 8 cores",
   "versions": {
-   "bamboo_forest": "0.7.1",
+   "bamboo_forest": "0.8.0",
    "sklearn": "1.10.0",
    "catboost": "1.2.10",
    "lightgbm": "4.7.0",

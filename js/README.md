@@ -267,7 +267,7 @@ ours are rerun on request by `make tabarena`
 raw numbers in [`tabarena.json`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/results/tabarena.json)):
 
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_tabarena.png" alt="Bamboo Forest's defaults on the TabArena-Lite leaderboard"></p>
-<p align="center"><sub>TabArena-Lite run on 2026-12-29 with Bamboo Forest 0.7.1, 21 minutes on Apple M2 (8 cores)</sub></p>
+<p align="center"><sub>TabArena-Lite run on 2026-12-30 with Bamboo Forest 0.8.0, 21 minutes on Apple M2 (8 cores)</sub></p>
 
 In learning to rank (MSLR-WEB10K, 723k rows,
 [`benchmarks/ranking.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/ranking.py)),

@@ -5,7 +5,7 @@ of Cargo.toml.
 """
 
 # `version`: `env!("CARGO_PKG_VERSION")` (core_version(), ONNX producer version).
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 
 # `rust-version` of bamboo_forest_core (the only crate that inherits it): the MSRV
 # clippy checks against (e.g. no `is_multiple_of`).

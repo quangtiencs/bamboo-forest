@@ -94,7 +94,9 @@ def processor() -> str:
     """Name of the CPU (macOS and Linux), else the platform's architecture."""
     try:
         if platform.system() == "Darwin":
-            out = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True)
+            # Bazel runs the genrule without /usr/sbin on its PATH.
+            sysctl = ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"]
+            out = subprocess.run(sysctl, capture_output=True)
             return out.stdout.decode().strip() or platform.machine()
         for line in Path("/proc/cpuinfo").read_text().splitlines():
             if line.startswith("model name"):
