@@ -237,8 +237,9 @@ isolation forests export to ONNX.
 
 ## Benchmarks
 
-Twelve public datasets, every library with its **default parameters** (no tuning, no
-early stopping), mean of three random 75/25 splits on an Apple M2 with 8 cores
+Twelve public datasets, every library with its **default parameters** (no tuning; Bamboo
+Forest's booster chooses its number of trees on held-out training rows by default, the
+others grow a fixed number), mean of three random 75/25 splits on an Apple M2 with 8 cores
 ([`benchmarks/real_data.py`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/real_data.py); raw numbers in
 [`benchmarks/results/`](https://github.com/quangtiencs/bamboo-forest/blob/main/benchmarks/results/real_data.json)). Higher is better; the
 line spans the three splits.
@@ -246,11 +247,14 @@ line spans the three splits.
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_classification.png" alt="Classification benchmark on six binary datasets and covertype"></p>
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_regression.png" alt="Regression benchmark on five datasets"></p>
 
-The booster ranks second to CatBoost, which leads most on Amazon (where it combines
-categorical features by default), at 2 to 17 times less fit time. The random forest
-matches or beats scikit-learn's on 7 of the 12 datasets. In probabilistic regression, Bamboo Forest's
-normal distribution beats NGBoost's held-out likelihood on all five regression datasets
-at 1/14 to 1/60 of its fit time:
+The booster has the best mean rank in classification (1.9; CatBoost 3.3) and the second
+in regression (1.6; CatBoost 1.4): it beats CatBoost on 6 of the 12 datasets, in less
+fit time on 8. Choosing its number of trees costs time where a dataset wants thousands:
+on covertype it grows 4570 trees in 131 s (CatBoost: 11 s) and reaches 0.913 accuracy
+(CatBoost: 0.861). The random forest matches or beats scikit-learn's on 7 of the 12
+datasets. In probabilistic regression, Bamboo Forest's normal distribution beats
+NGBoost's held-out likelihood on all five regression datasets at 1/16 to 1/51 of its fit
+time:
 
 <p align="center"><img src="https://raw.githubusercontent.com/quangtiencs/bamboo-forest/main/docs/_static/gallery/benchmark_probabilistic.png" alt="Probabilistic regression: Bamboo Forest against NGBoost"></p>
 

@@ -1,6 +1,7 @@
 """Default-parameter benchmark on real OpenML datasets against other tree libraries.
 
-Every library runs with its default hyper-parameters (no tuning, no early stopping),
+Every library runs with its default hyper-parameters (no tuning, no eval set; Bamboo
+Forest's booster chooses its number of trees on 10% of the training rows by default),
 all threads, on three random 75 / 25 splits per dataset. Categorical columns are
 given to each library in its native form: pandas categories for Bamboo Forest,
 LightGBM, XGBoost (``enable_categorical``) and scikit-learn's HistGradientBoosting
@@ -10,7 +11,7 @@ Probabilistic regression compares the normal distribution of both libraries.
 
 Usage::
 
-    .venv/bin/python benchmarks/real_data.py [--quick] [--only NAME ...]
+    .venv/bin/python benchmarks/real_data.py [--only NAME ...] [--no-probabilistic]
 
 Results go to ``benchmarks/results/real_data.json``; ``examples/plot_benchmarks.py``
 draws the README figures from it. Optional libraries (catboost, lightgbm, xgboost,
@@ -81,6 +82,9 @@ def load(name: str) -> tuple[pd.DataFrame, np.ndarray, str]:
     for c in X.columns:
         if X[c].dtype == object:
             X[c] = X[c].astype("category")
+        # Boolean categories (bike_sharing's holiday): XGBoost takes strings or integers.
+        if isinstance(X[c].dtype, pd.CategoricalDtype) and X[c].cat.categories.dtype == bool:
+            X[c] = X[c].cat.rename_categories(str)
     if task == "regression":
         y = pd.to_numeric(d.target).to_numpy(float)
     else:
@@ -116,7 +120,8 @@ def hgb_frame(X: pd.DataFrame) -> pd.DataFrame:
 def catboost_frame(X: pd.DataFrame) -> pd.DataFrame:
     X = X.copy()
     for c in cat_columns(X):
-        X[c] = X[c].astype(str)
+        # pandas 3 keeps NaN missing in astype(str); CatBoost wants a string for it.
+        X[c] = X[c].astype(object).fillna("nan").astype(str)
     return X
 
 
